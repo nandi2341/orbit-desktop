@@ -1,6 +1,6 @@
 # ORBIT Architecture
 
-Status: baseline decisions approved (Pre-Phase 1). No Tauri app, frontend source code, or persistence layer exists yet. Confirm exact dependency versions against the initialized repository in Phase 1.
+Status: baseline decisions approved (Phase 0 — Preparation and Alignment). No Tauri app, frontend source code, routing, or persistence layer exists yet. Confirm exact dependency versions against the initialized repository in Phase 1.
 
 ## Technology stack
 - **Desktop runtime**: Tauri 2 + Rust
@@ -37,7 +37,7 @@ Features and stores must interact with data through repository/service interface
 - Persistence, filesystem, and native OS privileges are not enabled until the corresponding phase requires them.
 
 ## Windowing model
-- **Initial model**: one main application window containing the navigation shell, active workspace, and the in-app **Orbit Bar**.
+- **Initial model**: one main application window containing the navigation shell, client-side routing (set up in Phase 1), active workspace, and the in-app **Orbit Bar**.
 - **Deferred**: detached native Orbit Bar and Floating Widgets as separate WebView2 windows. Each WebView2 renderer process increases baseline RAM consumption, so secondary windows require measured validation on target hardware before adoption.
 
 ## Shared state invariants

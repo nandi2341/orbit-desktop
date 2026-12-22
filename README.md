@@ -5,7 +5,7 @@
 A premium, lightweight, local-first Windows productivity desktop application.
 
 ## Current status
-This repository is in **Pre-Phase 1 (documentation and Git preparation)**. It is **not** yet an initialized or runnable Tauri application, and no persistence or application features are implemented yet.
+This repository is in **Phase 0 — Preparation and Alignment**. Environment audit, documentation reconciliation, and Git baseline are complete; toolchain installation and design references remain pending. This repository is **not** yet an initialized or runnable Tauri application, and no routing, UI modules, or persistence are implemented yet.
 
 Approved prototype modules:
 - Dashboard
@@ -37,11 +37,14 @@ Planned modules:
 3. **Windowing**: Single main application window with an in-app Orbit Bar first; defer secondary native WebView windows until performance measurements justify them.
 
 ## Before Phase 1 implementation
-1. Read `AGENTS.md` and the updated documents in `docs/`.
-2. Free disk space on `C:` (audit recorded `20.54 GB` free; recommend `30–35+ GB` free before installing Build Tools and compiling Tauri).
-3. Install missing prerequisites: MSVC C++ Build Tools + Windows 10/11 SDK, then Rust (`x86_64-pc-windows-msvc`).
-4. Add approved screenshots to `design/reference/` before Phase 2 UI implementation.
-5. Initialize Tauri and frontend dependencies only after prerequisites and Phase 1 plan are approved.
+1. **Documentation and Git preparation** *(complete)*: Review `AGENTS.md` and the reconciled documents in `docs/`.
+2. **Toolchain readiness** *(pending user action; separate from documentation and Git preparation)*:
+   - Free disk space on `C:` (audit recorded `20.54 GB` free; `30–35+ GB` free is a **practical recommendation** for Build Tools, SDK, Rust, and caches — not a strict Tauri requirement).
+   - Install minimal MSVC C++ Build Tools + Windows 10/11 SDK, then Rust (`x86_64-pc-windows-msvc`).
+3. **Design reference preparation** *(per-module workflow)*: Add approved screenshots and relevant design specifications to `design/reference/` before implementing each corresponding UI module (starting with Phase 2 — Dashboard and Orbit Bar). All future module references are **not** required before starting Phase 1 or the initial approved modules.
+4. **Phase 1 start**: Initialize Tauri, client-side routing, tokens, repository interfaces, and frontend dependencies only after Phase 0 toolchain readiness and the Phase 1 plan are approved.
+
+See [docs/development-roadmap.md](docs/development-roadmap.md) for the strict Phase 0–8 sequence, dependencies, deliverables, and exit gates.
 
 ## Design reference
 [Figma Make — ORBIT Productivity Desktop App](https://www.figma.com/make/cggQflLYQzCIMZxF5yhzbd/ORBIT-Productivity-Desktop-App)

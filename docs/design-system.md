@@ -1,6 +1,6 @@
 # ORBIT Design System
 
-Status: token architecture approved (Pre-Phase 1). Visual values are initial defaults and must be refined against approved Figma/screenshot references in `design/reference/`. Do not build the full Theme Studio UI until its approved design exists.
+Status: token architecture approved (Phase 0 — Preparation and Alignment). Visual values are initial defaults and must be refined against approved Figma/screenshot references in `design/reference/`. Do not build the full Theme Studio UI until its approved design exists.
 
 ## Architecture: centralized CSS Custom Properties
 ORBIT uses **CSS Custom Properties** (defined under `src/styles/`, e.g., `tokens.css` and `themes.css`) as its single global design token source, mapped into Tailwind CSS:
