@@ -5,7 +5,7 @@
 A premium, lightweight, local-first Windows productivity desktop application.
 
 ## Current status
-This repository is in **Phase 0 — Preparation and Alignment**. Environment audit, documentation reconciliation, and Git baseline are complete; toolchain installation and design references remain pending. This repository is **not** yet an initialized or runnable Tauri application, and no routing, UI modules, or persistence are implemented yet.
+**Phase 0** and **Phases 1.1–1.3** are complete; **Phase 1.4 — Quality Gate & Integration** and **Phase 2.3 — Dashboard & Orbit Bar Integration Quality Gate** passed all static, architecture, theme, security, unit test (`31/31`), typecheck (`0` errors), and production build (`0.67 MB`) gates. **Phase 2.1 — Dashboard UI** and **Phase 2.2 — Orbit Bar UI** are implemented as modular presentational preview UI inside the single main window. **Phase 3 — Notes and Tasks** has not started. **Desktop runtime verification (`npm run tauri dev`), live visual inspection, and cold start / idle RAM / CPU baseline measurement remain `BLOCKED`** due to low free physical RAM (`1.19 GB` / `7.89 GB`). No business data persistence, SQLite, or native Windows integrations are implemented yet.
 
 Approved prototype modules:
 - Dashboard
@@ -36,13 +36,16 @@ Planned modules:
 2. **Design tokens**: Centralized CSS Custom Properties as the global token architecture, supporting future dark/light themes and Theme Studio customization.
 3. **Windowing**: Single main application window with an in-app Orbit Bar first; defer secondary native WebView windows until performance measurements justify them.
 
-## Before Phase 1 implementation
-1. **Documentation and Git preparation** *(complete)*: Review `AGENTS.md` and the reconciled documents in `docs/`.
-2. **Toolchain readiness** *(pending user action; separate from documentation and Git preparation)*:
-   - Free disk space on `C:` (audit recorded `20.54 GB` free; `30–35+ GB` free is a **practical recommendation** for Build Tools, SDK, Rust, and caches — not a strict Tauri requirement).
-   - Install minimal MSVC C++ Build Tools + Windows 10/11 SDK, then Rust (`x86_64-pc-windows-msvc`).
-3. **Design reference preparation** *(per-module workflow)*: Add approved screenshots and relevant design specifications to `design/reference/` before implementing each corresponding UI module (starting with Phase 2 — Dashboard and Orbit Bar). All future module references are **not** required before starting Phase 1 or the initial approved modules.
-4. **Phase 1 start**: Initialize Tauri, client-side routing, tokens, repository interfaces, and frontend dependencies only after Phase 0 toolchain readiness and the Phase 1 plan are approved.
+## Phase 0 & Phase 1.1 progress
+1. **Documentation and Git preparation** *(complete)*: `AGENTS.md` and reconciled documents in `docs/`.
+2. **Toolchain readiness** *(complete)*:
+   - Disk space on `C:` was later freed to approximately **`53 GB` free** (original Phase 0 audit recorded `20.54 GB` free).
+   - Required toolchain verified on target Windows 10 x64 (`x86_64-pc-windows-msvc`).
+3. **Phase 1.1 — Project Scaffolding** *(complete)*: Minimal Tauri 2, React, TypeScript, Vite, Lucide, centralized CSS design tokens (`src/styles/`), modular `src/` layout, and single-window placeholder shell.
+4. **Phase 1.2 — UI Foundation** *(complete)*: Tailwind CSS v4 (`@theme inline`), self-hosted `Inter` (`@fontsource/inter`, `latin-400/500/600/700`), Dark (default) and provisional Light themes via `data-theme`, Zustand shell/theme stores (in-memory), zero-dependency hash-synced client routing, Motion (`reducedMotion="user"`), and reusable `Button`, `Card`, `Badge`, `Divider`, `AppShell`, `Sidebar`, `TopBar`, and `ModulePlaceholder` primitives.
+5. **Phase 1.3 — Application Architecture** *(complete)*: Canonical domain types (`src/types/`), repository contracts + structured `RepositoryError` + `projectTaskDeadlines` projection (`src/services/`), deterministic in-memory adapters (`src/services/in-memory/`), injectable `ServiceRegistry`, and Node-environment Vitest baseline (`tests/`).
+6. **Phase 1.4 — Quality Gate & Integration** *(static/build/test PASS; desktop runtime `BLOCKED`)*: `typecheck` (3 tsconfigs), `vitest` (`20/20`), `vite build` (`0.62 MB`), JSON validation, Tauri security review, hex/CDN/scope audits, and `cargo check` (from Phase 1.1) all passed. Running `npm run tauri dev` and recording cold start / idle RAM / CPU baseline remain pending until sufficient physical RAM is freed.
+7. **Design reference preparation** *(per-module workflow)*: Add approved screenshots and relevant design specifications to `design/reference/` before implementing each corresponding UI module (starting with Phase 2 — Dashboard and Orbit Bar). All future module references are **not** required before starting Phase 1 or the initial approved modules.
 
 See [docs/development-roadmap.md](docs/development-roadmap.md) for the strict Phase 0–8 sequence, dependencies, deliverables, and exit gates.
 

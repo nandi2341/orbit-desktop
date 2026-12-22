@@ -1,0 +1,125 @@
+/*
+ * ORBIT Semantic Color Themes
+ * Single global color contract consumable by CSS, Tailwind utilities, and future Theme Studio.
+ * Changing [data-theme] or overriding root CSS variables updates the entire UI
+ * without component refactoring or broad React re-renders.
+ */
+
+:root,
+[data-theme='dark'] {
+  color-scheme: dark;
+
+  /* Core approved brand tokens (docs/design-system.md) */
+  --color-bg: #0B1120;
+  --color-surface: #151E30;
+  --color-surface-elevated: #25334B;
+  --color-accent: #7597D8;
+  --color-accent-secondary: #A5B4FC;
+  --color-text-primary: #F1F5F9;
+  --color-text-secondary: #94A3B8;
+  --color-text-muted: #64748B;
+
+  /* Interactive & surface roles */
+  --color-surface-hover: #1B273D;
+  --color-surface-active: #202E47;
+  --color-surface-glass: rgba(21, 30, 48, 0.86);
+  --color-accent-hover: #89A8E2;
+  --color-accent-soft: rgba(117, 151, 216, 0.14);
+  --color-accent-border: rgba(117, 151, 216, 0.34);
+  --color-accent-secondary-soft: rgba(165, 180, 252, 0.12);
+  --color-accent-secondary-border: rgba(165, 180, 252, 0.28);
+  --color-text-on-accent: #0B1120;
+
+  /* Borders & focus */
+  --color-border: #25334B;
+  --color-border-subtle: rgba(148, 163, 184, 0.14);
+  --color-border-strong: rgba(148, 163, 184, 0.28);
+  --color-focus-ring: #7597D8;
+
+  /* Semantic status roles */
+  --color-status-ready: #6EE7B7;
+  --color-status-ready-soft: rgba(110, 231, 183, 0.12);
+  --color-status-ready-border: rgba(110, 231, 183, 0.28);
+
+  --color-status-warning: #FCD34D;
+  --color-status-warning-soft: rgba(252, 211, 77, 0.12);
+  --color-status-warning-border: rgba(252, 211, 77, 0.28);
+
+  --color-status-danger: #FCA5A5;
+  --color-status-danger-soft: rgba(252, 165, 165, 0.12);
+  --color-status-danger-border: rgba(252, 165, 165, 0.28);
+
+  --color-status-info: #93C5FD;
+  --color-status-info-soft: rgba(147, 197, 253, 0.12);
+  --color-status-info-border: rgba(147, 197, 253, 0.28);
+
+  /* Scrollbars */
+  --color-scrollbar-thumb: rgba(148, 163, 184, 0.22);
+  --color-scrollbar-thumb-hover: rgba(148, 163, 184, 0.36);
+
+  /* Elevation (restrained shadows; avoid heavy blur on Intel HD Graphics 530) */
+  --shadow-card: 0 1px 2px rgba(2, 6, 23, 0.32);
+  --shadow-elevated: 0 6px 18px rgba(2, 6, 23, 0.38);
+}
+
+/*
+ * Light Theme Semantic Token Set (Provisional baseline)
+ * Provides complete WCAG-oriented contrast and parity with dark theme tokens.
+ * Final light palette values remain subject to refinement once approved
+ * light-mode references or Theme Studio specifications are supplied.
+ */
+[data-theme='light'] {
+  color-scheme: light;
+
+  /* Core light surface & brand hierarchy */
+  --color-bg: #F3F6FA;
+  --color-surface: #FFFFFF;
+  --color-surface-elevated: #E8EEF5;
+  --color-accent: #315499;
+  --color-accent-secondary: #4338CA;
+  --color-text-primary: #0F172A;
+  --color-text-secondary: #334155;
+  --color-text-muted: #556377;
+
+  /* Interactive & surface roles */
+  --color-surface-hover: #EDF2F8;
+  --color-surface-active: #E2E9F2;
+  --color-surface-glass: rgba(255, 255, 255, 0.9);
+  --color-accent-hover: #27447D;
+  --color-accent-soft: rgba(49, 84, 153, 0.1);
+  --color-accent-border: rgba(49, 84, 153, 0.28);
+  --color-accent-secondary-soft: rgba(67, 56, 202, 0.08);
+  --color-accent-secondary-border: rgba(67, 56, 202, 0.24);
+  --color-text-on-accent: #FFFFFF;
+
+  /* Borders & focus */
+  --color-border: #CBD5E1;
+  --color-border-subtle: rgba(15, 23, 42, 0.1);
+  --color-border-strong: rgba(15, 23, 42, 0.22);
+  --color-focus-ring: #315499;
+
+  /* Semantic status roles */
+  --color-status-ready: #047857;
+  --color-status-ready-soft: rgba(4, 120, 87, 0.1);
+  --color-status-ready-border: rgba(4, 120, 87, 0.24);
+
+  --color-status-warning: #B45309;
+  --color-status-warning-soft: rgba(180, 83, 9, 0.1);
+  --color-status-warning-border: rgba(180, 83, 9, 0.26);
+
+  --color-status-danger: #B91C1C;
+  --color-status-danger-soft: rgba(185, 28, 28, 0.09);
+  --color-status-danger-border: rgba(185, 28, 28, 0.24);
+
+  --color-status-info: #1D4ED8;
+  --color-status-info-soft: rgba(29, 78, 216, 0.09);
+  --color-status-info-border: rgba(29, 78, 216, 0.22);
+
+  /* Scrollbars */
+  --color-scrollbar-thumb: rgba(100, 116, 139, 0.32);
+  --color-scrollbar-thumb-hover: rgba(71, 85, 105, 0.5);
+
+  /* Elevation */
+  --shadow-card: 0 1px 2px rgba(15, 23, 42, 0.06);
+  --shadow-elevated: 0 6px 18px rgba(15, 23, 42, 0.1);
+}

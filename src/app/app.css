@@ -1,0 +1,6 @@
+/*
+ * Legacy Phase 1.1 shell stylesheet superseded in Phase 1.2.
+ * All UI styling now uses Tailwind CSS v4 utilities mapped inline to
+ * centralized CSS Custom Properties in src/styles/{tokens,themes,tailwind,global}.css.
+ * Kept empty intentionally to avoid deleting files or loading duplicate rules.
+ */

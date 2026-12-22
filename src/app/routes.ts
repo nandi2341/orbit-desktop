@@ -1,0 +1,145 @@
+import type { OrbitModuleMeta, OrbitRouteId } from '../types/app.ts';
+
+export const DEFAULT_ROUTE: OrbitRouteId = 'dashboard';
+
+/**
+ * Canonical client-side route registry inside ORBIT's single main window.
+ * Keeps route metadata typed and centralized without inventing module business UI.
+ */
+export const ORBIT_ROUTES: readonly OrbitModuleMeta[] = [
+  {
+    id: 'dashboard',
+    name: 'Dashboard',
+    path: '#/dashboard',
+    status: 'prototype',
+    group: 'core',
+    phase: 'Phase 2',
+    description:
+      'Unified workspace overview for live task summaries, upcoming events, and shared focus/playback status.',
+    referenceNote: 'design/reference/dashboard.png',
+  },
+  {
+    id: 'orbit-bar',
+    name: 'Orbit Bar',
+    path: '#/orbit-bar',
+    status: 'prototype',
+    group: 'core',
+    phase: 'Phase 2',
+    description:
+      'In-app quick command and capture surface sharing live state inside the single main window.',
+    referenceNote: 'design/reference/orbit-bar-compact.png, orbit-bar-expanded.png',
+  },
+  {
+    id: 'notes',
+    name: 'Notes',
+    path: '#/notes',
+    status: 'prototype',
+    group: 'core',
+    phase: 'Phase 3',
+    description: 'Local-first notes workspace connected to quick-capture actions and shared state.',
+    referenceNote: 'design/reference/notes.png',
+  },
+  {
+    id: 'tasks',
+    name: 'Tasks',
+    path: '#/tasks',
+    status: 'prototype',
+    group: 'core',
+    phase: 'Phase 3',
+    description:
+      'Single source of truth for tasks, status toggles, and deadlines referenced by Dashboard and Calendar.',
+    referenceNote: 'design/reference/tasks.png',
+  },
+  {
+    id: 'calendar',
+    name: 'Calendar',
+    path: '#/calendar',
+    status: 'prototype',
+    group: 'core',
+    phase: 'Phase 4',
+    description:
+      'Schedule workspace displaying calendar events alongside live task deadlines without duplicating task records.',
+    referenceNote: 'design/reference/calendar.png',
+  },
+  {
+    id: 'music',
+    name: 'Music',
+    path: '#/music',
+    status: 'planned',
+    group: 'planned',
+    phase: 'Phase 6',
+    description: 'Playback workspace synchronized with Orbit Bar and Dashboard.',
+  },
+  {
+    id: 'focus',
+    name: 'Focus',
+    path: '#/focus',
+    status: 'planned',
+    group: 'planned',
+    phase: 'Phase 6',
+    description: 'Focus session workspace and timers reflected across Dashboard and Orbit Bar.',
+  },
+  {
+    id: 'system',
+    name: 'System Monitor',
+    path: '#/system',
+    status: 'planned',
+    group: 'planned',
+    phase: 'Phase 6',
+    description: 'Lightweight native hardware metrics without continuous idle polling.',
+  },
+  {
+    id: 'habits',
+    name: 'Habit Tracker',
+    path: '#/habits',
+    status: 'planned',
+    group: 'planned',
+    phase: 'Phase 6',
+    description: 'Habit definitions, logs, and progress tracking persisted locally in SQLite.',
+  },
+  {
+    id: 'widgets',
+    name: 'Floating Widgets',
+    path: '#/widgets',
+    status: 'planned',
+    group: 'planned',
+    phase: 'Phase 6',
+    description:
+      'Deferred pending WebView2 per-window RAM measurements on target 8 GB hardware.',
+  },
+  {
+    id: 'settings',
+    name: 'Settings',
+    path: '#/settings',
+    status: 'planned',
+    group: 'system',
+    phase: 'Phase 6',
+    description:
+      'Application preferences and future Theme Studio (presets, HEX/RGB/HSL editor, import/export).',
+  },
+];
+
+const ROUTE_MAP = new Map<OrbitRouteId, OrbitModuleMeta>(
+  ORBIT_ROUTES.map((route) => [route.id, route]),
+);
+
+export function getRouteMeta(id: OrbitRouteId): OrbitModuleMeta {
+  return ROUTE_MAP.get(id) ?? ORBIT_ROUTES[0];
+}
+
+export function isValidRouteId(value: string): value is OrbitRouteId {
+  return ROUTE_MAP.has(value as OrbitRouteId);
+}
+
+/**
+ * Parses a URL hash (e.g. `#/notes`, `#notes`, empty) into a valid OrbitRouteId.
+ * Falls back safely to DEFAULT_ROUTE for unknown hashes.
+ */
+export function parseRouteFromHash(hash: string): OrbitRouteId {
+  const normalized = hash.replace(/^#\/?/, '').split(/[?#]/)[0]?.trim().toLowerCase() ?? '';
+  return isValidRouteId(normalized) ? normalized : DEFAULT_ROUTE;
+}
+
+export function toRouteHash(id: OrbitRouteId): string {
+  return `#/${id}`;
+}

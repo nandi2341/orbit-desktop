@@ -1,0 +1,73 @@
+/*
+ * ORBIT Structural Design Tokens
+ * Mode-independent layout, typography, spacing, radius, motion, and z-index scales.
+ * Color tokens live in themes.css under [data-theme="..."] scopes.
+ * Mapped into Tailwind CSS v4 via src/styles/tailwind.css (@theme inline).
+ */
+
+:root {
+  /* Typography */
+  --font-sans: 'Inter', system-ui, -apple-system, 'Segoe UI', Roboto, 'Helvetica Neue', Arial, sans-serif;
+  --font-mono: 'Cascadia Mono', 'JetBrains Mono', Consolas, 'Courier New', monospace;
+
+  --text-xs: 0.75rem;     /* 12px */
+  --text-sm: 0.8125rem;   /* 13px */
+  --text-base: 0.875rem;  /* 14px */
+  --text-md: 0.9375rem;   /* 15px */
+  --text-lg: 1.125rem;    /* 18px */
+  --text-xl: 1.5rem;      /* 24px */
+  --text-2xl: 1.875rem;   /* 30px */
+
+  --leading-tight: 1.25;
+  --leading-normal: 1.5;
+  --leading-relaxed: 1.65;
+
+  --tracking-tight: -0.02em;
+  --tracking-normal: 0;
+  --tracking-wide: 0.06em;
+
+  --weight-regular: 400;
+  --weight-medium: 500;
+  --weight-semibold: 600;
+  --weight-bold: 700;
+
+  /* Spacing scale (4px base unit) */
+  --space-1: 0.25rem;
+  --space-2: 0.5rem;
+  --space-3: 0.75rem;
+  --space-4: 1rem;
+  --space-5: 1.25rem;
+  --space-6: 1.5rem;
+  --space-8: 2rem;
+  --space-10: 2.5rem;
+  --space-12: 3rem;
+
+  /* Radii */
+  --radius-sm: 6px;
+  --radius-md: 10px;
+  --radius-lg: 14px;
+  --radius-xl: 18px;
+  --radius-pill: 9999px;
+
+  /* Borders */
+  --border-width: 1px;
+
+  /* Layout dimensions */
+  --shell-header-height: 56px;
+  --shell-footer-height: 36px;
+  --shell-sidebar-width: 232px;
+  --shell-sidebar-collapsed-width: 68px;
+  --shell-max-width: 960px;
+
+  /* Z-index layers */
+  --z-base: 0;
+  --z-header: 10;
+  --z-sidebar: 20;
+  --z-overlay: 40;
+  --z-modal: 60;
+
+  /* Transitions (GPU-composited properties only) */
+  --duration-fast: 140ms;
+  --duration-base: 180ms;
+  --ease-standard: cubic-bezier(0.2, 0, 0, 1);
+}

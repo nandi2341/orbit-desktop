@@ -1,0 +1,5 @@
+# Keep compilation strictly targeting Windows 10 x64 MSVC
+# and cap parallel compiler jobs for 8 GB RAM hardware.
+[build]
+target = "x86_64-pc-windows-msvc"
+jobs = 2

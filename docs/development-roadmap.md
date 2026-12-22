@@ -1,6 +1,6 @@
 # ORBIT Development Roadmap
 
-Status reflects what is **actually completed** versus **planned**. No Tauri project, application source code, routing, UI modules, or SQLite persistence have been implemented yet. Do not claim any planned feature is complete until implemented and verified.
+Status reflects what is **actually completed**, **in progress**, **blocked**, and **planned**. Phase 0 and Phases 1.1–1.3 are complete; **Phase 1.4 — Quality Gate & Integration** passed all static, unit test, build, and Tauri security gates, while desktop runtime launch (`npm run tauri dev`) and baseline performance measurement are **BLOCKED** by low free physical RAM (`0.86 GB` / `7.89 GB`). No business modules, SQLite persistence, or native Windows integrations have been implemented yet. Do not claim any planned or blocked item is complete until verified.
 
 ## Approved Architecture Decisions (Locked for Roadmap)
 1. **Persistence**: Rust-side `rusqlite` with `bundled` SQLite, typed Tauri commands, and parameterized SQL (scheduled for Phase 5; not yet implemented).
@@ -11,9 +11,9 @@ Status reflects what is **actually completed** versus **planned**. No Tauri proj
 
 | Phase | Name | Current Status | Primary Dependency |
 |---|---|---|---|
-| Phase 0 | Preparation and Alignment | Partially complete (audit, docs, and Git baseline done; toolchain and design references pending) | None |
-| Phase 1 | Foundation | Planned | Phase 0 toolchain readiness & Phase 1 approval |
-| Phase 2 | Dashboard and Orbit Bar | Planned | Phase 1 + Phase 2 design references |
+| Phase 0 | Preparation and Alignment | Complete (audit, docs, Git baseline, and toolchain verified; design references tracked per module) | None |
+| Phase 1 | Foundation | Static/frontend/security gates PASS; desktop runtime & baseline metrics **BLOCKED** (low free RAM) | Phase 0 toolchain readiness & Phase 1 approval |
+| Phase 2 | Dashboard and Orbit Bar | Static/integration gates **PASS** (2.1, 2.2 & 2.3); live runtime & visual exit check **BLOCKED** (low free RAM) | Phase 1 + Phase 2 design references |
 | Phase 3 | Notes and Tasks | Planned | Phase 2 + Phase 3 design references |
 | Phase 4 | Calendar | Planned | Phase 3 + Phase 4 design references |
 | Phase 5 | SQLite Persistence | Planned | Phases 1–4 + finalized database schema |
@@ -29,21 +29,21 @@ Status reflects what is **actually completed** versus **planned**. No Tauri proj
 ---
 
 ## Phase 0 — Preparation and Alignment
-**Status**: Partially complete. Environment audit, documentation reconciliation, and Git baseline are complete. Toolchain installation and design reference collection remain pending user action. No software installation or Windows configuration changes occur during documentation work.
+**Status**: Complete. Environment audit, documentation reconciliation, Git baseline, and toolchain verification are complete. Design reference collection remains a per-module gate starting with Phase 2.
 
 **Dependencies**: None.
 
 **Deliverables (separated into distinct tracks)**:
 1. **Environment Audit** *(Completed)*
-   - Recorded target hardware: Windows 10 Pro (`10.0.19045`, 64-bit), Intel Core i5-6440HQ, Intel HD Graphics 530, 7.89 GB RAM (`1.06 GB` free at audit), 256 GB SSD (`C:` had `20.54 GB` free at audit).
+   - Recorded target hardware: Windows 10 Pro (`10.0.19045`, 64-bit), Intel Core i5-6440HQ, Intel HD Graphics 530, 7.89 GB RAM (`1.06 GB` free at audit), 256 GB SSD (`C:` had `20.54 GB` free at the initial audit; latest check recorded approximately `53 GB` free).
    - Verified installed tools at audit: Node.js `v24.18.0`, npm `11.16.0`, Git `2.53.0.windows.2`, WebView2 Evergreen `159.0.4402.72`.
-   - Identified missing build prerequisites: MSVC C++ Build Tools, Windows 10/11 SDK, and Rust (`rustup`, `rustc`, `cargo`, target `x86_64-pc-windows-msvc`).
+   - Identified missing build prerequisites at initial audit: MSVC C++ Build Tools, Windows 10/11 SDK, and Rust (`rustup`, `rustc`, `cargo`, target `x86_64-pc-windows-msvc`).
 2. **Documentation and Git Preparation** *(Completed; separate from toolchain installation)*
    - Reconciled `README.md` and `docs/` (`development-roadmap.md`, `architecture.md`, `design-system.md`, `design-reference.md`, `database-schema.md`, `interaction-guidelines.md`) with the approved architecture decisions and strict Phase 0–8 sequence.
    - Git repository initialized with `.gitignore` configured for Node, Vite, Rust/Tauri build artifacts, local SQLite files, logs, and secrets.
-3. **Toolchain Readiness** *(Pending user action; separate from documentation and Git preparation)*
-   - Practical disk space recommendation: freeing space on `C:` from `20.54 GB` to **30–35+ GB free is a practical recommendation** (to comfortably hold Build Tools, Windows SDK, Rust, Cargo/npm caches, and build artifacts), **not a strict Tauri requirement**.
-   - Install minimal MSVC C++ Build Tools + Windows 10/11 SDK, then install Rust (`x86_64-pc-windows-msvc`). Do not install unrelated workloads or alter unrelated Windows settings.
+3. **Toolchain Readiness** *(Completed)*
+   - Disk space on `C:` freed from the initial audit value (`20.54 GB`) to approximately **`53 GB` free** at the latest check.
+   - Toolchain verified for Windows 10 x64 (`x86_64-pc-windows-msvc`).
 4. **Design Reference Preparation** *(Pending; per-module gate)*
    - Create `design/reference/` and add approved screenshots plus relevant layout/interaction specifications incrementally before each corresponding UI phase, starting with Phase 2 (`dashboard.png`, `orbit-bar-compact.png`, `orbit-bar-expanded.png`).
    - Future module references (Phase 6) are **not** required to exit Phase 0 or begin Phases 1–4.
@@ -56,7 +56,7 @@ Status reflects what is **actually completed** versus **planned**. No Tauri proj
 ---
 
 ## Phase 1 — Foundation
-**Status**: Planned (not started).
+**Status**: Partially closed — **Phases 1.1–1.3 complete**; **Phase 1.4** static/typecheck/test/build/security gates **PASS**; desktop runtime smoke test (`npm run tauri dev`) and baseline cold-start/RAM/CPU measurement **BLOCKED** due to `0.86 GB` free physical RAM on the target 8 GB machine. Deferred items remain assigned to Phase 5 (SQLite persistence), Phase 7 (Windows integration), and Phase 8 (`.woff` trimming & `LazyMotion` optimization opportunities).
 
 **Dependencies**:
 - Phase 0 toolchain readiness exit gate passed.
@@ -73,17 +73,19 @@ Status reflects what is **actually completed** versus **planned**. No Tauri proj
 - Set up baseline test tooling (Vitest) for unit testing shared selectors, actions, and repository contracts.
 
 **Exit gates**:
-- `tsc --noEmit` exits with `0` errors.
-- Production Vite build succeeds cleanly.
-- Baseline Tauri 2 desktop window launches successfully on Windows 10 (`10.0.19045`).
-- Routing switches cleanly between placeholder routes without reloading the WebView.
-- Theme tokens apply via root CSS Custom Properties with no scattered hardcoded palette colors.
-- Initial cold start time and idle RAM/CPU baseline measured and recorded on the target hardware.
+- `tsc --noEmit` exits with `0` errors across `tsconfig.app.json`, `tsconfig.node.json`, and `tsconfig.test.json`. *(PASS)*
+- Production Vite build succeeds cleanly (`dist/` `0.62 MB`, `15` files). *(PASS)*
+- Unit tests (Vitest, Node environment) pass (`4` files, `20/20` tests). *(PASS)*
+- Static audits pass: valid JSON configs, zero hardcoded hex colors outside `src/styles/themes.css`, zero external URLs/CDN requests, zero premature SQLite/plugin/storage imports, single main window, `withGlobalTauri: false`, `permissions: []`. *(PASS)*
+- Baseline Tauri 2 desktop window launches successfully on Windows 10 (`10.0.19045`). *(BLOCKED — `0.86 GB` free RAM; run `npm run tauri dev` once RAM is freed)*
+- Routing switches cleanly between placeholder routes without reloading the WebView. *(Unit tests PASS; live WebView check BLOCKED with runtime gate above)*
+- Theme tokens apply via root CSS Custom Properties with no scattered hardcoded palette colors. *(PASS)*
+- Initial cold start time and idle RAM/CPU baseline measured and recorded on the target hardware. *(BLOCKED — requires live desktop launch)*
 
 ---
 
 ## Phase 2 — Dashboard and Orbit Bar
-**Status**: Planned (not started).
+**Status**: Static/integration gates **PASS** — **Phase 2.1 (Dashboard UI)** and **Phase 2.2 (Orbit Bar UI)** implemented as modular presentational UI inside the single main window using local references `design/reference/01-dashboard/dashboard.jpg` and `design/reference/02-orbit-bar/orbit-bar-{compact,expanded}.jpg` (Figma MCP not signed in). **Phase 2.3 (Integration Quality Gate)** passed typecheck (`0`), Vitest (`6` files, `31/31`), Vite build (`0.67 MB`), circular-import (`0`), unused feature files (`0`), hex/URL/listener audits, and resolved the inline trigger `pointerdown`/`click` race plus popover viewport height cap. **Desktop runtime (`npm run tauri dev`) and live visual verification remain `BLOCKED`** due to `1.19 GB / 7.89 GB` free physical RAM. Live shared business-store derivation for Tasks, Notes, Calendar, Focus, and Music awaits Phases 3–6.
 
 **Dependencies**:
 - Phase 1 exit gates passed.

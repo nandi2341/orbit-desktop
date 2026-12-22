@@ -1,6 +1,6 @@
 # ORBIT Architecture
 
-Status: baseline decisions approved (Phase 0 — Preparation and Alignment). No Tauri app, frontend source code, routing, or persistence layer exists yet. Confirm exact dependency versions against the initialized repository in Phase 1.
+Status: baseline decisions approved; **Phases 1.1–1.3** complete and **Phase 1.4** static/test/build/security gates **PASS**. Desktop runtime launch (`npm run tauri dev`) and idle RAM/CPU baseline measurements are **BLOCKED** pending free physical RAM. SQLite persistence (`rusqlite`, Phase 5), Windows integrations (Phase 7), and business UI modules (Phases 2–4, 6) are not yet implemented.
 
 ## Technology stack
 - **Desktop runtime**: Tauri 2 + Rust
