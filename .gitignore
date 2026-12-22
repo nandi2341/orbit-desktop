@@ -1,0 +1,55 @@
+# Dependencies
+node_modules/
+
+# Build outputs
+dist/
+dist-ssr/
+target/
+src-tauri/target/
+src-tauri/gen/schemas/
+
+# Local environment & secrets
+.env
+.env.*
+!.env.example
+*.pem
+*.key
+tauri.conf.local.json
+
+# SQLite local databases and sidecar files
+*.db
+*.db-wal
+*.db-shm
+*.db-journal
+*.sqlite
+*.sqlite-wal
+*.sqlite-shm
+*.sqlite-journal
+*.sqlite3
+*.sqlite3-wal
+*.sqlite3-shm
+*.sqlite3-journal
+
+# TypeScript, Vite & test artifacts
+*.tsbuildinfo
+.vite/
+vite.config.*.timestamp-*
+coverage/
+
+# Logs
+*.log
+
+# OS-generated files
+.DS_Store
+Thumbs.db
+ehthumbs.db
+desktop.ini
+
+# Local IDE / editor settings
+.vscode/
+.idea/
+*.suo
+*.user
+*.swp
+*.swo
+*~
