@@ -4,10 +4,18 @@ export type TaskStatus = 'todo' | 'in_progress' | 'done';
 
 export type TaskPriority = 'low' | 'medium' | 'high';
 
+export type TaskAccentTone = 'accent' | 'secondary' | 'ready' | 'warning';
+
 export interface TaskProject extends EntityTimestamps {
   id: EntityId;
   name: string;
   sortOrder: number;
+  color?: TaskAccentTone;
+}
+
+export interface CreateTaskProjectInput {
+  name: string;
+  color?: TaskAccentTone;
 }
 
 export interface Subtask extends EntityTimestamps {
@@ -28,6 +36,7 @@ export interface Task extends EntityTimestamps {
   dueAt: IsoTimestamp | null;
   completedAt: IsoTimestamp | null;
   subtasks: Subtask[];
+  sortOrder: number;
 }
 
 export interface CreateTaskInput {
@@ -37,6 +46,7 @@ export interface CreateTaskInput {
   priority?: TaskPriority;
   projectId?: EntityId | null;
   dueAt?: IsoTimestamp | null;
+  sortOrder?: number;
 }
 
 export interface UpdateTaskInput {
@@ -46,6 +56,7 @@ export interface UpdateTaskInput {
   priority?: TaskPriority;
   projectId?: EntityId | null;
   dueAt?: IsoTimestamp | null;
+  sortOrder?: number;
 }
 
 export interface TaskFilter {

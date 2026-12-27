@@ -1,7 +1,13 @@
 import { useEffect, useId, useRef, useState } from 'react';
 import { AnimatePresence, motion } from 'motion/react';
 import { useAppStore } from '../../stores/appStore.ts';
+import { useCalendarStore } from '../../stores/calendarStore.ts';
+import { useNotesStore } from '../../stores/notesStore.ts';
+import { useTasksStore } from '../../stores/tasksStore.ts';
 import type { OrbitRouteId } from '../../types/app.ts';
+import { CALENDAR_PREVIEW_SEED } from '../calendar/calendarPreviewData.ts';
+import { NOTES_PREVIEW_SEED } from '../notes/notesPreviewData.ts';
+import { TASKS_PREVIEW_SEED } from '../tasks/tasksPreviewData.ts';
 import { OrbitBarCompact } from './components/OrbitBarCompact.tsx';
 import { OrbitBarExpanded } from './components/OrbitBarExpanded.tsx';
 import {
@@ -28,6 +34,9 @@ export function OrbitBar() {
   const toggleOrbitBar = useAppStore((state) => state.toggleOrbitBar);
   const setOrbitBarExpanded = useAppStore((state) => state.setOrbitBarExpanded);
   const navigate = useAppStore((state) => state.navigate);
+  const loadTasks = useTasksStore((state) => state.load);
+  const loadNotes = useNotesStore((state) => state.load);
+  const loadCalendar = useCalendarStore((state) => state.load);
 
   const [focusPreset, setFocusPreset] = useState<OrbitBarFocusPreset>(ORBIT_BAR_DEFAULT_PRESET);
   const [focusPreviewRunning, setFocusPreviewRunning] = useState(false);
@@ -39,6 +48,14 @@ export function OrbitBar() {
   const containerRef = useRef<HTMLDivElement>(null);
   const triggerRef = useRef<HTMLButtonElement>(null);
   const panelId = useId();
+
+  // Ensure shared in-memory preview stores are hydrated once across all routes.
+  useEffect(() => {
+    const nowMs = Date.now();
+    void loadTasks(TASKS_PREVIEW_SEED, nowMs);
+    void loadNotes(NOTES_PREVIEW_SEED, nowMs);
+    void loadCalendar(CALENDAR_PREVIEW_SEED, nowMs);
+  }, [loadTasks, loadNotes, loadCalendar]);
 
   // Refresh clock snapshot only when expanding — avoids idle setInterval overhead.
   useEffect(() => {

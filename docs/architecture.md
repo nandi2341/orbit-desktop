@@ -1,6 +1,6 @@
 # ORBIT Architecture
 
-Status: baseline decisions approved; **Phases 1.1–1.3** complete and **Phase 1.4** static/test/build/security gates **PASS**. Desktop runtime launch (`npm run tauri dev`) and idle RAM/CPU baseline measurements are **BLOCKED** pending free physical RAM. SQLite persistence (`rusqlite`, Phase 5), Windows integrations (Phase 7), and business UI modules (Phases 2–4, 6) are not yet implemented.
+Status: baseline decisions approved; **Phases 1.1–1.4, 2.1–2.3, 3.1–3.3, and 4** static/test/build/security gates **PASS**; **Phase 5 — SQLite Persistence** backend (`rusqlite 0.44` bundled), versioned schema v1, typed Tauri IPC commands, and frontend SQLite adapters are **implemented and unit/integration tested** (Rust `cargo check`/`cargo test` + Vitest + typecheck + Vite build). Desktop runtime launch (`npm run tauri dev`) and live end-to-end WebView persistence/visual verification remain **pending/unverified** in a live desktop session. Windows integrations (Phase 7) and Phase 6 business modules are not yet implemented.
 
 ## Technology stack
 - **Desktop runtime**: Tauri 2 + Rust
@@ -9,7 +9,7 @@ Status: baseline decisions approved; **Phases 1.1–1.3** complete and **Phase 1
 - **State management**: Zustand (granular stores with selector subscriptions)
 - **Animation**: Motion (GPU-composited properties only, respecting `prefers-reduced-motion`)
 - **Icons**: Lucide (named, tree-shakeable imports)
-- **Local persistence (planned, Phase 5)**: SQLite via Rust-side `rusqlite` with `bundled` SQLite
+- **Local persistence (Phase 5)**: SQLite via Rust-side `rusqlite` (`0.44`, `bundled`, `backup`, `cache`) with WAL mode, `PRAGMA foreign_keys = ON`, transactional versioned migrations, and typed Tauri IPC commands
 
 ## Approved architecture decisions
 1. **Rust-side SQLite (`rusqlite` bundled)**: Future persistence lives exclusively in the Rust backend behind typed Tauri commands with parameterized SQL. Raw SQL is never exposed to the WebView.
@@ -27,8 +27,8 @@ Status: baseline decisions approved; **Phases 1.1–1.3** complete and **Phase 1
 
 ## Repository and service adapter boundary
 Features and stores must interact with data through repository/service interfaces in `src/services/` (for example, tasks, notes, and calendar event repositories) rather than calling storage implementations directly:
-- **Phases 2–4 (initial UI)**: backed by an in-memory adapter for rapid, verifiable UI and shared-state integration.
-- **Phase 5 (SQLite persistence)**: swap in a Tauri IPC adapter backed by Rust-side `rusqlite` commands without rewriting feature components.
+- **Phases 2–4 (initial UI & web preview/tests)**: backed by in-memory adapters (`persistenceMode: 'memory'`).
+- **Phase 5 (SQLite persistence)**: Tauri desktop runtime binds `createSqliteServiceRegistry()` (`persistenceMode: 'sqlite'`) via `initializeDesktopServices()` in `src/main.tsx`, backed by Rust-side `rusqlite` commands without rewriting feature components or duplicating state. Preview seed data is skipped automatically when `persistenceMode === 'sqlite'`.
 
 ## Typed IPC and security boundary
 - Frontend calls native functionality only through typed wrappers in `src/services/`.

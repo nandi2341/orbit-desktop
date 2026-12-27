@@ -1,5 +1,8 @@
+import { useMemo } from 'react';
 import { TrendingUp } from 'lucide-react';
 import { Card } from '../../../components/ui/index.ts';
+import { useTasksStore } from '../../../stores/tasksStore.ts';
+import { computeTaskSummary } from '../../tasks/tasksHelpers.ts';
 import { clampPercent, DASHBOARD_PREVIEW_SUMMARY } from '../dashboardPreviewData.ts';
 
 interface SummaryMeterProps {
@@ -37,6 +40,8 @@ function SummaryMeter({ label, valueLabel, percent, fillClassName }: SummaryMete
 
 export function ProductivitySummaryBar() {
   const summary = DASHBOARD_PREVIEW_SUMMARY;
+  const tasks = useTasksStore((state) => state.tasks);
+  const taskSummary = useMemo(() => computeTaskSummary(tasks), [tasks]);
 
   return (
     <Card
@@ -54,8 +59,8 @@ export function ProductivitySummaryBar() {
       <div className="grid min-w-0 flex-1 grid-cols-1 gap-3 sm:grid-cols-3 sm:gap-5">
         <SummaryMeter
           label="Tasks completed"
-          valueLabel={`${summary.tasksCompleted}/${summary.tasksTotal}`}
-          percent={summary.tasksPercent}
+          valueLabel={`${taskSummary.todayCompleted}/${taskSummary.todayTotal}`}
+          percent={taskSummary.completionPercent}
           fillClassName="bg-accent"
         />
         <SummaryMeter

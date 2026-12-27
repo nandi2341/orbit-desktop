@@ -1,8 +1,14 @@
+import { useEffect, useState } from 'react';
+import { AlertCircle } from 'lucide-react';
 import { AnimatePresence, MotionConfig, motion } from 'motion/react';
 import { AppShell, ModulePlaceholder, Sidebar, TopBar } from '../components/layout';
+import { CalendarView } from '../features/calendar';
 import { DashboardView } from '../features/dashboard';
+import { NotesView } from '../features/notes';
 import { OrbitBarView } from '../features/orbit-bar';
+import { TasksView } from '../features/tasks';
 import { useHashRouterSync } from '../hooks/useHashRouterSync.ts';
+import { getServices, isSqlitePersistence } from '../services/registry.ts';
 import { useAppStore } from '../stores/appStore.ts';
 import { useThemeStore } from '../stores/themeStore.ts';
 import { getRouteMeta } from './routes.ts';
@@ -17,9 +23,45 @@ export function App() {
 
   const activeRoute = useAppStore((state) => state.activeRoute);
   const mode = useThemeStore((state) => state.mode);
+  const [databaseError, setDatabaseError] = useState<string | null>(null);
+  const sqliteActive = isSqlitePersistence();
   const currentModule = getRouteMeta(activeRoute);
   const isDashboard = currentModule.id === 'dashboard';
   const isOrbitBar = currentModule.id === 'orbit-bar';
+  const isNotes = currentModule.id === 'notes';
+  const isTasks = currentModule.id === 'tasks';
+  const isCalendar = currentModule.id === 'calendar';
+
+  useEffect(() => {
+    if (!sqliteActive) return;
+    const dbClient = getServices().database;
+    if (!dbClient) return;
+
+    let cancelled = false;
+    void dbClient
+      .getHealth()
+      .then((health) => {
+        if (!cancelled && !health.ready) {
+          setDatabaseError(
+            health.message ??
+              'Local database could not be initialized. Your existing data file has been preserved untouched.',
+          );
+        }
+      })
+      .catch(() => {
+        if (!cancelled) {
+          setDatabaseError(
+            'Unable to verify local database status. Your existing data file has been preserved untouched.',
+          );
+        }
+      });
+
+    return () => {
+      cancelled = true;
+    };
+  }, [sqliteActive]);
+
+  const storageLabel = sqliteActive ? 'local SQLite' : 'in-memory preview';
 
   return (
     <MotionConfig reducedMotion="user">
@@ -34,32 +76,56 @@ export function App() {
             </span>
             <span>
               {isDashboard
-                ? 'Local-first · Single window · Phase 2.1 Dashboard (preview data)'
+                ? `Local-first · Single window · Dashboard (${storageLabel})`
                 : isOrbitBar
-                  ? 'Local-first · Single window · Phase 2.2 Orbit Bar (preview UI)'
-                  : 'Local-first · Single window · Placeholder module'}
+                  ? `Local-first · Single window · Orbit Bar (${storageLabel})`
+                  : isNotes
+                    ? `Local-first · Single window · Notes (${storageLabel})`
+                    : isTasks
+                      ? `Local-first · Single window · Tasks (${storageLabel})`
+                      : isCalendar
+                        ? `Local-first · Single window · Calendar (${storageLabel})`
+                        : 'Local-first · Single window · Placeholder module'}
             </span>
           </>
         }
       >
-        <AnimatePresence mode="wait" initial={false}>
-          <motion.div
-            key={currentModule.id}
-            initial={{ opacity: 0, y: 6 }}
-            animate={{ opacity: 1, y: 0 }}
-            exit={{ opacity: 0, y: -4 }}
-            transition={ROUTE_TRANSITION}
-            className="flex w-full min-w-0 justify-center"
-          >
-            {isDashboard ? (
-              <DashboardView />
-            ) : isOrbitBar ? (
-              <OrbitBarView />
-            ) : (
-              <ModulePlaceholder module={currentModule} />
-            )}
-          </motion.div>
-        </AnimatePresence>
+        <div className="flex w-full min-w-0 flex-col items-center gap-3">
+          {databaseError ? (
+            <div
+              role="alert"
+              className="flex w-full max-w-[1280px] items-center gap-2.5 rounded-lg border border-danger-border bg-danger-soft px-4 py-2.5 text-xs text-danger"
+            >
+              <AlertCircle size={15} strokeWidth={2} className="shrink-0" aria-hidden="true" />
+              <span>{databaseError}</span>
+            </div>
+          ) : null}
+
+          <AnimatePresence mode="wait" initial={false}>
+            <motion.div
+              key={currentModule.id}
+              initial={{ opacity: 0, y: 6 }}
+              animate={{ opacity: 1, y: 0 }}
+              exit={{ opacity: 0, y: -4 }}
+              transition={ROUTE_TRANSITION}
+              className="flex w-full min-w-0 justify-center"
+            >
+              {isDashboard ? (
+                <DashboardView />
+              ) : isOrbitBar ? (
+                <OrbitBarView />
+              ) : isNotes ? (
+                <NotesView />
+              ) : isTasks ? (
+                <TasksView />
+              ) : isCalendar ? (
+                <CalendarView />
+              ) : (
+                <ModulePlaceholder module={currentModule} />
+              )}
+            </motion.div>
+          </AnimatePresence>
+        </div>
       </AppShell>
     </MotionConfig>
   );

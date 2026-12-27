@@ -12,12 +12,32 @@ export { projectTaskDeadlines } from './projections.ts';
 
 export {
   createInMemoryServiceRegistry,
+  createSqliteServiceRegistry,
   getServices,
+  initializeDesktopServices,
+  isSqlitePersistence,
   resetServices,
   setServices,
   type InMemoryServiceRegistryOptions,
+  type PersistenceMode,
   type ServiceRegistry,
 } from './registry.ts';
+
+export {
+  createDatabaseClient,
+  createSqliteCalendarRepository,
+  createSqliteNotesRepository,
+  createSqliteSettingsRepository,
+  createSqliteTasksRepository,
+  createSqliteThemesRepository,
+  createTauriInvoker,
+  isTauriRuntime,
+  mapIpcError,
+  type BackupSummary,
+  type DatabaseClient,
+  type DatabaseHealth,
+  type IpcInvoker,
+} from './sqlite/index.ts';
 
 export type {
   CalendarRepository,

@@ -1,39 +1,58 @@
 # ORBIT Database Schema
 
-Status: **planning only — persistence is NOT implemented yet.** Scheduled for Phase 5. Do not claim local database persistence until implemented, migrated, and tested.
+Status: **Schema v1 (`001_initial_schema`) implemented and tested in Rust (`rusqlite 0.44` with `bundled`, `backup`, `cache` features) behind typed Tauri IPC commands.** Frontend SQLite IPC adapters (`src/services/sqlite/`) are wired for desktop runtime detection. **Desktop runtime end-to-end launch (`npm run tauri dev`) remains unverified** until run in a live Windows desktop session with sufficient free RAM.
 
-## Approved persistence direction
-- Engine: **SQLite** on the Rust backend via **`rusqlite` with the `bundled` feature** (zero external SQLite DLL dependency on Windows 10; compiled natively with MSVC).
-- Access boundary: All database operations run inside the Rust backend behind **typed Tauri commands**. Raw SQL is never exposed to the WebView frontend.
-- Query safety: **Parameterized SQL queries only** — never interpolate user input into SQL strings.
-- Integrity and concurrency:
-  - Enforce relational integrity with `PRAGMA foreign_keys = ON;`.
-  - Enable Write-Ahead Logging (`PRAGMA journal_mode = WAL;`) for reliable local-first writes and crash resilience.
-  - Centralize database connection management in Rust with safe synchronized access.
-- Schema migrations:
-  - Maintain an explicit, versioned migrations table (e.g., `schema_migrations`).
-  - Run migrations idempotently inside transactions on startup when implemented.
-  - Protect existing user data during upgrades (validate migration paths and support backup before destructive changes).
-- Error handling:
-  - Map Rust/SQLite errors into structured, typed error responses over IPC (without leaking sensitive internals).
-  - Surface recoverable, user-facing error states in the frontend rather than failing silently.
+## Storage engine and location
+- Engine: **SQLite** via Rust-side **`rusqlite` (`0.44`, `default-features = false`, `features = ["bundled", "backup", "cache"]`)** — compiled natively with MSVC, zero external SQLite DLL dependency, and avoids the default `bundled-wasm` feature.
+- Location: `<Tauri app_data_dir>/orbit.db` (per-user OS application data directory resolved exclusively in Rust via `app.path().app_data_dir()`). Never placed inside the source repo, project folder, executable directory, or temp directory.
+- Backups directory: `<Tauri app_data_dir>/backups/` (created safely on demand; paths are never accepted from or leaked to the WebView).
+- Access boundary: All SQLite access is serialized in Rust behind `Mutex<Connection>` inside Tauri managed state (`AppDatabaseState`). Raw SQL and arbitrary filesystem paths are never exposed to the WebView.
 
-## Candidate domains (to be finalized in Phase 5)
-- Notes and folders/tags
-- Tasks, subtasks, and projects
-- Calendar events and recurrence rules
-- Focus sessions
-- Habits and habit logs
-- App settings and widget settings
-- Themes (custom/preset `ThemeDefinition` records and active theme ID for future Theme Studio)
+## Connection PRAGMAs & lifecycle
+Applied on every connection open:
+- `PRAGMA foreign_keys = ON;` (verified `== 1`)
+- `PRAGMA journal_mode = WAL;` (file-backed databases)
+- `PRAGMA synchronous = NORMAL;`
+- `PRAGMA busy_timeout = 5000;` (via `Connection::busy_timeout`)
+- `PRAGMA temp_store = MEMORY;`
+- On existing non-empty database files: `PRAGMA quick_check(1);` runs prior to migrations. Damaged databases are preserved untouched and return a sanitized `STORAGE_ERROR`.
 
-## Domain integrity rule
-Tasks and calendar events are **separate entities**. Calendar may reference task deadlines directly; it must **not** duplicate task records.
+## Finalized persistence decisions
+- **Primary keys**: Prefixed UUIDv4 opaque strings (`note-<uuid>`, `folder-<uuid>`, `tag-<uuid>`, `task-<uuid>`, `project-<uuid>`, `subtask-<uuid>`, `event-<uuid>`).
+- **Timestamps**: Fixed-width UTC ISO-8601 / RFC 3339 strings (`YYYY-MM-DDTHH:MM:SS.sssZ`). Validated and normalized in Rust so lexicographical ordering and SQLite `CHECK (end_at >= start_at)` match chronological order.
+- **Deletion semantics**:
+  - Notes: soft trash (`trashed_at IS NOT NULL`) + archive (`archived = 1`) + permanent hard delete (`DELETE FROM notes`).
+  - `notes.folder_id` → `ON DELETE SET NULL`
+  - `note_folders.parent_id` → `ON DELETE SET NULL`
+  - `note_tags` → `ON DELETE CASCADE` on both `note_id` and `tag_id`
+  - `tasks.project_id` → `ON DELETE SET NULL`
+  - `subtasks.task_id` → `ON DELETE CASCADE`
+- **Recurrence storage**: Validated JSON object stored in `calendar_events.recurrence_json` matching `RecurrenceRule` (`{ frequency, interval, until, count }`).
+- **Task deadlines invariant**: Tasks and Calendar events are strictly separate tables. Task deadlines remain read-only projections derived from `tasks` — never duplicated into `calendar_events`.
+- **Seed-data policy**: Preview seed data (`NOTES_PREVIEW_SEED`, `TASKS_PREVIEW_SEED`, `CALENDAR_PREVIEW_SEED`) runs only in non-Tauri in-memory preview/test mode. Desktop SQLite databases start cleanly empty and are never auto-seeded or overwritten.
+- **Transient vs persisted state**: UI filter/search/active-route/popover states, Focus timer preview ticks, and Music playback preview remain transient in-memory client state.
 
-## Decisions to finalize before Phase 5 implementation
-- Primary key format (UUIDv4, ULID, or integer)
-- Timestamp format (ISO-8601 UTC string vs Unix milliseconds)
-- Soft-delete vs hard-delete policy and undo behavior
-- Recurrence rule storage format
-- Exact distinction between persisted state and transient runtime state (e.g., Music playback position, System Monitor metrics)
-- Backup/recovery strategy and SQLite database file location inside the Tauri app data directory
+## Schema version 1 (`001_initial_schema`)
+Tracked by both `schema_migrations` (`version`, `name`, `applied_at`) and `PRAGMA user_version`. Migrations run inside `IMMEDIATE` transactions and refuse to open databases written by newer schema versions.
+
+| Table | Purpose | Key constraints & indexes |
+|---|---|---|
+| `schema_migrations` | Versioned migration ledger | `STRICT`; `version PK` |
+| `note_folders` | Hierarchical note folders | `STRICT`; `parent_id` self-FK `SET NULL`; unique `LOWER(name)`, `idx_note_folders_parent_id`, `idx_note_folders_sort` |
+| `tags` | Normalized note tags | `STRICT`; unique `LOWER(name)` |
+| `notes` | Markdown notes + lifecycle flags | `STRICT`; `folder_id` FK `SET NULL`; `CHECK (length(trim(title)) > 0)`; indexes on `folder_id`, `(pinned DESC, updated_at DESC, id ASC)`, `(trashed_at, archived)`, partial `favorite = 1` |
+| `note_tags` | Note↔Tag junction table | `STRICT`; composite PK `(note_id, tag_id)`; `ON DELETE CASCADE` on both; `idx_note_tags_tag_id` |
+| `task_projects` | Task grouping projects | `STRICT`; unique `LOWER(name)`; `idx_task_projects_sort` |
+| `tasks` | Tasks + priority/status/due dates | `STRICT`; `project_id` FK `SET NULL`; status/priority `CHECK` enums; indexes on `project_id`, `status`, `priority`, partial `due_at IS NOT NULL`, `(sort_order ASC, updated_at DESC, id ASC)` |
+| `subtasks` | Ordered subtasks per task | `STRICT`; `task_id` FK `CASCADE`; `idx_subtasks_task_order` |
+| `calendar_events` | Calendar events + recurrence JSON | `STRICT`; `CHECK (end_at >= start_at)`; category `CHECK` enum; indexes on `(start_at ASC, id ASC)`, `(start_at, end_at)`, `category` |
+| `app_settings` | Singleton baseline app settings | `STRICT`; `id INTEGER PK CHECK (id = 1)`; seeded via `INSERT OR IGNORE` |
+| `themes` | Built-in/custom theme definitions | `STRICT`; built-ins (`orbit-dark`, `orbit-light`) seeded via `INSERT OR IGNORE` and protected from overwrite/delete |
+
+## Backup and recovery strategy
+- **Online Backup API**: `Database::create_backup()` uses `rusqlite::backup::Backup` to produce a WAL-consistent snapshot written to a `.tmp` file and atomically renamed into `<app_data_dir>/backups/`.
+- **Pre-migration backups**: Automatically created when opening an existing populated database whose `schema_version` is `> 0` and `< LATEST_SCHEMA_VERSION`.
+- **Safe failure handling**: If initialization, integrity check, or migration fails, ORBIT preserves the original database file untouched (never deletes or recreates it) and surfaces a sanitized error banner via `get_database_health`. Automated repair of corrupt SQLite files is intentionally not attempted.
+
+## Deferred tables (Phase 6+)
+`focus_sessions`, `habits`, `habit_logs`, and `widget_settings` are intentionally deferred to future versioned migrations when their approved modules are implemented.

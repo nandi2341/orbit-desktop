@@ -1,0 +1,118 @@
+import type { TasksSeedData } from '../../stores/tasksStore.ts';
+
+/**
+ * Original, local-only in-memory preview data for the Tasks workspace (Phase 3.2).
+ * Not durable storage — changes reset on full reload until Phase 5 SQLite persistence.
+ */
+export const TASKS_PREVIEW_SEED: TasksSeedData = {
+  projects: [
+    { name: 'University', color: 'secondary' },
+    { name: 'ORBIT', color: 'accent' },
+    { name: 'Work', color: 'warning' },
+    { name: 'Personal', color: 'ready' },
+  ],
+  tasks: [
+    {
+      title: 'Complete Interface Design Assignment',
+      description:
+        'Finalize wireframes, component states, and typography hierarchy before evening submission.',
+      status: 'in_progress',
+      priority: 'high',
+      projectName: 'University',
+      dueDayOffset: 0,
+      dueHour: 10,
+      dueMinute: 0,
+      subtasks: [
+        { title: 'Review assignment rubric', completed: true },
+        { title: 'Sketch primary layout grid', completed: true },
+        { title: 'Export dark and light screenshots', completed: false },
+        { title: 'Write brief design rationale', completed: false },
+      ],
+    },
+    {
+      title: 'Review Project Documentation',
+      description: 'Check architecture notes and roadmap status for accuracy.',
+      status: 'todo',
+      priority: 'medium',
+      projectName: 'ORBIT',
+      dueDayOffset: 0,
+      dueHour: 11,
+      dueMinute: 30,
+    },
+    {
+      title: 'Prepare Weekly Sync Agenda',
+      description: 'Gather milestone highlights and open questions for the team check-in.',
+      status: 'in_progress',
+      priority: 'high',
+      projectName: 'Work',
+      dueDayOffset: 0,
+      dueHour: 14,
+      dueMinute: 0,
+      subtasks: [
+        { title: 'Collect completed items', completed: true },
+        { title: 'List open blockers', completed: false },
+        { title: 'Draft next sprint goals', completed: false },
+      ],
+    },
+    {
+      title: 'Update Development Progress Log',
+      description: 'Summarize verified frontend build metrics and test counts.',
+      status: 'todo',
+      priority: 'low',
+      projectName: 'ORBIT',
+      dueDayOffset: 0,
+      dueHour: 16,
+      dueMinute: 30,
+    },
+    {
+      title: 'Plan the Day',
+      description: 'Pick top three priorities and block focused morning time.',
+      status: 'done',
+      priority: 'low',
+      projectName: 'Personal',
+      dueDayOffset: 0,
+      dueHour: 8,
+      dueMinute: 0,
+    },
+    {
+      title: 'Check Design Review Feedback',
+      description: 'Read review notes and confirm token alignment across dark/light themes.',
+      status: 'done',
+      priority: 'medium',
+      projectName: 'Work',
+      dueDayOffset: 0,
+      dueHour: 9,
+      dueMinute: 0,
+    },
+    {
+      title: 'Outline Calendar Integration Notes',
+      description: 'Document how task deadlines project into Calendar without duplicating records.',
+      status: 'todo',
+      priority: 'medium',
+      projectName: 'ORBIT',
+      dueDayOffset: 2,
+      dueHour: 15,
+      dueMinute: 0,
+    },
+    {
+      title: 'Submit Reading Reflection',
+      description: 'Upload short summary covering calm desktop workflow principles.',
+      status: 'todo',
+      priority: 'high',
+      projectName: 'University',
+      dueDayOffset: -1,
+      dueHour: 18,
+      dueMinute: 0,
+    },
+    {
+      title: 'Renew Study Group Room Booking',
+      description: 'Confirm library room slot for next week before deadline.',
+      status: 'todo',
+      priority: 'low',
+      projectName: 'University',
+      dueDayOffset: 4,
+      dueHour: 11,
+      dueMinute: 0,
+    },
+  ],
+};

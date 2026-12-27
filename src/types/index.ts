@@ -7,6 +7,7 @@ export type {
 
 export type {
   CalendarEvent,
+  CalendarEventCategory,
   CalendarEventFilter,
   CreateCalendarEventInput,
   RecurrenceFrequency,
@@ -18,8 +19,11 @@ export type {
 export type { EntityId, EntityTimestamps, IsoTimestamp } from './common.ts';
 
 export type {
+  CreateNoteFolderInput,
   CreateNoteInput,
+  CreateNoteTagInput,
   Note,
+  NoteAccentTone,
   NoteFilter,
   NoteFolder,
   NoteTag,
@@ -39,8 +43,10 @@ export type {
 
 export type {
   CreateTaskInput,
+  CreateTaskProjectInput,
   Subtask,
   Task,
+  TaskAccentTone,
   TaskFilter,
   TaskPriority,
   TaskProject,

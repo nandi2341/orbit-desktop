@@ -1,3 +1,10 @@
+import { useEffect, useState } from 'react';
+import { CALENDAR_PREVIEW_SEED } from '../calendar/calendarPreviewData.ts';
+import { NOTES_PREVIEW_SEED } from '../notes/notesPreviewData.ts';
+import { TASKS_PREVIEW_SEED } from '../tasks/tasksPreviewData.ts';
+import { useCalendarStore } from '../../stores/calendarStore.ts';
+import { useNotesStore } from '../../stores/notesStore.ts';
+import { useTasksStore } from '../../stores/tasksStore.ts';
 import { CalendarPanel } from './components/CalendarPanel.tsx';
 import { DashboardHeader } from './components/DashboardHeader.tsx';
 import { FocusTimerPanel } from './components/FocusTimerPanel.tsx';
@@ -8,13 +15,25 @@ import { StatSummaryCards } from './components/StatSummaryCards.tsx';
 import { TodayTasksPanel } from './components/TodayTasksPanel.tsx';
 
 /**
- * ORBIT Dashboard workspace (Phase 2.1).
+ * ORBIT Dashboard workspace (Phase 2.1 + Phase 3.3 + Phase 4 integration).
  *
- * Implements the approved layout hierarchy from
- * `design/reference/01-dashboard/dashboard.jpg` using centralized CSS tokens,
- * reusable UI primitives, and explicitly labeled static/local preview state.
+ * Task summaries, Today's Tasks, Quick Notes, Calendar panel, and Upcoming Events
+ * derive live from `useTasksStore`, `useNotesStore`, and `useCalendarStore`
+ * (in-memory preview adapters until Phase 5 SQLite persistence).
+ * Focus, Habits, and Music panels remain preview shells until Phase 6.
  */
 export function DashboardView() {
+  const loadTasks = useTasksStore((state) => state.load);
+  const loadNotes = useNotesStore((state) => state.load);
+  const loadCalendar = useCalendarStore((state) => state.load);
+  const [referenceNowMs] = useState(() => Date.now());
+
+  useEffect(() => {
+    void loadTasks(TASKS_PREVIEW_SEED, referenceNowMs);
+    void loadNotes(NOTES_PREVIEW_SEED, referenceNowMs);
+    void loadCalendar(CALENDAR_PREVIEW_SEED, referenceNowMs);
+  }, [loadTasks, loadNotes, loadCalendar, referenceNowMs]);
+
   return (
     <div className="flex w-full max-w-[1180px] min-w-0 flex-col gap-3.5">
       <DashboardHeader />

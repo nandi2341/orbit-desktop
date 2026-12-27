@@ -3,13 +3,19 @@ import type {
   CalendarEvent,
   CalendarEventFilter,
   CreateCalendarEventInput,
+  CreateNoteFolderInput,
   CreateNoteInput,
+  CreateNoteTagInput,
   CreateTaskInput,
+  CreateTaskProjectInput,
   EntityId,
   Note,
   NoteFilter,
+  NoteFolder,
+  NoteTag,
   Task,
   TaskFilter,
+  TaskProject,
   ThemeDefinition,
   UpdateAppSettingsInput,
   UpdateCalendarEventInput,
@@ -29,6 +35,10 @@ export interface NotesRepository {
   create(input: CreateNoteInput): Promise<Note>;
   update(id: EntityId, input: UpdateNoteInput): Promise<Note>;
   delete(id: EntityId): Promise<void>;
+  listFolders(): Promise<NoteFolder[]>;
+  createFolder(input: CreateNoteFolderInput): Promise<NoteFolder>;
+  listTags(): Promise<NoteTag[]>;
+  createTag(input: CreateNoteTagInput): Promise<NoteTag>;
 }
 
 export interface TasksRepository {
@@ -37,6 +47,12 @@ export interface TasksRepository {
   create(input: CreateTaskInput): Promise<Task>;
   update(id: EntityId, input: UpdateTaskInput): Promise<Task>;
   delete(id: EntityId): Promise<void>;
+  listProjects(): Promise<TaskProject[]>;
+  createProject(input: CreateTaskProjectInput): Promise<TaskProject>;
+  addSubtask(taskId: EntityId, title: string, completed?: boolean): Promise<Task>;
+  toggleSubtask(taskId: EntityId, subtaskId: EntityId): Promise<Task>;
+  deleteSubtask(taskId: EntityId, subtaskId: EntityId): Promise<Task>;
+  reorder(orderedIds: readonly EntityId[]): Promise<Task[]>;
 }
 
 export interface CalendarRepository {

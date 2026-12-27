@@ -1,5 +1,10 @@
+import { useMemo } from 'react';
 import { Calendar, CheckCircle2, CheckSquare, Timer } from 'lucide-react';
 import { Card } from '../../../components/ui/index.ts';
+import { useCalendarStore } from '../../../stores/calendarStore.ts';
+import { useTasksStore } from '../../../stores/tasksStore.ts';
+import { computeDashboardUpcomingSummary } from '../../calendar/calendarHelpers.ts';
+import { computeTaskSummary } from '../../tasks/tasksHelpers.ts';
 import {
   clampPercent,
   DASHBOARD_PREVIEW_SUMMARY,
@@ -126,6 +131,13 @@ function UpcomingBars({ values }: { values: readonly number[] }) {
 
 export function StatSummaryCards() {
   const summary = DASHBOARD_PREVIEW_SUMMARY;
+  const tasks = useTasksStore((state) => state.tasks);
+  const events = useCalendarStore((state) => state.events);
+  const taskSummary = useMemo(() => computeTaskSummary(tasks), [tasks]);
+  const upcomingSummary = useMemo(
+    () => computeDashboardUpcomingSummary(events, tasks),
+    [events, tasks],
+  );
 
   return (
     <section
@@ -140,18 +152,19 @@ export function StatSummaryCards() {
           </div>
           <div className="flex items-baseline gap-1">
             <span className="text-[24px] leading-none font-bold tracking-[-0.03em] text-text-primary tabular-nums">
-              {formatTwoDigitCount(summary.tasksRemaining)}
+              {formatTwoDigitCount(taskSummary.todayRemaining)}
             </span>
             <span className="truncate text-[11px] text-text-secondary">remaining</span>
           </div>
           <span className="truncate text-[11px] text-text-muted">
-            {formatTwoDigitCount(summary.tasksCompleted)} completed
+            {formatTwoDigitCount(taskSummary.todayCompleted)} completed
+            {taskSummary.overdueCount > 0 ? ` · ${taskSummary.overdueCount} overdue` : ''}
           </span>
         </div>
         <ProgressRing
-          percent={summary.tasksPercent}
+          percent={taskSummary.completionPercent}
           strokeVar="var(--color-accent)"
-          label={`Tasks completed: ${summary.tasksPercent}%`}
+          label={`Tasks completed: ${taskSummary.completionPercent}%`}
         />
       </Card>
 
@@ -202,15 +215,15 @@ export function StatSummaryCards() {
           </div>
           <div className="flex items-baseline gap-1">
             <span className="text-[24px] leading-none font-bold tracking-[-0.03em] text-text-primary tabular-nums">
-              {formatTwoDigitCount(summary.upcomingEventsCount)}
+              {formatTwoDigitCount(upcomingSummary.totalUpcomingCount)}
             </span>
             <span className="truncate text-[11px] text-text-secondary">scheduled</span>
           </div>
           <span className="truncate text-[11px] text-text-muted">
-            Next: {summary.nextEventTime}
+            Next: {upcomingSummary.nextTimeLabel}
           </span>
         </div>
-        <UpcomingBars values={summary.upcomingBars} />
+        <UpcomingBars values={upcomingSummary.dailyBars} />
       </Card>
     </section>
   );

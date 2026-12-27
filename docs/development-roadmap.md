@@ -14,9 +14,9 @@ Status reflects what is **actually completed**, **in progress**, **blocked**, an
 | Phase 0 | Preparation and Alignment | Complete (audit, docs, Git baseline, and toolchain verified; design references tracked per module) | None |
 | Phase 1 | Foundation | Static/frontend/security gates PASS; desktop runtime & baseline metrics **BLOCKED** (low free RAM) | Phase 0 toolchain readiness & Phase 1 approval |
 | Phase 2 | Dashboard and Orbit Bar | Static/integration gates **PASS** (2.1, 2.2 & 2.3); live runtime & visual exit check **BLOCKED** (low free RAM) | Phase 1 + Phase 2 design references |
-| Phase 3 | Notes and Tasks | Planned | Phase 2 + Phase 3 design references |
-| Phase 4 | Calendar | Planned | Phase 3 + Phase 4 design references |
-| Phase 5 | SQLite Persistence | Planned | Phases 1–4 + finalized database schema |
+| Phase 3 | Notes and Tasks | Static/integration gates **PASS** (3.1, 3.2 & 3.3); live runtime & visual exit check **BLOCKED** (low free RAM) | Phase 2 + Phase 3 design references |
+| Phase 4 | Calendar | Static/integration gates **PASS**; live runtime & visual exit check **BLOCKED** (low free RAM) | Phase 3 + Phase 4 design references |
+| Phase 5 | SQLite Persistence | Static/unit/integration gates **PASS**; live desktop runtime & restart verification **PENDING** (`npm run tauri dev`) | Phases 1–4 + finalized database schema |
 | Phase 6 | Additional Modules | Planned (gated per module) | Phases 1 & 5 + approved reference per module |
 | Phase 7 | Windows Integration | Planned | Phase 2 (core shell/Orbit Bar) and Phase 5 (settings/state); Phase 6 where applicable |
 | Phase 8 | Testing, Optimization, and Release Readiness | Planned | Phases 1–7 |
@@ -108,7 +108,7 @@ Status reflects what is **actually completed**, **in progress**, **blocked**, an
 ---
 
 ## Phase 3 — Notes and Tasks
-**Status**: Planned (not started).
+**Status**: Static/integration gates **PASS** — **Phase 3.1 (Notes UI)** and **Phase 3.2 (Tasks UI)** implemented inside the single main window using local fallback references `design/reference/03-notes/notes.jpg` and `design/reference/04-tasks/tasks.jpg`. **Phase 3.3 (Notes & Tasks Integration Quality Gate)** connected Dashboard (`StatSummaryCards`, `ProductivitySummaryBar`, `TodayTasksPanel`, `QuickNotesPanel`) and Orbit Bar (`OrbitBar` hydration, `OrbitBarExpanded` live progress meter & inline quick-capture for notes/tasks) to the single shared `useTasksStore` and `useNotesStore` sources of truth. All checks passed: `typecheck` (`0` errors), Vitest (`9` files, `46/46` tests), Vite build (`0.82 MB`, `15` files; advisory `542.10 kB` chunk warning deferred to Phase 8), circular-import (`0`), unused feature files (`0`), upward dependency (`0`), hex/URL/`dangerouslySetInnerHTML`/`setInterval` (`NONE`), and listener cleanup (`14/14`). Live desktop runtime verification (`npm run tauri dev`) remains **BLOCKED** (low free physical RAM). Data remains in-memory preview state until Phase 5 SQLite persistence.
 
 **Dependencies**:
 - Phase 2 exit gates passed.
@@ -129,7 +129,7 @@ Status reflects what is **actually completed**, **in progress**, **blocked**, an
 ---
 
 ## Phase 4 — Calendar
-**Status**: Planned (not started).
+**Status**: Static/integration gates **PASS** — Implemented inside the single main window using local references `design/reference/05-calendar/calendar_1.jpg` and `design/reference/05-calendar/calendar_2.jpg` (`design/reference/calendar.png` does not exist literally; repo uses numbered subfolders with `.jpg` fallbacks, matching Phases 2 and 3). Supports Month (Mon–Sun), Week, Day, and Agenda views, category legend filtering, search/display filters, Tasks deadline visibility toggle, event CRUD modal with date/time & recurrence validation, delete confirmation dialog, and selected-day split detail panel (`Events · N` + read-only `Tasks · N` navigating to Tasks). Wired Dashboard `CalendarPanel` (working week navigation + combined sorted schedule) and `StatSummaryCards` (`Upcoming Events`) directly to `useCalendarStore` and read-only `projectTaskDeadlines(useTasksStore.tasks)` with zero duplicated task records. Verified: `typecheck` (`0` errors), Vitest (`10` files, `53/53` tests), Vite build (`926,544 bytes` / `0.884 MB`, `15` files; main chunk `601.27 kB` minified / `168.34 kB` gzip; advisory chunk warning deferred to Phase 8), circular-import (`0`), hardcoded hex/URL/unsafe HTML (`NONE`), and listener cleanup (`18/18`). Live desktop runtime verification (`npm run tauri dev`) remains **BLOCKED** (`1.28 GB / 7.89 GB` free RAM). Data remains in-memory preview state until Phase 5 SQLite persistence.
 
 **Dependencies**:
 - Phase 3 exit gates passed (requires the shared Tasks source of truth).
@@ -149,7 +149,7 @@ Status reflects what is **actually completed**, **in progress**, **blocked**, an
 ---
 
 ## Phase 5 — SQLite Persistence
-**Status**: Planned (not started).
+**Status**: Static/unit/integration gates **PASS** — Implemented Rust-side SQLite persistence via `rusqlite 0.44` (`default-features = false`, `features = ["bundled", "backup", "cache"]`), centralized `Database` behind `Mutex<Connection>` in `<Tauri app_data_dir>/orbit.db`, `PRAGMA foreign_keys = ON`, `PRAGMA journal_mode = WAL`, `busy_timeout = 5000`, `PRAGMA quick_check(1)` integrity check, Online Backup API snapshots (`<app_data_dir>/backups/`), transactional versioned schema v1 (`001_initial_schema`) with `schema_migrations` + `PRAGMA user_version`, parameterized SQL queries only, typed Tauri IPC commands (`src-tauri/src/commands.rs`), and frontend SQLite IPC adapters (`src/services/sqlite/`) wired via `initializeDesktopServices()`. Non-Tauri web preview and unit tests remain on in-memory adapters; desktop SQLite mode skips preview seed data automatically. Verified: `cargo fmt --check`, `cargo check`, `cargo test` (`9/9` SQLite integration tests), `npm run typecheck` (`0` errors), `npm test` (`11` files, `59/59` tests), `npm run build` (`930,977 bytes` / `0.888 MB`, `15` files; main chunk `605.67 kB` / `169.82 kB` gzip). **Pending**: live desktop window launch (`npm run tauri dev`), visual inspection, and end-to-end WebView↔SQLite restart verification.
 
 **Dependencies**:
 - Phases 1–4 exit gates passed.

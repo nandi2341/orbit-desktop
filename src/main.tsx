@@ -9,6 +9,9 @@ import './styles/global.css';
 import { StrictMode } from 'react';
 import { createRoot } from 'react-dom/client';
 import { App } from './app/App.tsx';
+import { initializeDesktopServices } from './services/registry.ts';
+
+initializeDesktopServices();
 
 const rootElement = document.getElementById('root');
 if (!rootElement) {

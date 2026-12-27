@@ -1,5 +1,8 @@
+import { useMemo, useState, type FormEvent } from 'react';
 import {
+  ArrowRight,
   Calendar,
+  Check,
   CheckSquare,
   ChevronUp,
   FileText,
@@ -14,14 +17,17 @@ import {
   Timer,
   Volume2,
   VolumeX,
+  X,
 } from 'lucide-react';
 import { Button } from '../../../components/ui/index.ts';
+import { isSqlitePersistence } from '../../../services/registry.ts';
+import { useNotesStore } from '../../../stores/notesStore.ts';
+import { useTasksStore } from '../../../stores/tasksStore.ts';
 import type { OrbitRouteId } from '../../../types/app.ts';
+import type { TaskPriority } from '../../../types/index.ts';
 import { cn } from '../../../utils/cn.ts';
-import {
-  DASHBOARD_PREVIEW_SUMMARY,
-  DASHBOARD_PREVIEW_TRACK,
-} from '../../dashboard/dashboardPreviewData.ts';
+import { DASHBOARD_PREVIEW_TRACK } from '../../dashboard/dashboardPreviewData.ts';
+import { computeTaskSummary } from '../../tasks/tasksHelpers.ts';
 import {
   clampVolumePercent,
   formatOrbitBarDate,
@@ -64,10 +70,31 @@ const QUICK_ACTIONS: readonly QuickActionDef[] = [
   { id: 'dashboard', label: 'Dashboard', route: 'dashboard', icon: LayoutDashboard },
 ];
 
+type QuickCaptureMode = null | 'note' | 'task';
+
+interface CaptureFeedback {
+  kind: 'note' | 'task';
+  message: string;
+  route: OrbitRouteId;
+}
+
+const PRIORITY_CHOICES: readonly { value: TaskPriority; label: string }[] = [
+  { value: 'low', label: 'Low' },
+  { value: 'medium', label: 'Med' },
+  { value: 'high', label: 'High' },
+];
+
+function buildTodayDefaultDueIso(referenceDate: Date): string {
+  const date = new Date(referenceDate);
+  date.setHours(17, 0, 0, 0);
+  return date.toISOString();
+}
+
 /**
  * Expanded Orbit Bar panel aligned with `design/reference/02-orbit-bar/orbit-bar-expanded.jpg`.
- * Focus timer, music transport, and task progress are explicitly labeled UI preview states
- * with zero background timers, audio engines, or persistence.
+ * Task completion meter and quick-capture actions connect directly to `useTasksStore`
+ * and `useNotesStore` (in-memory preview adapters). Focus timer and music transport
+ * remain UI preview states with zero background timers, audio engines, or persistence.
  */
 export function OrbitBarExpanded({
   panelId,
@@ -87,14 +114,77 @@ export function OrbitBarExpanded({
   onCollapse,
   className,
 }: OrbitBarExpandedProps) {
+  const tasks = useTasksStore((state) => state.tasks);
+  const createTask = useTasksStore((state) => state.createTask);
+  const createNote = useNotesStore((state) => state.createNote);
+  const setLibraryView = useNotesStore((state) => state.setLibraryView);
+
+  const [captureMode, setCaptureMode] = useState<QuickCaptureMode>(null);
+  const [captureTitle, setCaptureTitle] = useState('');
+  const [capturePriority, setCapturePriority] = useState<TaskPriority>('medium');
+  const [captureError, setCaptureError] = useState<string | null>(null);
+  const [feedback, setFeedback] = useState<CaptureFeedback | null>(null);
+
+  const taskSummary = useMemo(() => computeTaskSummary(tasks), [tasks]);
   const timeLabel = formatOrbitBarTime(now);
   const dateLabel = formatOrbitBarDate(now);
   const durationLabel = formatPresetDuration(focusPreset);
   const effectiveVolume = muted ? 0 : clampVolumePercent(volumePercent);
-  const summary = DASHBOARD_PREVIEW_SUMMARY;
-  const tasksPercent = summary.tasksTotal > 0
-    ? Math.round((summary.tasksCompleted / summary.tasksTotal) * 100)
-    : 0;
+  const tasksPercent = taskSummary.completionPercent;
+
+  function openCapture(mode: 'note' | 'task') {
+    setCaptureMode((prev) => (prev === mode ? null : mode));
+    setCaptureTitle('');
+    setCaptureError(null);
+    setFeedback(null);
+  }
+
+  function closeCapture() {
+    setCaptureMode(null);
+    setCaptureTitle('');
+    setCaptureError(null);
+  }
+
+  async function handleCaptureSubmit(event: FormEvent) {
+    event.preventDefault();
+    const trimmed = captureTitle.trim();
+    if (!trimmed) {
+      setCaptureError(captureMode === 'note' ? 'Enter a note title.' : 'Enter a task title.');
+      return;
+    }
+
+    setCaptureError(null);
+    if (captureMode === 'note') {
+      const created = await createNote({ title: trimmed });
+      if (created) {
+        setLibraryView('all');
+        setFeedback({ kind: 'note', message: `Saved note "${created.title}"`, route: 'notes' });
+        closeCapture();
+      } else {
+        setCaptureError('Could not create note.');
+      }
+      return;
+    }
+
+    if (captureMode === 'task') {
+      const created = await createTask({
+        title: trimmed,
+        priority: capturePriority,
+        status: 'todo',
+        dueAt: buildTodayDefaultDueIso(now),
+      });
+      if (created) {
+        setFeedback({
+          kind: 'task',
+          message: `Added "${created.title}" to Today`,
+          route: 'tasks',
+        });
+        closeCapture();
+      } else {
+        setCaptureError('Could not add task.');
+      }
+    }
+  }
 
   return (
     <section
@@ -124,13 +214,13 @@ export function OrbitBarExpanded({
           <div className="flex items-center justify-between gap-2 text-[11px]">
             <span className="truncate text-text-secondary">Tasks done today</span>
             <span className="shrink-0 font-semibold text-accent tabular-nums">
-              {summary.tasksCompleted} / {summary.tasksTotal}
+              {taskSummary.todayCompleted} / {taskSummary.todayTotal}
             </span>
           </div>
           <div
             className="h-1.5 w-full overflow-hidden rounded-pill bg-surface-elevated"
             role="progressbar"
-            aria-label="Tasks done today (preview)"
+            aria-label="Tasks done today"
             aria-valuenow={tasksPercent}
             aria-valuemin={0}
             aria-valuemax={100}
@@ -369,16 +459,127 @@ export function OrbitBarExpanded({
         </div>
       </div>
 
+      {/* Lightweight inline quick capture */}
+      {captureMode ? (
+        <form
+          onSubmit={handleCaptureSubmit}
+          aria-label={captureMode === 'note' ? 'Quick create note' : 'Quick add task'}
+          className="flex flex-col gap-2 rounded-lg border border-accent-border bg-bg/70 p-2.5"
+        >
+          <div className="flex items-center gap-1.5">
+            <input
+              type="text"
+              value={captureTitle}
+              onChange={(event) => {
+                setCaptureTitle(event.target.value);
+                if (captureError) setCaptureError(null);
+              }}
+              onKeyDown={(event) => {
+                if (event.key === 'Escape') {
+                  event.stopPropagation();
+                  event.nativeEvent.stopPropagation();
+                  closeCapture();
+                }
+              }}
+              placeholder={
+                captureMode === 'note' ? 'Note title…' : 'Task title (due today)…'
+              }
+              aria-label={captureMode === 'note' ? 'Quick note title' : 'Quick task title'}
+              autoFocus
+              className="h-8 min-w-0 flex-1 rounded-sm border border-border-subtle bg-surface px-2.5 text-xs text-text-primary placeholder:text-text-muted focus-visible:border-accent-border focus-visible:outline-2 focus-visible:outline-offset-0 focus-visible:outline-focus-ring"
+            />
+            <Button type="submit" variant="primary" size="sm" className="h-8 px-2.5">
+              Save
+            </Button>
+            <Button
+              type="button"
+              variant="ghost"
+              size="sm"
+              iconOnly
+              onClick={closeCapture}
+              aria-label="Cancel quick capture"
+              className="h-8 w-8"
+            >
+              <X size={13} strokeWidth={2} aria-hidden="true" />
+            </Button>
+          </div>
+
+          {captureMode === 'task' ? (
+            <div className="flex items-center gap-1.5">
+              <span className="text-[11px] text-text-muted">Priority:</span>
+              {PRIORITY_CHOICES.map((opt) => (
+                <button
+                  key={opt.value}
+                  type="button"
+                  onClick={() => setCapturePriority(opt.value)}
+                  aria-pressed={capturePriority === opt.value}
+                  className={cn(
+                    'rounded-sm border px-2 py-0.5 text-[11px] font-medium transition-colors',
+                    capturePriority === opt.value
+                      ? 'border-accent-border bg-accent-soft text-accent'
+                      : 'border-border-subtle bg-surface text-text-secondary hover:text-text-primary',
+                  )}
+                >
+                  {opt.label}
+                </button>
+              ))}
+            </div>
+          ) : null}
+
+          {captureError ? (
+            <p role="alert" className="m-0 text-[11px] text-danger">
+              {captureError}
+            </p>
+          ) : null}
+        </form>
+      ) : feedback ? (
+        <div
+          role="status"
+          className="flex items-center justify-between gap-2 rounded-md border border-ready-border bg-ready-soft px-2.5 py-1.5 text-[11px] text-ready"
+        >
+          <span className="flex min-w-0 items-center gap-1.5 truncate">
+            <Check size={12} strokeWidth={2.4} className="shrink-0" aria-hidden="true" />
+            <span className="truncate">{feedback.message}</span>
+          </span>
+          <button
+            type="button"
+            onClick={() => onNavigate(feedback.route)}
+            className="inline-flex shrink-0 items-center gap-1 font-semibold underline-offset-2 hover:underline"
+          >
+            <span>Open</span>
+            <ArrowRight size={11} strokeWidth={2.2} aria-hidden="true" />
+          </button>
+        </div>
+      ) : null}
+
       {/* Quick actions footer */}
       <div className="grid grid-cols-2 gap-1 border-t border-border-subtle pt-2.5 sm:grid-cols-4">
         {QUICK_ACTIONS.map((action) => {
           const ActionIcon = action.icon;
+          const isCaptureAction = action.id === 'note' || action.id === 'task';
+          const isActive =
+            (action.id === 'note' && captureMode === 'note') ||
+            (action.id === 'task' && captureMode === 'task');
           return (
             <button
               key={action.id}
               type="button"
-              onClick={() => onNavigate(action.route)}
-              className="flex flex-col items-center justify-center gap-1 rounded-md px-2 py-1.5 text-[11px] font-medium text-text-secondary transition-colors duration-[var(--duration-fast)] hover:bg-surface-hover hover:text-text-primary focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-focus-ring"
+              aria-pressed={isCaptureAction ? isActive : undefined}
+              onClick={() => {
+                if (action.id === 'note') {
+                  openCapture('note');
+                } else if (action.id === 'task') {
+                  openCapture('task');
+                } else {
+                  onNavigate(action.route);
+                }
+              }}
+              className={cn(
+                'flex flex-col items-center justify-center gap-1 rounded-md border px-2 py-1.5 text-[11px] font-medium transition-colors duration-[var(--duration-fast)] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-focus-ring',
+                isActive
+                  ? 'border-accent-border bg-accent-soft text-text-primary'
+                  : 'border-transparent text-text-secondary hover:bg-surface-hover hover:text-text-primary',
+              )}
             >
               <ActionIcon size={15} strokeWidth={1.8} aria-hidden="true" />
               <span className="truncate">{action.label}</span>
@@ -388,7 +589,9 @@ export function OrbitBarExpanded({
       </div>
 
       <div className="flex items-center justify-between gap-2 text-[10px] text-text-muted">
-        <span>Preview UI · No live timer, audio, or persistence</span>
+        <span>
+          {isSqlitePersistence() ? 'Local SQLite' : 'In-memory preview'} · Focus/Music are UI previews
+        </span>
         <span className="hidden sm:inline">Ctrl+K / Esc</span>
       </div>
     </section>

@@ -1,5 +1,6 @@
 import type {
   CalendarEvent,
+  CalendarEventCategory,
   CalendarEventFilter,
   CreateCalendarEventInput,
   EntityId,
@@ -23,6 +24,25 @@ import {
 
 const ENTITY = 'CalendarEvent';
 const VALID_FREQUENCIES = new Set<RecurrenceFrequency>(['daily', 'weekly', 'monthly', 'yearly']);
+const VALID_CATEGORIES = new Set<CalendarEventCategory>([
+  'work',
+  'meeting',
+  'personal',
+  'study',
+  'project',
+  'other',
+]);
+
+function validateCategory(
+  value: CalendarEventCategory | undefined,
+  fallback: CalendarEventCategory = 'work',
+): CalendarEventCategory {
+  if (value === undefined) return fallback;
+  if (!VALID_CATEGORIES.has(value)) {
+    throw validationError(ENTITY, 'category', 'Invalid calendar event category.');
+  }
+  return value;
+}
 
 function validateRecurrence(rule: RecurrenceRule | null | undefined): RecurrenceRule | null {
   if (rule === undefined || rule === null) return null;
@@ -75,7 +95,8 @@ export function createInMemoryCalendarRepository(
           const matchesTitle = event.title.toLowerCase().includes(searchTerm);
           const matchesDesc = event.description.toLowerCase().includes(searchTerm);
           const matchesLoc = event.location?.toLowerCase().includes(searchTerm) ?? false;
-          if (!matchesTitle && !matchesDesc && !matchesLoc) return false;
+          const matchesLabel = event.label?.toLowerCase().includes(searchTerm) ?? false;
+          if (!matchesTitle && !matchesDesc && !matchesLoc && !matchesLabel) return false;
         }
         return true;
       });
@@ -102,6 +123,8 @@ export function createInMemoryCalendarRepository(
       assertDateRange(ENTITY, startAt, endAt);
       const location =
         validateOptionalNullableString(ENTITY, 'location', input.location) ?? null;
+      const label = validateOptionalNullableString(ENTITY, 'label', input.label) ?? null;
+      const category = validateCategory(input.category, 'work');
       const recurrence = validateRecurrence(input.recurrence);
       const timestamp = now();
 
@@ -113,6 +136,8 @@ export function createInMemoryCalendarRepository(
         endAt,
         allDay: Boolean(input.allDay),
         location,
+        label,
+        category,
         recurrence,
         createdAt: timestamp,
         updatedAt: timestamp,
@@ -153,6 +178,14 @@ export function createInMemoryCalendarRepository(
           input.location !== undefined
             ? (validateOptionalNullableString(ENTITY, 'location', input.location) ?? null)
             : existing.location,
+        label:
+          input.label !== undefined
+            ? (validateOptionalNullableString(ENTITY, 'label', input.label) ?? null)
+            : existing.label,
+        category:
+          input.category !== undefined
+            ? validateCategory(input.category, existing.category)
+            : existing.category,
         recurrence:
           input.recurrence !== undefined
             ? validateRecurrence(input.recurrence)
