@@ -2,7 +2,7 @@ import type { TasksSeedData } from '../../stores/tasksStore.ts';
 
 /**
  * Original, local-only in-memory preview data for the Tasks workspace (Phase 3.2).
- * Not durable storage — changes reset on full reload until Phase 5 SQLite persistence.
+ * Not durable storage — seeded only in non-Tauri in-memory preview/test mode (desktop uses Phase 5 SQLite IPC).
  */
 export const TASKS_PREVIEW_SEED: TasksSeedData = {
   projects: [

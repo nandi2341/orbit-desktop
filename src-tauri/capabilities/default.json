@@ -1,7 +1,7 @@
 {
   "$schema": "../gen/schemas/desktop-schema.json",
   "identifier": "default",
-  "description": "Least-privilege baseline capability for the single ORBIT main window. Phase 1.1 exposes no custom IPC commands or optional native plugins.",
+  "description": "Least-privilege baseline capability for the single ORBIT main window. Exposes no optional native plugins; application-specific SQLite IPC commands are registered explicitly in Rust via generate_handler!.",
   "windows": ["main"],
   "permissions": []
 }

@@ -25,8 +25,8 @@ import type {
 
 /**
  * Storage-agnostic repository contracts.
- * Phases 2–4 consume these interfaces via in-memory adapters; Phase 5 swaps in
- * typed Tauri IPC + Rust/SQLite adapters without modifying feature components.
+ * Browser preview and tests consume these interfaces via in-memory adapters; desktop
+ * runtime uses typed Tauri IPC + Rust/SQLite adapters without modifying feature components.
  */
 
 export interface NotesRepository {

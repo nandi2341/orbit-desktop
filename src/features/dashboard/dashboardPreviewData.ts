@@ -60,8 +60,8 @@ export interface DashboardPreviewSummary {
  * Static presentational preview data aligned with
  * `design/reference/01-dashboard/dashboard.jpg`.
  *
- * Intentionally NOT connected to repositories, Zustand business stores,
- * or SQLite persistence until Phases 3–5.
+ * Used only for preview/placeholder sections (Focus, Music, fallback labels);
+ * Tasks, Notes, and Calendar panels derive from shared stores (SQLite on desktop).
  */
 export const DASHBOARD_PREVIEW_SUMMARY: DashboardPreviewSummary = {
   tasksRemaining: 4,

@@ -12,7 +12,7 @@ export interface RepositoryErrorOptions {
 
 /**
  * Structured error returned across repository boundaries.
- * Designed so Phase 5 Rust/SQLite IPC errors map cleanly into the same shape
+ * Maps Rust/SQLite IPC errors cleanly into the same structured shape
  * without leaking raw SQL or internal stack traces to the WebView.
  */
 export class RepositoryError extends Error {

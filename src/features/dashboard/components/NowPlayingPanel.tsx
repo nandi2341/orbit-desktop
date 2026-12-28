@@ -17,7 +17,7 @@ import { clampPercent, DASHBOARD_PREVIEW_TRACK } from '../dashboardPreviewData.t
 
 export function NowPlayingPanel() {
   const navigate = useAppStore((state) => state.navigate);
-  // Presentational UI toggles only — no audio engine in Phase 2.1.
+  // Presentational UI toggles only — no audio engine (Phase 2 preview).
   const [liked, setLiked] = useState(false);
   const [playing, setPlaying] = useState(false);
   const [shuffle, setShuffle] = useState(false);
@@ -39,7 +39,7 @@ export function NowPlayingPanel() {
           iconOnly
           onClick={() => navigate('music')}
           aria-label="Open Music workspace"
-          title="Open Music (Phase 6)"
+          title="Open Music (Phase 7)"
           className="h-7 w-7"
         >
           <ArrowUpRight size={15} strokeWidth={1.9} aria-hidden="true" />
@@ -133,7 +133,7 @@ export function NowPlayingPanel() {
             iconOnly
             disabled
             aria-label="Previous track (placeholder)"
-            title="Playback controls — placeholder (Phase 6)"
+            title="Playback controls — placeholder (Phase 7)"
             className="h-7 w-7"
           >
             <SkipBack size={15} strokeWidth={1.9} aria-hidden="true" />
@@ -162,7 +162,7 @@ export function NowPlayingPanel() {
             iconOnly
             disabled
             aria-label="Next track (placeholder)"
-            title="Playback controls — placeholder (Phase 6)"
+            title="Playback controls — placeholder (Phase 7)"
             className="h-7 w-7"
           >
             <SkipForward size={15} strokeWidth={1.9} aria-hidden="true" />

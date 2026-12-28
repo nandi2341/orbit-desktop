@@ -6,7 +6,7 @@ import { DASHBOARD_PREVIEW_FOCUS } from '../dashboardPreviewData.ts';
 
 export function FocusTimerPanel() {
   const navigate = useAppStore((state) => state.navigate);
-  // Pure presentational toggle — intentionally NO setInterval loop in Phase 2.1.
+  // Pure presentational toggle — intentionally NO setInterval loop (Phase 2 preview).
   const [previewRunning, setPreviewRunning] = useState(false);
 
   const size = 96;

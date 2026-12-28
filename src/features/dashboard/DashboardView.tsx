@@ -15,12 +15,12 @@ import { StatSummaryCards } from './components/StatSummaryCards.tsx';
 import { TodayTasksPanel } from './components/TodayTasksPanel.tsx';
 
 /**
- * ORBIT Dashboard workspace (Phase 2.1 + Phase 3.3 + Phase 4 integration).
+ * ORBIT Dashboard workspace (Phase 2 UI + Phase 3/4 shared-store integration).
  *
  * Task summaries, Today's Tasks, Quick Notes, Calendar panel, and Upcoming Events
  * derive live from `useTasksStore`, `useNotesStore`, and `useCalendarStore`
- * (in-memory preview adapters until Phase 5 SQLite persistence).
- * Focus, Habits, and Music panels remain preview shells until Phase 6.
+ * (SQLite IPC on desktop via Phase 5; in-memory preview adapters in browser/tests).
+ * Focus and Habits panels remain preview shells until Phase 6; Music until Phase 7.
  */
 export function DashboardView() {
   const loadTasks = useTasksStore((state) => state.load);

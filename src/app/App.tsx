@@ -72,7 +72,7 @@ export function App() {
           <>
             <span>
               Theme: <strong className="font-medium text-text-secondary capitalize">{mode}</strong>{' '}
-              · In-memory (Theme Studio in Phase 6)
+              · In-memory (Theme Studio in Phase 9)
             </span>
             <span>
               {isDashboard

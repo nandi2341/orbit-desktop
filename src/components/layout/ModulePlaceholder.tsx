@@ -12,7 +12,7 @@ export interface ModulePlaceholderProps {
 }
 
 /**
- * Minimal, honest placeholder view for Phase 1.2 client-side routes.
+ * Minimal, honest placeholder view for planned client-side routes.
  * Confirms routing, theme tokens, UI primitives, and Motion transitions
  * without inventing unapproved module business interfaces.
  */
@@ -105,7 +105,7 @@ export function ModulePlaceholder({ module }: ModulePlaceholderProps) {
           </div>
           <div className="text-sm font-semibold text-text-primary">Single Main Window</div>
           <p className="text-xs leading-normal text-text-muted">
-            In-memory state only; SQLite and Windows integrations deferred to Phases 5 &amp; 7.
+            SQLite backend and adapters implemented; UI wiring and live verification pending. Windows integration in Phase 11.
           </p>
         </Card>
       </section>

@@ -54,7 +54,7 @@ export function OrbitBarView() {
           </div>
         </div>
         <div className="flex shrink-0 flex-wrap items-center gap-2">
-          <Badge tone="secondary">Phase 2.2 Preview</Badge>
+          <Badge tone="secondary">Phase 2 Preview</Badge>
           <Badge tone="neutral">Ctrl+K / Esc</Badge>
         </div>
       </Card>
@@ -83,7 +83,7 @@ export function OrbitBarView() {
             <Keyboard size={14} strokeWidth={1.85} className="mt-0.5 shrink-0 text-accent" aria-hidden="true" />
             <span>
               Shortcut internal: <strong className="text-text-primary">Ctrl+K</strong> untuk toggle,{' '}
-              <strong className="text-text-primary">Esc</strong> untuk menutup. Tidak mengganggu input teks; global OS hotkey dijadwalkan di Phase 7.
+              <strong className="text-text-primary">Esc</strong> untuk menutup. Tidak mengganggu input teks; global OS hotkey dijadwalkan di Phase 11.
             </span>
           </div>
         </Card>

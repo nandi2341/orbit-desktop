@@ -1,6 +1,6 @@
 # ORBIT Design System
 
-Status: token architecture implemented in Phase 1.2 (`src/styles/{tokens,themes,tailwind,global}.css`) and verified by Phase 1.4 static checks (zero hardcoded hex colors outside `themes.css`, self-hosted `@fontsource/inter` OFL-1.1 latin `400`–`700`, zero external CDN requests). Dark values are approved initial defaults; provisional Light values await approved light-mode references or Theme Studio specifications in `design/reference/`. Do not build the full Theme Studio UI until its approved design exists.
+Status: token architecture implemented in Phase 1 (`src/styles/{tokens,themes,tailwind,global}.css`) and verified by static checks (zero hardcoded hex colors outside `themes.css`, self-hosted `@fontsource/inter` OFL-1.1 latin `400`–`700`, zero external CDN requests); Phases 2–4 consume these semantic tokens exclusively. Dark values are approved initial defaults; provisional Light values await approved light-mode references or Phase 9 Theme Studio specifications in `design/reference/`. Do not build the full Theme Studio UI until its approved design exists.
 
 ## Architecture: centralized CSS Custom Properties
 ORBIT uses **CSS Custom Properties** (defined under `src/styles/`, e.g., `tokens.css` and `themes.css`) as its single global design token source, mapped into Tailwind CSS:
@@ -35,7 +35,7 @@ The CSS Custom Property architecture is designed to support all planned Theme St
 - Dynamic palette generation
 - Wallpaper-derived palettes
 - Live preview (updating root CSS variables in place)
-- Save, rename, duplicate, and delete custom themes (persisted in SQLite once Phase 5 is implemented)
+- Save, rename, duplicate, and delete custom themes (SQLite `themes` table and IPC commands implemented at backend/adapter layer in Phase 5; UI/Theme Studio and store hydration pending Phase 9)
 - Import/export themes as structured JSON (`ThemeDefinition`)
 
 ## Typography

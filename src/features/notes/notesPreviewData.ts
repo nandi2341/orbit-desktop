@@ -2,7 +2,7 @@ import type { NotesSeedData } from '../../stores/notesStore.ts';
 
 /**
  * Original, local-only in-memory preview content for the Notes workspace (Phase 3.1).
- * Not durable storage — changes are lost on full app reload until Phase 5 SQLite persistence.
+ * Not durable storage — seeded only in non-Tauri in-memory preview/test mode (desktop uses Phase 5 SQLite IPC).
  */
 export const NOTES_PREVIEW_SEED: NotesSeedData = {
   folders: [
@@ -137,7 +137,7 @@ export const NOTES_PREVIEW_SEED: NotesSeedData = {
       content: [
         'Early outline saved from the initial scaffolding pass for historical reference.',
         '',
-        'Superseded by the reconciled Phase 0–8 development roadmap.',
+        'Superseded by the reconciled 12-phase ORBIT development roadmap.',
       ].join('\n'),
       folderName: 'Work',
       tagNames: [],

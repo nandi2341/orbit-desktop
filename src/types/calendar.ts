@@ -13,7 +13,7 @@ export type CalendarEventCategory =
 
 /**
  * Planned recurrence metadata aligned with docs/database-schema.md.
- * Exact SQLite storage encoding is deferred to Phase 5.
+ * Stored as validated JSON in `calendar_events.recurrence_json` (Phase 5 schema v1).
  */
 export interface RecurrenceRule {
   frequency: RecurrenceFrequency;

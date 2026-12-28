@@ -2,7 +2,7 @@ import type { EntityId, EntityTimestamps, IsoTimestamp } from './common.ts';
 import type { ThemeMode } from './theme.ts';
 
 /**
- * Canonical types for planned modules (Phase 6) and baseline settings.
+ * Canonical types for planned modules (Phase 6+) and baseline settings.
  * These are structural contracts only; no runtime UI or persistence exists yet.
  */
 

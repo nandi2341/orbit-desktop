@@ -1,10 +1,9 @@
 /**
  * Shared identifier and timestamp primitives for ORBIT domain entities.
  *
- * Note: Exact SQLite primary key strategy (UUIDv4, ULID, or integer) and
- * storage timestamp representation remain open decisions in docs/database-schema.md
- * to be finalized before Phase 5. Representing them as opaque string aliases keeps
- * repositories decoupled from storage implementation details.
+ * Note: SQLite schema v1 (docs/database-schema.md) uses prefixed UUIDv4 opaque strings
+ * and fixed-width UTC ISO-8601 / RFC 3339 timestamps. Representing them as opaque string
+ * aliases keeps repositories decoupled from storage implementation details.
  */
 export type EntityId = string;
 

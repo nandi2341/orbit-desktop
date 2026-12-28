@@ -33,8 +33,8 @@ interface ThemeState {
 }
 
 /**
- * In-memory theme state ready for Phase 5 SQLite hydration
- * and Phase 6 Theme Studio live preview.
+ * In-memory theme state ready for pending SQLite settings/themes hydration
+ * and Phase 9 Theme Studio live preview.
  */
 export const useThemeStore = create<ThemeState>((set) => ({
   mode: 'dark',

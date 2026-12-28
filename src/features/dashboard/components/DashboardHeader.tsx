@@ -49,7 +49,7 @@ export function DashboardHeader() {
             iconOnly
             disabled
             aria-label="Quick search (available in Orbit Bar phase)"
-            title="Search — placeholder (Phase 2.2 Orbit Bar)"
+            title="Search — placeholder (Phase 2 Orbit Bar)"
           >
             <Search size={15} strokeWidth={1.8} aria-hidden="true" />
           </Button>

@@ -16,7 +16,7 @@ export const ORBIT_ROUTES: readonly OrbitModuleMeta[] = [
     phase: 'Phase 2',
     description:
       'Unified workspace overview for live task summaries, upcoming events, and shared focus/playback status.',
-    referenceNote: 'design/reference/dashboard.png',
+    referenceNote: 'design/reference/01-dashboard/dashboard.jpg',
   },
   {
     id: 'orbit-bar',
@@ -27,7 +27,8 @@ export const ORBIT_ROUTES: readonly OrbitModuleMeta[] = [
     phase: 'Phase 2',
     description:
       'In-app quick command and capture surface sharing live state inside the single main window.',
-    referenceNote: 'design/reference/orbit-bar-compact.png, orbit-bar-expanded.png',
+    referenceNote:
+      'design/reference/02-orbit-bar/orbit-bar-compact.jpg, design/reference/02-orbit-bar/orbit-bar-expanded.jpg',
   },
   {
     id: 'notes',
@@ -37,7 +38,7 @@ export const ORBIT_ROUTES: readonly OrbitModuleMeta[] = [
     group: 'core',
     phase: 'Phase 3',
     description: 'Local-first notes workspace connected to quick-capture actions and shared state.',
-    referenceNote: 'design/reference/notes.png',
+    referenceNote: 'design/reference/03-notes/notes.jpg',
   },
   {
     id: 'tasks',
@@ -48,7 +49,7 @@ export const ORBIT_ROUTES: readonly OrbitModuleMeta[] = [
     phase: 'Phase 3',
     description:
       'Single source of truth for tasks, status toggles, and deadlines referenced by Dashboard and Calendar.',
-    referenceNote: 'design/reference/tasks.png',
+    referenceNote: 'design/reference/04-tasks/tasks.jpg',
   },
   {
     id: 'calendar',
@@ -59,7 +60,8 @@ export const ORBIT_ROUTES: readonly OrbitModuleMeta[] = [
     phase: 'Phase 4',
     description:
       'Schedule workspace displaying calendar events alongside live task deadlines without duplicating task records.',
-    referenceNote: 'design/reference/calendar.png',
+    referenceNote:
+      'design/reference/05-calendar/calendar_1.jpg, design/reference/05-calendar/calendar_2.jpg',
   },
   {
     id: 'music',
@@ -67,7 +69,7 @@ export const ORBIT_ROUTES: readonly OrbitModuleMeta[] = [
     path: '#/music',
     status: 'planned',
     group: 'planned',
-    phase: 'Phase 6',
+    phase: 'Phase 7',
     description: 'Playback workspace synchronized with Orbit Bar and Dashboard.',
   },
   {
@@ -85,7 +87,7 @@ export const ORBIT_ROUTES: readonly OrbitModuleMeta[] = [
     path: '#/system',
     status: 'planned',
     group: 'planned',
-    phase: 'Phase 6',
+    phase: 'Planned (TBD)',
     description: 'Lightweight native hardware metrics without continuous idle polling.',
   },
   {
@@ -103,7 +105,7 @@ export const ORBIT_ROUTES: readonly OrbitModuleMeta[] = [
     path: '#/widgets',
     status: 'planned',
     group: 'planned',
-    phase: 'Phase 6',
+    phase: 'Planned (TBD)',
     description:
       'Deferred pending WebView2 per-window RAM measurements on target 8 GB hardware.',
   },
@@ -113,7 +115,7 @@ export const ORBIT_ROUTES: readonly OrbitModuleMeta[] = [
     path: '#/settings',
     status: 'planned',
     group: 'system',
-    phase: 'Phase 6',
+    phase: 'Phase 9',
     description:
       'Application preferences and future Theme Studio (presets, HEX/RGB/HSL editor, import/export).',
   },

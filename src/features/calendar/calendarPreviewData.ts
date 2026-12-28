@@ -4,7 +4,7 @@ import type { CalendarSeedData } from '../../stores/calendarStore.ts';
  * Original, local-only in-memory preview events for the Calendar workspace (Phase 4).
  * Anchored relatively to `referenceNowMs` so "Today" reflects the approved schedule
  * structure in `design/reference/05-calendar/calendar_1.jpg` & `calendar_2.jpg`.
- * Not durable storage — changes reset on full reload until Phase 5 SQLite persistence.
+ * Not durable storage — seeded only in non-Tauri in-memory preview/test mode (desktop uses Phase 5 SQLite IPC).
  */
 export const CALENDAR_PREVIEW_SEED: CalendarSeedData = {
   events: [

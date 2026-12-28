@@ -5,49 +5,54 @@
 A premium, lightweight, local-first Windows productivity desktop application.
 
 ## Current status
-**Phase 0**, **Phases 1.1–1.4** (static/frontend/security gates), **Phases 2.1–2.3** (Dashboard & Orbit Bar), **Phases 3.1–3.3** (Notes UI, Tasks UI, and Notes & Tasks Integration Quality Gate), **Phase 4 — Calendar** (Calendar workspace, read-only Task deadline projections, and Dashboard Upcoming Events integration), and **Phase 5 — SQLite Persistence** (Rust-side `rusqlite 0.44` bundled SQLite, WAL mode, `PRAGMA foreign_keys = ON`, versioned schema v1 migrations, Online Backup API, typed Tauri IPC commands, and frontend SQLite repository adapters) all passed static, architecture, theme, security, Rust (`9/9` SQLite integration tests, `cargo fmt --check`, `cargo check`), frontend unit/integration test (`11` files, `59/59`), typecheck (`0` errors), and production build (`0.888 MB`, `930,977 bytes`, `15` files; main chunk `605.67 kB` / `169.82 kB` gzip) gates. **Desktop runtime verification (`npm run tauri dev`), live visual inspection, end-to-end WebView↔SQLite restart check, and cold start / idle RAM / CPU baseline measurement remain pending/unverified** (not executed in this session). Browser preview mode continues to use in-memory preview adapters; Tauri desktop mode uses local SQLite without auto-seeding preview data.
+ORBIT follows a **12-phase development roadmap** (Phases 1–12), preceded by **Phase 0** (preparation and alignment). Code and static/unit/integration gates for **Phases 1–5** were completed at checkpoint commit `d6d030c` (recorded metrics: `cargo fmt --check`, `cargo check`, `cargo test` `9/9`, `npm run typecheck` `0` errors, `npm test` `11` files / `59/59`, `npm run build` `0.888 MB` / main chunk `605.67 kB`; these were **not** re-executed during documentation audits).
 
-Approved prototype modules:
+**Still pending / unverified**:
+- Live Tauri desktop runtime launch (`npm run tauri dev`), visual alignment checks, and cold-start / idle RAM / CPU baseline measurement (previously blocked by low free RAM on the 7.89 GB target machine).
+- End-to-end WebView↔SQLite restart verification.
+- UI/store wiring for `settings_get`/`settings_update`, `themes_*`, and `create_database_backup` (implemented at the Rust backend and `src/services/sqlite/` adapter layer only; `useThemeStore` remains in-memory).
+- **Phases 6–12** have not started.
+
+### Approved prototype modules (implemented through Phase 5)
 - Dashboard
 - Orbit Bar
 - Notes
 - Tasks
 - Calendar
 
-Planned modules:
-- Music
-- Focus
-- System Monitor
-- Habit Tracker
-- Floating Widgets
-- Settings
+### Planned modules (not started)
+- Focus & Habit Tracker *(Phase 6 — Productivity Suite)*
+- Music Workspace *(Phase 7)*
+- Lyrics & Music Editor *(Phase 8)*
+- Theme Studio / Settings *(Phase 9)*
+- Cursor Studio & ORBIT Singularity *(Phase 10 — Desktop Customization)*
+- System Monitor & Floating Widgets *(placeholder routes preserved; phase placement pending confirmation)*
 
 ## Technical direction
 - Tauri 2 + Rust (single main window and in-app Orbit Bar initially; secondary native WebView windows deferred until justified by measurements)
-- React, TypeScript, Vite
+- React 19, TypeScript, Vite 8
 - Zustand (shared state)
-- Tailwind CSS with centralized CSS Custom Properties (ready for future dark/light themes and Theme Studio)
+- Tailwind CSS v4 with centralized CSS Custom Properties (ready for dark/light themes and Phase 9 Theme Studio)
 - Motion (reduced-motion aware, GPU-composited transitions)
 - Lucide (tree-shakeable icons)
-- SQLite (planned for Phase 5 via Rust-side `rusqlite` with bundled SQLite, typed Tauri commands, and parameterized SQL)
+- SQLite via Rust-side `rusqlite 0.44` (`bundled`, `backup`, `cache`), typed Tauri IPC commands, and parameterized SQL (backend & adapters implemented in Phase 5; live restart verification and settings/themes/backup UI wiring pending)
 
 ## Approved architecture decisions
-1. **Persistence**: Rust-side `rusqlite` with bundled SQLite, typed Tauri commands, and parameterized SQL (not yet implemented).
-2. **Design tokens**: Centralized CSS Custom Properties as the global token architecture, supporting future dark/light themes and Theme Studio customization.
+1. **Persistence**: Rust-side `rusqlite` with bundled SQLite, typed Tauri commands, and parameterized SQL (implemented in Phase 5 backend/adapters; no raw SQL exposed to WebView).
+2. **Design tokens**: Centralized CSS Custom Properties as the global token architecture, supporting dark/light themes and Phase 9 Theme Studio customization.
 3. **Windowing**: Single main application window with an in-app Orbit Bar first; defer secondary native WebView windows until performance measurements justify them.
 
-## Phase 0 & Phase 1.1 progress
-1. **Documentation and Git preparation** *(complete)*: `AGENTS.md` and reconciled documents in `docs/`.
-2. **Toolchain readiness** *(complete)*:
-   - Disk space on `C:` was later freed to approximately **`53 GB` free** (original Phase 0 audit recorded `20.54 GB` free).
-   - Required toolchain verified on target Windows 10 x64 (`x86_64-pc-windows-msvc`).
-3. **Phase 1.1 — Project Scaffolding** *(complete)*: Minimal Tauri 2, React, TypeScript, Vite, Lucide, centralized CSS design tokens (`src/styles/`), modular `src/` layout, and single-window placeholder shell.
-4. **Phase 1.2 — UI Foundation** *(complete)*: Tailwind CSS v4 (`@theme inline`), self-hosted `Inter` (`@fontsource/inter`, `latin-400/500/600/700`), Dark (default) and provisional Light themes via `data-theme`, Zustand shell/theme stores (in-memory), zero-dependency hash-synced client routing, Motion (`reducedMotion="user"`), and reusable `Button`, `Card`, `Badge`, `Divider`, `AppShell`, `Sidebar`, `TopBar`, and `ModulePlaceholder` primitives.
-5. **Phase 1.3 — Application Architecture** *(complete)*: Canonical domain types (`src/types/`), repository contracts + structured `RepositoryError` + `projectTaskDeadlines` projection (`src/services/`), deterministic in-memory adapters (`src/services/in-memory/`), injectable `ServiceRegistry`, and Node-environment Vitest baseline (`tests/`).
-6. **Phase 1.4 — Quality Gate & Integration** *(static/build/test PASS; desktop runtime `BLOCKED`)*: `typecheck` (3 tsconfigs), `vitest` (`20/20`), `vite build` (`0.62 MB`), JSON validation, Tauri security review, hex/CDN/scope audits, and `cargo check` (from Phase 1.1) all passed. Running `npm run tauri dev` and recording cold start / idle RAM / CPU baseline remain pending until sufficient physical RAM is freed.
-7. **Design reference preparation** *(per-module workflow)*: Add approved screenshots and relevant design specifications to `design/reference/` before implementing each corresponding UI module (starting with Phase 2 — Dashboard and Orbit Bar). All future module references are **not** required before starting Phase 1 or the initial approved modules.
+## Completed milestones (Phase 0 – Phase 5)
+1. **Phase 0 — Preparation & Alignment** *(complete)*: `AGENTS.md`, `docs/`, `.gitignore`, hardware audit, and `x86_64-pc-windows-msvc` toolchain verified.
+2. **Phase 1 — Foundation** *(static/security PASS; live runtime pending)*: Tauri 2 + React + TS + Vite + Tailwind v4 scaffold, self-hosted `@fontsource/inter`, centralized tokens/themes, hash routing, repository abstraction, and Vitest baseline.
+3. **Phase 2 — Dashboard & Orbit Bar** *(static/integration PASS; live runtime/visual check pending)*: Dashboard overview and in-app Orbit Bar (compact/expanded) using `design/reference/01-dashboard/` and `02-orbit-bar/`. Focus/Music panels remain UI previews.
+4. **Phase 3 — Notes & Tasks** *(static/integration PASS; live runtime/visual check pending)*: Notes and Tasks workspaces using `design/reference/03-notes/` and `04-tasks/`, wired to shared Zustand stores and Dashboard/Orbit Bar quick capture.
+5. **Phase 4 — Calendar** *(static/integration PASS; live runtime/visual check pending)*: Month/Week/Day/Agenda views using `design/reference/05-calendar/`, projecting Tasks deadlines read-only without duplicating records.
+6. **Phase 5 — SQLite Persistence** *(static/unit/integration PASS; live restart check & settings/themes/backup UI wiring pending)*: Rust `rusqlite 0.44` schema v1 (`001_initial_schema`), WAL, `foreign_keys = ON`, `quick_check(1)`, Online Backup API, 33 typed IPC commands, and frontend SQLite adapters. Browser preview/tests stay in-memory; desktop skips preview seeding.
 
-See [docs/development-roadmap.md](docs/development-roadmap.md) for the strict Phase 0–8 sequence, dependencies, deliverables, and exit gates.
+See [docs/development-roadmap.md](docs/development-roadmap.md) for the complete Phase 0 + 12-phase sequence, dependencies, deliverables, and exit gates.
 
 ## Design reference
 [Figma Make — ORBIT Productivity Desktop App](https://www.figma.com/make/cggQflLYQzCIMZxF5yhzbd/ORBIT-Productivity-Desktop-App)
+
+Local verified references live under `design/reference/` (`01-dashboard/` through `05-calendar/`). See [docs/design-reference.md](docs/design-reference.md) for exact paths and Phase 6–10 gating.

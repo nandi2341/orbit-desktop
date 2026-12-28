@@ -54,5 +54,10 @@ Tracked by both `schema_migrations` (`version`, `name`, `applied_at`) and `PRAGM
 - **Pre-migration backups**: Automatically created when opening an existing populated database whose `schema_version` is `> 0` and `< LATEST_SCHEMA_VERSION`.
 - **Safe failure handling**: If initialization, integrity check, or migration fails, ORBIT preserves the original database file untouched (never deletes or recreates it) and surfaces a sanitized error banner via `get_database_health`. Automated repair of corrupt SQLite files is intentionally not attempted.
 
+## Backend/adapter-ready only (not yet wired to UI/stores)
+- `settings_get` / `settings_update` (`app_settings` table) and `themes_list` / `themes_get` / `themes_save` / `themes_delete` (`themes` table) are implemented in Rust and `src/services/sqlite/`, but **no UI or store currently calls them** (`useThemeStore` remains in-memory; settings hydration and UI theme persistence remain pending).
+- `create_database_backup` is implemented in Rust and `DatabaseClient.createBackup()`, but **not yet triggered by any UI control**.
+- `delete_folder`, `delete_tag` (`src-tauri/src/db/notes.rs`), and `delete_project` (`src-tauri/src/db/tasks.rs`) exist as internal Rust helpers without registered `#[tauri::command]` handlers.
+
 ## Deferred tables (Phase 6+)
-`focus_sessions`, `habits`, `habit_logs`, and `widget_settings` are intentionally deferred to future versioned migrations when their approved modules are implemented.
+`focus_sessions`, `habits`, and `habit_logs` (Phase 6 — Productivity Suite), any music/lyrics metadata tables (Phases 7–8), desktop customization tables (Phase 10), and `widget_settings` (Floating Widgets, phase placement pending) are intentionally deferred to future versioned migrations when their approved modules are implemented.

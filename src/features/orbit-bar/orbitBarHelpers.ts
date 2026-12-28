@@ -42,7 +42,7 @@ export interface ShortcutKeyEvent {
 
 /**
  * Internal in-app Orbit Bar shortcut: Ctrl+K (Cmd+K on macOS).
- * Intentionally avoids Alt+Space (Windows system menu) and global OS hotkeys (Phase 7).
+ * Intentionally avoids Alt+Space (Windows system menu) and global OS hotkeys (Phase 11).
  */
 export function isOrbitBarToggleShortcut(event: ShortcutKeyEvent): boolean {
   return (

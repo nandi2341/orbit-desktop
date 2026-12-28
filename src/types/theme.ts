@@ -1,7 +1,7 @@
 export type ThemeMode = 'dark' | 'light';
 
 /**
- * Semantic CSS Custom Property names editable by the future Theme Studio (Phase 6).
+ * Semantic CSS Custom Property names editable by the future Theme Studio (Phase 9).
  * Every key maps 1:1 to a CSS variable defined in src/styles/themes.css.
  */
 export type ThemeColorTokenKey =
@@ -35,7 +35,7 @@ export type ThemeTokenOverrides = Partial<Record<ThemeColorTokenKey, string>>;
 
 /**
  * Canonical theme schema designed for future Theme Studio presets,
- * custom theme CRUD, SQLite persistence (Phase 5+), and JSON import/export.
+ * custom theme CRUD, SQLite persistence (Phase 5 backend/adapters ready; UI wiring pending Phase 9), and JSON import/export.
  */
 export interface ThemeDefinition {
   id: string;

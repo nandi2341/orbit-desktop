@@ -13,7 +13,7 @@ export function applyThemeMode(mode: ThemeMode): void {
 
 /**
  * Applies custom semantic CSS token overrides on `:root` for future live preview
- * in Theme Studio (Phase 6). Tracks applied keys for clean resets.
+ * in Theme Studio (Phase 9). Tracks applied keys for clean resets.
  */
 export function applyThemeOverrides(overrides: ThemeTokenOverrides): void {
   if (typeof document === 'undefined') return;

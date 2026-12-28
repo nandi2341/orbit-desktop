@@ -388,7 +388,7 @@ export function OrbitBarExpanded({
               iconOnly
               disabled
               aria-label="Previous track (placeholder)"
-              title="Playback controls — placeholder (Phase 6)"
+              title="Playback controls — placeholder (Phase 7)"
               className="h-7 w-7"
             >
               <SkipBack size={15} strokeWidth={1.9} aria-hidden="true" />
@@ -417,7 +417,7 @@ export function OrbitBarExpanded({
               iconOnly
               disabled
               aria-label="Next track (placeholder)"
-              title="Playback controls — placeholder (Phase 6)"
+              title="Playback controls — placeholder (Phase 7)"
               className="h-7 w-7"
             >
               <SkipForward size={15} strokeWidth={1.9} aria-hidden="true" />

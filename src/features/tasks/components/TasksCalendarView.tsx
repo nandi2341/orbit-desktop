@@ -67,7 +67,7 @@ export function TasksCalendarView({ tasks, nowMs, onSelectTask }: TasksCalendarV
         <div className="flex items-center gap-2">
           <h3 className="text-sm font-semibold text-text-primary">{monthLabel}</h3>
           <span className="text-[11px] text-text-muted">
-            Task deadlines projection (full Calendar arrives in Phase 4)
+            Task deadlines projection (shared with Calendar)
           </span>
         </div>
 

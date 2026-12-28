@@ -14,15 +14,17 @@ Approved design prototypes:
 4. Tasks
 5. Calendar
 
-Planned modules:
-6. Music
-7. Focus
-8. System Monitor
-9. Habit Tracker
-10. Floating Widgets
-11. Settings (including future Theme Studio)
+Planned modules (aligned with the 12-phase roadmap in `docs/development-roadmap.md`):
+6. Focus *(Phase 6 — Productivity Suite)*
+7. Habit Tracker *(Phase 6 — Productivity Suite)*
+8. Music Workspace *(Phase 7)*
+9. Lyrics & Music Editor *(Phase 8)*
+10. Settings & Theme Studio *(Phase 9)*
+11. Cursor Studio & ORBIT Singularity *(Phase 10 — Desktop Customization)*
+12. System Monitor *(Planned — TBD)*
+13. Floating Widgets *(Planned — TBD; deferred pending RAM measurements)*
 
-Final integration is tracked as a roadmap phase, not a standalone product module.
+Windows integration (Phase 11) and optimization/final QA (Phase 12) are tracked as roadmap phases, not standalone product modules.
 
 Do not invent or redesign unfinished module interfaces. Implement them only when approved references are supplied.
 
@@ -33,7 +35,7 @@ Do not invent or redesign unfinished module interfaces. Implement them only when
 - State: Zustand
 - Animation: Motion
 - Icons: Lucide
-- Persistence (planned, Phase 5): SQLite via Rust-side `rusqlite` (bundled) with typed Tauri commands and parameterized SQL
+- Persistence (Phase 5 backend/adapters implemented; live restart verification pending): SQLite via Rust-side `rusqlite` (`0.44`, bundled) with typed Tauri commands and parameterized SQL (`settings`, `themes`, and backup IPCs are not yet wired to UI/stores)
 
 Inspect the actual repository before selecting or changing dependency versions. Do not install packages or change system configuration without approval.
 
@@ -75,7 +77,7 @@ Future theme system must support:
 - Save, rename, duplicate, and delete custom themes
 - Import/export themes
 
-Do not build the full Theme Studio until its approved design is available. Ensure the architecture can support global theme tokens.
+Do not build the full Theme Studio (Phase 9) until its approved design is available. Ensure the architecture can support global theme tokens.
 
 ## 6. Architecture
 - Feature-specific code belongs in `src/features/`.
@@ -88,7 +90,7 @@ Do not build the full Theme Studio until its approved design is available. Ensur
 
 Start with a single main application window and an in-app Orbit Bar. Defer secondary native WebView windows until real performance measurements justify them.
 
-Keep UI decoupled from storage through repository/service adapters so Phases 2–4 can use in-memory data and Phase 5 can switch to SQLite without rewriting feature components.
+Keep UI decoupled from storage through repository/service adapters so browser preview/tests can use in-memory data and desktop uses SQLite IPC (Phase 5) without rewriting feature components.
 
 Do not create duplicate sources of truth or unnecessary abstractions.
 
@@ -101,7 +103,7 @@ Keep shared data consistent across modules:
 - Notes created from quick actions appear in the Notes workspace.
 
 ## 8. Data and persistence
-Use Rust-side `rusqlite` with bundled SQLite for persistent local data when implemented (planned for Phase 5).
+Use Rust-side `rusqlite` with bundled SQLite for persistent local data (Phase 5 backend/adapters implemented; live desktop restart verification and settings/themes/backup UI wiring remain pending).
 Expose data operations only through typed Tauri commands using parameterized SQL; do not expose raw SQL to the WebView.
 Provide centralized database access, `PRAGMA foreign_keys = ON`, WAL mode, and versioned schema migrations.
 Do not claim persistence until it is implemented and tested.
