@@ -174,6 +174,26 @@ fn container_name_for_format(kind: AudioFormatKind) -> &'static str {
     }
 }
 
+fn detect_container_name(path: &Path, kind: AudioFormatKind) -> &'static str {
+    if let Ok(mut f) = File::open(path) {
+        use std::io::Read;
+        let mut header = [0u8; 64];
+        if let Ok(n) = f.read(&mut header) {
+            let slice = &header[..n];
+            if slice.len() >= 4 && slice[..4] == [0x1A, 0x45, 0xDF, 0xA3] {
+                if slice.windows(4).any(|w| w == b"webm") {
+                    return "webm";
+                }
+                return "mkv";
+            }
+            if slice.len() >= 4 && &slice[..4] == b"OggS" {
+                return "ogg";
+            }
+        }
+    }
+    container_name_for_format(kind)
+}
+
 /// Converts any Symphonia `GenericAudioBufferRef` into interleaved stereo `f32` samples (`[-1.0, 1.0]`).
 /// Handles mono→dual-mono and multi-channel downmix to L/R.
 fn audio_buffer_to_stereo_f32(buf: GenericAudioBufferRef<'_>, out: &mut Vec<f32>) {
@@ -341,7 +361,7 @@ impl TrackDecoder {
         let info = AudioTrackInfo {
             file_path: path.to_string_lossy().to_string(),
             format: format_kind,
-            container: container_name_for_format(format_kind).to_string(),
+            container: detect_container_name(path, format_kind).to_string(),
             sample_rate_hz,
             channels,
             duration_ms,
@@ -401,7 +421,10 @@ impl TrackDecoder {
             None => target_ms,
         };
 
-        if self.at_eof && self.info.format.is_isomp4_container() {
+        let needs_reopen_after_eof = self.info.format.is_isomp4_container()
+            || matches!(self.info.container.as_str(), "webm" | "mkv");
+
+        if self.at_eof && needs_reopen_after_eof {
             return self.reopen_and_seek(clamped_ms);
         }
 
@@ -411,7 +434,7 @@ impl TrackDecoder {
 
         match self.seek_ms_internal(clamped_ms) {
             Ok(pos) => Ok(pos),
-            Err(_) if self.info.format.is_isomp4_container() => self.reopen_and_seek(clamped_ms),
+            Err(_) if needs_reopen_after_eof => self.reopen_and_seek(clamped_ms),
             Err(err) => Err(err),
         }
     }

@@ -1,0 +1,640 @@
+use std::fs::{self, File};
+use std::io::{Read, Write};
+use std::net::{IpAddr, ToSocketAddrs};
+use std::path::Path;
+use std::process::{Command, Stdio};
+use std::time::{Duration, Instant};
+
+use crate::lyrics::http::{
+    format_curl_resolve_arg, parse_raw_http_response, validate_and_resolve_provider_url,
+    CancellationToken, HttpError, HttpResponse, ValidatedProviderTarget,
+};
+use crate::youtube::models::{YouTubeError, YouTubeErrorCode, YouTubeResult};
+
+pub const DEFAULT_CONNECT_TIMEOUT_SECS: u32 = 5;
+pub const DEFAULT_SEARCH_TIMEOUT_SECS: u32 = 15;
+pub const DEFAULT_SEARCH_MAX_BYTES: usize = 2 * 1024 * 1024; // 2 MiB
+const MAX_HEADER_BYTES: usize = 64 * 1024;
+const READ_CHUNK_BYTES: usize = 16 * 1024;
+const MAX_STREAM_URL_LEN: usize = 4096;
+
+#[derive(Debug, Clone)]
+pub struct PostRequest {
+    pub url: String,
+    pub body: Vec<u8>,
+    pub content_type: &'static str,
+    pub origin: Option<&'static str>,
+    pub user_agent: &'static str,
+    pub connect_timeout_secs: u32,
+    pub total_timeout_secs: u32,
+    pub max_bytes: usize,
+    pub allowed_hosts: &'static [&'static str],
+}
+
+/// Injectable POST transport trait so InnerTube tests run deterministically without network access.
+pub trait PostTransport: Send + Sync {
+    fn execute(
+        &self,
+        request: &PostRequest,
+        token: &CancellationToken,
+    ) -> YouTubeResult<HttpResponse>;
+}
+
+pub(crate) fn curl_executable() -> String {
+    #[cfg(target_os = "windows")]
+    {
+        if let Ok(windir) = std::env::var("WINDIR") {
+            let sys_curl = format!(r"{windir}\System32\curl.exe");
+            if Path::new(&sys_curl).exists() {
+                return sys_curl;
+            }
+        }
+        "curl.exe".to_string()
+    }
+    #[cfg(not(target_os = "windows"))]
+    {
+        "curl".to_string()
+    }
+}
+
+pub(crate) fn apply_no_window(cmd: &mut Command) {
+    #[cfg(target_os = "windows")]
+    {
+        use std::os::windows::process::CommandExt;
+        const CREATE_NO_WINDOW: u32 = 0x0800_0000;
+        cmd.creation_flags(CREATE_NO_WINDOW);
+    }
+    #[cfg(not(target_os = "windows"))]
+    let _ = cmd;
+}
+
+fn map_http_error(err: HttpError) -> YouTubeError {
+    match err {
+        HttpError::Cancelled => YouTubeError::new(YouTubeErrorCode::Cancelled, err.to_string()),
+        HttpError::Timeout => YouTubeError::new(YouTubeErrorCode::Timeout, err.to_string()),
+        HttpError::SecurityRejected(_) => {
+            YouTubeError::new(YouTubeErrorCode::SecurityRejected, err.to_string())
+        }
+        HttpError::ResponseTooLarge => {
+            YouTubeError::new(YouTubeErrorCode::StreamTooLarge, err.to_string())
+        }
+        HttpError::InvalidResponse(_) => {
+            YouTubeError::new(YouTubeErrorCode::InvalidResponse, err.to_string())
+        }
+        HttpError::Network(_) => YouTubeError::new(YouTubeErrorCode::Network, err.to_string()),
+    }
+}
+
+/// Cancellable HTTPS POST transport backed by Windows built-in `curl.exe`.
+/// Zero extra HTTP/TLS dependencies; reuses ORBIT's HTTPS-only + DNS-pinning validation.
+#[derive(Debug, Default, Clone, Copy)]
+pub struct CurlPostTransport;
+
+impl PostTransport for CurlPostTransport {
+    fn execute(
+        &self,
+        request: &PostRequest,
+        token: &CancellationToken,
+    ) -> YouTubeResult<HttpResponse> {
+        if token.is_cancelled() {
+            return Err(YouTubeError::new(
+                YouTubeErrorCode::Cancelled,
+                "Search request was cancelled.",
+            ));
+        }
+
+        let target =
+            validate_and_resolve_provider_url(&request.url, request.allowed_hosts, true)
+                .map_err(map_http_error)?;
+
+        let mut cmd = Command::new(curl_executable());
+        apply_no_window(&mut cmd);
+        cmd.args([
+            "--silent",
+            "--show-error",
+            "--include",
+            "--request",
+            "POST",
+            "--max-redirs",
+            "0",
+            "--proto",
+            "=https",
+            "--tlsv1.2",
+            "--connect-timeout",
+            &request.connect_timeout_secs.to_string(),
+            "--max-time",
+            &request.total_timeout_secs.to_string(),
+            "--user-agent",
+            request.user_agent,
+            "--header",
+            &format!("Content-Type: {}", request.content_type),
+        ]);
+        if let Some(origin) = request.origin {
+            cmd.args(["--header", &format!("Origin: {origin}")]);
+            cmd.args(["--header", &format!("Referer: {origin}/")]);
+        }
+        if let Some(ip) = target.pinned_ip {
+            let resolve_arg = format_curl_resolve_arg(&target.host, target.port, ip);
+            cmd.args(["--resolve", &resolve_arg]);
+        }
+        cmd.args(["--data-binary", "@-", "--", &target.url]);
+        cmd.stdin(Stdio::piped());
+        cmd.stdout(Stdio::piped());
+        cmd.stderr(Stdio::piped());
+
+        let mut child = cmd.spawn().map_err(|_| {
+            YouTubeError::new(
+                YouTubeErrorCode::Network,
+                "Could not start system curl client.",
+            )
+        })?;
+
+        let mut stdin = child.stdin.take();
+        let mut stdout = child.stdout.take().ok_or_else(|| {
+            YouTubeError::new(
+                YouTubeErrorCode::Network,
+                "Could not capture curl stdout pipe.",
+            )
+        })?;
+        let stderr = child.stderr.take();
+
+        if let Err(mut orphan) = token.attach_child(child) {
+            let _ = orphan.kill();
+            let _ = orphan.wait();
+            return Err(YouTubeError::new(
+                YouTubeErrorCode::Cancelled,
+                "Search request was cancelled.",
+            ));
+        }
+
+        // Write JSON body via stdin (avoids Windows command-line quoting issues & length caps).
+        if let Some(mut pipe) = stdin.take() {
+            if let Err(err) = pipe.write_all(&request.body) {
+                if let Some(mut c) = token.take_child() {
+                    let _ = c.kill();
+                    let _ = c.wait();
+                }
+                return Err(YouTubeError::new(
+                    YouTubeErrorCode::Network,
+                    format!("Failed writing request body to curl: {err}"),
+                ));
+            }
+            drop(pipe);
+        }
+
+        let deadline =
+            Instant::now() + Duration::from_secs(u64::from(request.total_timeout_secs) + 2);
+        let max_total = request.max_bytes.saturating_add(MAX_HEADER_BYTES);
+        let mut raw = Vec::new();
+        let mut chunk = [0u8; READ_CHUNK_BYTES];
+        let mut read_err: Option<YouTubeError> = None;
+
+        loop {
+            if token.is_cancelled() {
+                read_err = Some(YouTubeError::new(
+                    YouTubeErrorCode::Cancelled,
+                    "Search request was cancelled.",
+                ));
+                break;
+            }
+            if Instant::now() >= deadline {
+                read_err = Some(YouTubeError::new(
+                    YouTubeErrorCode::Timeout,
+                    "InnerTube search request timed out.",
+                ));
+                break;
+            }
+            match stdout.read(&mut chunk) {
+                Ok(0) => break,
+                Ok(n) => {
+                    if raw.len().saturating_add(n) > max_total {
+                        read_err = Some(YouTubeError::new(
+                            YouTubeErrorCode::StreamTooLarge,
+                            "InnerTube response exceeded maximum allowed size.",
+                        ));
+                        break;
+                    }
+                    raw.extend_from_slice(&chunk[..n]);
+                }
+                Err(err) if err.kind() == std::io::ErrorKind::Interrupted => continue,
+                Err(_) => {
+                    read_err = Some(if token.is_cancelled() {
+                        YouTubeError::new(
+                            YouTubeErrorCode::Cancelled,
+                            "Search request was cancelled.",
+                        )
+                    } else {
+                        YouTubeError::new(
+                            YouTubeErrorCode::Network,
+                            "Failed reading InnerTube response stream.",
+                        )
+                    });
+                    break;
+                }
+            }
+        }
+
+        let exit_status = if let Some(mut c) = token.take_child() {
+            if read_err.is_some() {
+                let _ = c.kill();
+            }
+            c.wait().ok()
+        } else {
+            None
+        };
+
+        if let Some(err) = read_err {
+            return Err(err);
+        }
+        if token.is_cancelled() {
+            return Err(YouTubeError::new(
+                YouTubeErrorCode::Cancelled,
+                "Search request was cancelled.",
+            ));
+        }
+
+        let Some(status) = exit_status else {
+            return Err(YouTubeError::new(
+                YouTubeErrorCode::Network,
+                "Could not determine curl exit status.",
+            ));
+        };
+
+        if !status.success() {
+            let mut err_buf = [0u8; 512];
+            let err_snippet = stderr
+                .and_then(|mut s| s.read(&mut err_buf).ok())
+                .map(|n| String::from_utf8_lossy(&err_buf[..n]).trim().to_string())
+                .unwrap_or_default();
+            return match status.code() {
+                Some(28) => Err(YouTubeError::new(
+                    YouTubeErrorCode::Timeout,
+                    "InnerTube search request timed out.",
+                )),
+                _ => Err(YouTubeError::with_details(
+                    YouTubeErrorCode::Network,
+                    "Could not reach YouTube Music InnerTube endpoint.",
+                    err_snippet,
+                )),
+            };
+        }
+
+        let parsed = parse_raw_http_response(&raw).map_err(map_http_error)?;
+        if parsed.body.len() > request.max_bytes {
+            return Err(YouTubeError::new(
+                YouTubeErrorCode::StreamTooLarge,
+                "InnerTube response body exceeded maximum allowed size.",
+            ));
+        }
+        Ok(parsed)
+    }
+}
+
+fn is_disallowed_ip(ip: IpAddr) -> bool {
+    match ip {
+        IpAddr::V4(v4) => {
+            v4.is_loopback()
+                || v4.is_private()
+                || v4.is_link_local()
+                || v4.is_broadcast()
+                || v4.is_unspecified()
+                || v4.is_multicast()
+                || v4.octets()[0] == 0
+        }
+        IpAddr::V6(v6) => {
+            v6.is_loopback()
+                || v6.is_unspecified()
+                || v6.is_multicast()
+                || (v6.segments()[0] & 0xFE00) == 0xFC00
+                || (v6.segments()[0] & 0xFFC0) == 0xFE80
+        }
+    }
+}
+
+/// Validates a resolved Google Video CDN audio URL strictly:
+/// - `https://` only, standard port 443
+/// - No credentials, whitespace, or control chars
+/// - Host must be a subdomain of `.googlevideo.com`
+/// - Rejects any DNS answer pointing to loopback/private/link-local IPs
+pub fn validate_googlevideo_url(
+    raw_url: &str,
+    verify_dns: bool,
+) -> YouTubeResult<ValidatedProviderTarget> {
+    let trimmed = raw_url.trim();
+    if trimmed.is_empty() || trimmed.len() > MAX_STREAM_URL_LEN {
+        return Err(YouTubeError::new(
+            YouTubeErrorCode::SecurityRejected,
+            "Audio stream URL is empty or exceeds maximum length.",
+        ));
+    }
+    if trimmed.bytes().any(|b| b <= 0x20 || b == 0x7F) {
+        return Err(YouTubeError::new(
+            YouTubeErrorCode::SecurityRejected,
+            "Audio stream URL must not contain whitespace or control characters.",
+        ));
+    }
+
+    let Some(rest) = trimmed.strip_prefix("https://").or_else(|| {
+        let prefix = &trimmed[..trimmed.len().min(8)];
+        if prefix.eq_ignore_ascii_case("https://") {
+            Some(&trimmed[8..])
+        } else {
+            None
+        }
+    }) else {
+        return Err(YouTubeError::new(
+            YouTubeErrorCode::SecurityRejected,
+            "Audio stream URL must use https://.",
+        ));
+    };
+
+    let authority = rest.split(['/', '?', '#']).next().unwrap_or("");
+    if authority.is_empty() || authority.contains('@') {
+        return Err(YouTubeError::new(
+            YouTubeErrorCode::SecurityRejected,
+            "Audio stream URL host is missing or contains embedded credentials.",
+        ));
+    }
+
+    let (host_raw, port) = if let Some((h, p_str)) = authority.rsplit_once(':') {
+        let p = p_str.parse::<u16>().map_err(|_| {
+            YouTubeError::new(
+                YouTubeErrorCode::SecurityRejected,
+                "Invalid port in audio stream URL.",
+            )
+        })?;
+        (h, p)
+    } else {
+        (authority, 443)
+    };
+
+    if port != 443 {
+        return Err(YouTubeError::new(
+            YouTubeErrorCode::SecurityRejected,
+            "Audio stream URL must use standard HTTPS port 443.",
+        ));
+    }
+
+    let host = host_raw.to_ascii_lowercase();
+    if !host.ends_with(".googlevideo.com") || host.len() <= ".googlevideo.com".len() {
+        return Err(YouTubeError::new(
+            YouTubeErrorCode::SecurityRejected,
+            format!("Audio stream host '{host}' is not an allowed *.googlevideo.com host."),
+        ));
+    }
+
+    let pinned_ip = if verify_dns {
+        let addrs = (host.as_str(), port).to_socket_addrs().map_err(|_| {
+            YouTubeError::new(
+                YouTubeErrorCode::Network,
+                "Could not resolve audio stream CDN host.",
+            )
+        })?;
+        let mut preferred_v4: Option<IpAddr> = None;
+        let mut preferred_v6: Option<IpAddr> = None;
+        for addr in addrs {
+            let ip = addr.ip();
+            if is_disallowed_ip(ip) {
+                return Err(YouTubeError::new(
+                    YouTubeErrorCode::SecurityRejected,
+                    "Audio stream host resolved to a disallowed private or loopback IP.",
+                ));
+            }
+            match ip {
+                IpAddr::V4(_) if preferred_v4.is_none() => preferred_v4 = Some(ip),
+                IpAddr::V6(_) if preferred_v6.is_none() => preferred_v6 = Some(ip),
+                _ => {}
+            }
+        }
+        Some(preferred_v4.or(preferred_v6).ok_or_else(|| {
+            YouTubeError::new(
+                YouTubeErrorCode::Network,
+                "Audio stream host resolved to no addresses.",
+            )
+        })?)
+    } else {
+        None
+    };
+
+    Ok(ValidatedProviderTarget {
+        url: trimmed.to_string(),
+        host,
+        port,
+        pinned_ip,
+    })
+}
+
+/// Downloads an HTTPS `*.googlevideo.com` audio stream directly to `dest_path` using a bounded
+/// 16 KiB buffer (low RAM footprint, cancellable, enforces `max_bytes` cap).
+/// Sends an explicit HTTP `Range` header because YouTube `gvs 1.0` CDN rejects or stalls
+/// non-ranged full GET requests on `itag=251` `audio/webm` streams.
+pub fn download_https_stream_to_file(
+    raw_url: &str,
+    dest_path: &Path,
+    expected_size_bytes: Option<u64>,
+    max_bytes: u64,
+    connect_timeout_secs: u32,
+    total_timeout_secs: u32,
+    token: &CancellationToken,
+) -> YouTubeResult<u64> {
+    if token.is_cancelled() {
+        return Err(YouTubeError::new(
+            YouTubeErrorCode::Cancelled,
+            "Audio stream download was cancelled.",
+        ));
+    }
+
+    let target = validate_googlevideo_url(raw_url, true)?;
+
+    let range_header = match expected_size_bytes.filter(|&n| n > 0) {
+        Some(len) => format!("Range: bytes=0-{}", len - 1),
+        None => "Range: bytes=0-".to_string(),
+    };
+
+    let mut cmd = Command::new(curl_executable());
+    apply_no_window(&mut cmd);
+    cmd.args([
+        "--silent",
+        "--show-error",
+        "--fail",
+        "--max-redirs",
+        "0",
+        "--proto",
+        "=https",
+        "--tlsv1.2",
+        "--header",
+        &range_header,
+        "--connect-timeout",
+        &connect_timeout_secs.to_string(),
+        "--max-time",
+        &total_timeout_secs.to_string(),
+    ]);
+    if let Some(ip) = target.pinned_ip {
+        let resolve_arg = format_curl_resolve_arg(&target.host, target.port, ip);
+        cmd.args(["--resolve", &resolve_arg]);
+    }
+    cmd.args(["--", &target.url]);
+    cmd.stdin(Stdio::null());
+    cmd.stdout(Stdio::piped());
+    cmd.stderr(Stdio::piped());
+
+    let mut file = File::create(dest_path).map_err(|err| {
+        YouTubeError::with_details(
+            YouTubeErrorCode::IoError,
+            "Could not create temporary stream cache file.",
+            err.to_string(),
+        )
+    })?;
+
+    let mut child = cmd.spawn().map_err(|_| {
+        let _ = fs::remove_file(dest_path);
+        YouTubeError::new(
+            YouTubeErrorCode::Network,
+            "Could not start system curl client for audio download.",
+        )
+    })?;
+
+    let mut stdout = match child.stdout.take() {
+        Some(s) => s,
+        None => {
+            let _ = child.kill();
+            let _ = child.wait();
+            let _ = fs::remove_file(dest_path);
+            return Err(YouTubeError::new(
+                YouTubeErrorCode::Network,
+                "Could not capture curl stdout pipe for audio download.",
+            ));
+        }
+    };
+    let stderr = child.stderr.take();
+
+    if let Err(mut orphan) = token.attach_child(child) {
+        let _ = orphan.kill();
+        let _ = orphan.wait();
+        let _ = fs::remove_file(dest_path);
+        return Err(YouTubeError::new(
+            YouTubeErrorCode::Cancelled,
+            "Audio stream download was cancelled.",
+        ));
+    }
+
+    let deadline = Instant::now() + Duration::from_secs(u64::from(total_timeout_secs) + 2);
+    let mut chunk = [0u8; READ_CHUNK_BYTES];
+    let mut written: u64 = 0;
+    let mut read_err: Option<YouTubeError> = None;
+
+    loop {
+        if token.is_cancelled() {
+            read_err = Some(YouTubeError::new(
+                YouTubeErrorCode::Cancelled,
+                "Audio stream download was cancelled.",
+            ));
+            break;
+        }
+        if Instant::now() >= deadline {
+            read_err = Some(YouTubeError::new(
+                YouTubeErrorCode::Timeout,
+                "Audio stream download timed out.",
+            ));
+            break;
+        }
+        match stdout.read(&mut chunk) {
+            Ok(0) => break,
+            Ok(n) => {
+                written = written.saturating_add(n as u64);
+                if written > max_bytes {
+                    read_err = Some(YouTubeError::new(
+                        YouTubeErrorCode::StreamTooLarge,
+                        "Audio stream exceeded maximum allowed temp file size.",
+                    ));
+                    break;
+                }
+                if let Err(err) = file.write_all(&chunk[..n]) {
+                    read_err = Some(YouTubeError::with_details(
+                        YouTubeErrorCode::IoError,
+                        "Failed writing downloaded audio bytes to cache file.",
+                        err.to_string(),
+                    ));
+                    break;
+                }
+            }
+            Err(err) if err.kind() == std::io::ErrorKind::Interrupted => continue,
+            Err(_) => {
+                read_err = Some(if token.is_cancelled() {
+                    YouTubeError::new(
+                        YouTubeErrorCode::Cancelled,
+                        "Audio stream download was cancelled.",
+                    )
+                } else {
+                    YouTubeError::new(
+                        YouTubeErrorCode::Network,
+                        "Failed reading audio stream bytes from CDN.",
+                    )
+                });
+                break;
+            }
+        }
+    }
+
+    let _ = file.flush();
+    drop(file);
+
+    let exit_status = if let Some(mut c) = token.take_child() {
+        if read_err.is_some() {
+            let _ = c.kill();
+        }
+        c.wait().ok()
+    } else {
+        None
+    };
+
+    if let Some(err) = read_err {
+        let _ = fs::remove_file(dest_path);
+        return Err(err);
+    }
+    if token.is_cancelled() {
+        let _ = fs::remove_file(dest_path);
+        return Err(YouTubeError::new(
+            YouTubeErrorCode::Cancelled,
+            "Audio stream download was cancelled.",
+        ));
+    }
+
+    let Some(status) = exit_status else {
+        let _ = fs::remove_file(dest_path);
+        return Err(YouTubeError::new(
+            YouTubeErrorCode::Network,
+            "Could not determine curl exit status for audio download.",
+        ));
+    };
+
+    if !status.success() {
+        let _ = fs::remove_file(dest_path);
+        let mut err_buf = [0u8; 512];
+        let err_snippet = stderr
+            .and_then(|mut s| s.read(&mut err_buf).ok())
+            .map(|n| String::from_utf8_lossy(&err_buf[..n]).trim().to_string())
+            .unwrap_or_default();
+        return match status.code() {
+            Some(28) => Err(YouTubeError::new(
+                YouTubeErrorCode::Timeout,
+                "Audio stream download timed out.",
+            )),
+            _ => Err(YouTubeError::with_details(
+                YouTubeErrorCode::Network,
+                "Failed to download audio stream from CDN.",
+                err_snippet,
+            )),
+        };
+    }
+
+    if written == 0 {
+        let _ = fs::remove_file(dest_path);
+        return Err(YouTubeError::new(
+            YouTubeErrorCode::InvalidResponse,
+            "Audio stream download returned zero bytes.",
+        ));
+    }
+
+    Ok(written)
+}

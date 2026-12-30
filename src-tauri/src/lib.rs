@@ -17,6 +17,7 @@ pub mod playback_runtime;
 pub mod scanner;
 pub mod scanner_commands;
 pub mod validation;
+pub mod youtube;
 
 use std::sync::Arc;
 use tauri::{Emitter, Manager, RunEvent};
