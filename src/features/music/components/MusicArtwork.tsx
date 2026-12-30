@@ -78,7 +78,13 @@ export function MusicArtwork({
           width={dim}
           height={dim}
           loading={size === 'card' ? 'lazy' : 'eager'}
-          onError={() => setFailedUrl(resolvedUrl ?? null)}
+          onError={() => {
+            console.warn(
+              '[orbit-music] artwork image failed to load:',
+              resolvedUrl?.includes('orbit-artwork') ? 'custom-protocol' : 'image-url',
+            );
+            setFailedUrl(resolvedUrl ?? null);
+          }}
           className="h-full w-full object-cover"
         />
       ) : (

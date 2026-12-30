@@ -338,42 +338,151 @@ pub fn upsert_scanned_file(
         .map_err(|err| AppError::from_sqlite(err, ASSET_ENTITY))?;
 
         // Update technical status/format always; only refresh text tags not manually overridden.
-        let (cur_title, cur_artist, cur_album): (String, String, String) = tx
+        // Align manual-override keys with `media::service::update_track_metadata` (`artist_name`,
+        // `album_title`) while still honoring legacy `artist`/`album` keys if present.
+        let (
+            cur_title,
+            cur_artist,
+            cur_album,
+            cur_album_artist,
+            cur_genre,
+            cur_track_number,
+            cur_disc_number,
+            cur_year,
+        ): (
+            String,
+            String,
+            String,
+            Option<String>,
+            Option<String>,
+            Option<i64>,
+            Option<i64>,
+            Option<i64>,
+        ) = tx
             .query_row(
-                "SELECT title, artist_name, album_title FROM music_tracks WHERE id = ?1",
+                r#"
+                SELECT title, artist_name, album_title, album_artist,
+                       genre, track_number, disc_number, year
+                FROM music_tracks
+                WHERE id = ?1
+                "#,
                 params![track_id],
-                |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?)),
+                |r| {
+                    Ok((
+                        r.get(0)?,
+                        r.get(1)?,
+                        r.get(2)?,
+                        r.get(3)?,
+                        r.get(4)?,
+                        r.get(5)?,
+                        r.get(6)?,
+                        r.get(7)?,
+                    ))
+                },
             )
             .map_err(|err| AppError::from_sqlite(err, "MusicTrack"))?;
-        let next_title = if manual_fields.contains("title") {
+
+        let artist_manual =
+            manual_fields.contains("artist_name") || manual_fields.contains("artist");
+        let album_manual = manual_fields.contains("album_title") || manual_fields.contains("album");
+
+        let next_title = if manual_fields.contains("title") || probed.title.trim().is_empty() {
             cur_title
         } else {
             probed.title.clone()
         };
-        let next_artist = if manual_fields.contains("artist") {
+        let next_artist = if artist_manual {
             cur_artist
-        } else {
+        } else if !probed.artist_name.trim().is_empty() {
             probed.artist_name.clone()
-        };
-        let next_album = if manual_fields.contains("album") {
-            cur_album
         } else {
-            probed.album_title.clone()
+            cur_artist
         };
+        let next_album = if album_manual {
+            cur_album
+        } else if !probed.album_title.trim().is_empty() {
+            probed.album_title.clone()
+        } else {
+            cur_album
+        };
+        let next_album_artist = if manual_fields.contains("album_artist") {
+            cur_album_artist
+        } else {
+            probed.album_artist.clone().or(cur_album_artist)
+        };
+        let next_genre = if manual_fields.contains("genre") {
+            cur_genre
+        } else {
+            probed.genre.clone().or(cur_genre)
+        };
+        let next_track_number = if manual_fields.contains("track_number") {
+            cur_track_number
+        } else {
+            probed.track_number.or(cur_track_number)
+        };
+        let next_disc_number = if manual_fields.contains("disc_number") {
+            cur_disc_number
+        } else {
+            probed.disc_number.or(cur_disc_number)
+        };
+        let next_year = if manual_fields.contains("year") {
+            cur_year
+        } else {
+            probed.year.or(cur_year)
+        };
+
+        let folder_key = std::path::Path::new(&display_path)
+            .parent()
+            .map(|p| p.to_string_lossy().to_lowercase());
+        let grouping_source = if next_album.trim().is_empty() {
+            MusicAlbumGroupingSource::Folder
+        } else {
+            MusicAlbumGroupingSource::Metadata
+        };
+
+        let artist_id = music::resolve_or_create_artist(&tx, &next_artist, &now)?;
+        let effective_album_artist =
+            next_album_artist
+                .as_deref()
+                .or(if next_artist.trim().is_empty() {
+                    None
+                } else {
+                    Some(next_artist.as_str())
+                });
+        let album_id = music::resolve_or_create_album(
+            &tx,
+            &next_album,
+            artist_id.as_deref(),
+            effective_album_artist,
+            next_year,
+            grouping_source,
+            folder_key.as_deref(),
+            &now,
+        )?;
 
         tx.execute(
             r#"
             UPDATE music_tracks
-            SET folder_id = ?1, title = ?2, artist_name = ?3, album_title = ?4,
-                duration_ms = COALESCE(?5, duration_ms), format_container = ?6, codec = ?7,
-                format_status = ?8, file_status = ?9, in_library = 1, last_error = ?10, updated_at = ?11
-            WHERE id = ?12
+            SET folder_id = ?1, title = ?2, artist_id = ?3, artist_name = ?4,
+                album_id = ?5, album_title = ?6, album_artist = ?7, genre = ?8,
+                track_number = ?9, disc_number = ?10, year = ?11,
+                duration_ms = COALESCE(?12, duration_ms), format_container = ?13, codec = ?14,
+                format_status = ?15, file_status = ?16, in_library = 1, last_error = ?17,
+                updated_at = ?18
+            WHERE id = ?19
             "#,
             params![
                 folder_id,
                 next_title,
+                artist_id,
                 next_artist,
+                album_id,
                 next_album,
+                next_album_artist,
+                next_genre,
+                next_track_number,
+                next_disc_number,
+                next_year,
                 probed.duration_ms,
                 probed.format_container,
                 probed.codec,

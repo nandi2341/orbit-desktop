@@ -1,5 +1,6 @@
 import { useMemo, useState, type FormEvent } from 'react';
 import {
+  AlertCircle,
   ArrowRight,
   Calendar,
   Check,
@@ -22,11 +23,12 @@ import {
 import { Button } from '../../../components/ui/index.ts';
 import { isSqlitePersistence } from '../../../services/registry.ts';
 import { useNotesStore } from '../../../stores/notesStore.ts';
+import { usePlaybackStore } from '../../../stores/playbackStore.ts';
 import { useTasksStore } from '../../../stores/tasksStore.ts';
 import type { OrbitRouteId } from '../../../types/app.ts';
 import type { TaskPriority } from '../../../types/index.ts';
 import { cn } from '../../../utils/cn.ts';
-import { DASHBOARD_PREVIEW_TRACK } from '../../dashboard/dashboardPreviewData.ts';
+import { formatPlaybackStateLabel, MusicArtwork } from '../../music/index.ts';
 import { computeTaskSummary } from '../../tasks/tasksHelpers.ts';
 import {
   clampVolumePercent,
@@ -42,15 +44,9 @@ export interface OrbitBarExpandedProps {
   now: Date;
   focusPreset: OrbitBarFocusPreset;
   focusPreviewRunning: boolean;
-  musicPreviewPlaying: boolean;
-  volumePercent: number;
-  muted: boolean;
   onSelectPreset: (preset: OrbitBarFocusPreset) => void;
   onToggleFocusPreview: () => void;
   onResetFocusPreview: () => void;
-  onToggleMusicPreview: () => void;
-  onChangeVolume: (volume: number) => void;
-  onToggleMute: () => void;
   onNavigate: (route: OrbitRouteId) => void;
   onCollapse: () => void;
   className?: string;
@@ -93,23 +89,18 @@ function buildTodayDefaultDueIso(referenceDate: Date): string {
 /**
  * Expanded Orbit Bar panel aligned with `design/reference/02-orbit-bar/orbit-bar-expanded.jpg`.
  * Task completion meter and quick-capture actions connect directly to `useTasksStore`
- * and `useNotesStore` (in-memory preview adapters). Focus timer and music transport
- * remain UI preview states with zero background timers, audio engines, or persistence.
+ * and `useNotesStore`. Music controls connect directly to shared `usePlaybackStore`
+ * (no `positionMs` subscription so high-frequency ticks never re-render the panel).
+ * Focus timer remains a UI preview with zero background timers.
  */
 export function OrbitBarExpanded({
   panelId,
   now,
   focusPreset,
   focusPreviewRunning,
-  musicPreviewPlaying,
-  volumePercent,
-  muted,
   onSelectPreset,
   onToggleFocusPreview,
   onResetFocusPreview,
-  onToggleMusicPreview,
-  onChangeVolume,
-  onToggleMute,
   onNavigate,
   onCollapse,
   className,
@@ -118,6 +109,26 @@ export function OrbitBarExpanded({
   const createTask = useTasksStore((state) => state.createTask);
   const createNote = useNotesStore((state) => state.createNote);
   const setLibraryView = useNotesStore((state) => state.setLibraryView);
+
+  // Shared live playback state (omits `positionMs` to avoid 4 Hz re-renders).
+  const activeSourceId = usePlaybackStore((s) => s.activeSourceId);
+  const currentTrackId = usePlaybackStore((s) => s.queue?.currentTrackId ?? null);
+  const currentTitle = usePlaybackStore((s) => s.queue?.currentSnapshotTitle ?? null);
+  const currentArtist = usePlaybackStore((s) => s.queue?.currentSnapshotArtist ?? '');
+  const queueCount = usePlaybackStore(
+    (s) => (s.queue?.priorityItems.length ?? 0) + (s.queue?.regularItems.length ?? 0),
+  );
+  const audioState = usePlaybackStore((s) => s.audio.state);
+  const deviceDisconnected = usePlaybackStore((s) => s.audio.deviceDisconnected);
+  const audioVolume = usePlaybackStore((s) => s.audio.volume);
+  const audioMuted = usePlaybackStore((s) => s.audio.muted);
+  const playbackError = usePlaybackStore((s) => s.error);
+  const artwork = usePlaybackStore((s) => s.currentTrackArtwork);
+  const togglePlayPause = usePlaybackStore((s) => s.togglePlayPause);
+  const previous = usePlaybackStore((s) => s.previous);
+  const next = usePlaybackStore((s) => s.next);
+  const setSourceVolume = usePlaybackStore((s) => s.setSourceVolume);
+  const clearPlaybackError = usePlaybackStore((s) => s.clearError);
 
   const [captureMode, setCaptureMode] = useState<QuickCaptureMode>(null);
   const [captureTitle, setCaptureTitle] = useState('');
@@ -129,7 +140,10 @@ export function OrbitBarExpanded({
   const timeLabel = formatOrbitBarTime(now);
   const dateLabel = formatOrbitBarDate(now);
   const durationLabel = formatPresetDuration(focusPreset);
-  const effectiveVolume = muted ? 0 : clampVolumePercent(volumePercent);
+  const hasTrack = Boolean(currentTrackId || currentTitle);
+  const isPlaying = audioState === 'playing';
+  const playbackStatusLabel = formatPlaybackStateLabel(audioState, deviceDisconnected);
+  const effectiveVolume = audioMuted ? 0 : clampVolumePercent(audioVolume * 100);
   const tasksPercent = taskSummary.completionPercent;
 
   function openCapture(mode: 'note' | 'task') {
@@ -338,7 +352,7 @@ export function OrbitBarExpanded({
           </div>
         </div>
 
-        {/* Music preview card */}
+        {/* Music card connected to shared playback store */}
         <div className="flex min-w-0 flex-col gap-3 rounded-lg border border-border-subtle bg-bg/60 p-3">
           <div className="flex items-center justify-between gap-2">
             <button
@@ -355,28 +369,48 @@ export function OrbitBarExpanded({
               />
               <span className="truncate text-xs font-semibold text-text-primary">Music</span>
             </button>
-            <span className="shrink-0 text-[11px] text-text-muted">
-              {musicPreviewPlaying ? 'Preview' : 'Paused'}
+            <span
+              className={cn(
+                'shrink-0 truncate text-[11px]',
+                deviceDisconnected ? 'text-warning' : 'text-text-muted',
+              )}
+            >
+              {playbackStatusLabel}
             </span>
           </div>
 
-          <div className="flex items-center gap-2.5">
+          {playbackError ? (
             <div
-              aria-hidden="true"
-              className="flex h-11 w-11 shrink-0 items-center justify-center rounded-md border border-accent-secondary-border text-text-on-accent"
-              style={{
-                backgroundImage:
-                  'linear-gradient(135deg, var(--color-accent) 0%, var(--color-accent-secondary) 55%, var(--color-surface-elevated) 100%)',
-              }}
+              role="alert"
+              className="flex items-center justify-between gap-1.5 rounded-sm border border-danger-border bg-danger-soft px-2 py-1 text-[10px] text-danger"
             >
-              <Music size={16} strokeWidth={2} />
+              <span className="flex min-w-0 items-center gap-1 truncate">
+                <AlertCircle size={11} strokeWidth={2} className="shrink-0" aria-hidden="true" />
+                <span className="truncate">{playbackError}</span>
+              </span>
+              <button
+                type="button"
+                onClick={clearPlaybackError}
+                aria-label="Dismiss playback error"
+                className="shrink-0 rounded-sm p-0.5 hover:bg-surface-hover focus-visible:outline-2 focus-visible:outline-focus-ring"
+              >
+                <X size={10} strokeWidth={2} aria-hidden="true" />
+              </button>
             </div>
+          ) : null}
+
+          <div className="flex items-center gap-2.5">
+            <MusicArtwork
+              src={artwork?.isPlaceholder ? null : artwork?.protocolUrl}
+              alt={currentTitle ? `${currentTitle} artwork` : ''}
+              size="md"
+            />
             <div className="min-w-0 flex-1">
               <div className="truncate text-xs font-semibold text-text-primary">
-                {DASHBOARD_PREVIEW_TRACK.title}
+                {currentTitle ?? 'No track selected'}
               </div>
               <div className="truncate text-[11px] text-text-secondary">
-                {DASHBOARD_PREVIEW_TRACK.artist}
+                {hasTrack ? currentArtist || 'Unknown artist' : 'Open Music to pick a track'}
               </div>
             </div>
           </div>
@@ -386,9 +420,11 @@ export function OrbitBarExpanded({
               variant="ghost"
               size="sm"
               iconOnly
-              disabled
-              aria-label="Previous track (placeholder)"
-              title="Playback controls — placeholder (Phase 6)"
+              disabled={!hasTrack}
+              onClick={() => {
+                void previous();
+              }}
+              aria-label="Previous track"
               className="h-7 w-7"
             >
               <SkipBack size={15} strokeWidth={1.9} aria-hidden="true" />
@@ -398,13 +434,15 @@ export function OrbitBarExpanded({
               variant="primary"
               size="md"
               iconOnly
-              onClick={onToggleMusicPreview}
-              aria-pressed={musicPreviewPlaying}
-              aria-label={musicPreviewPlaying ? 'Pause music preview' : 'Play music preview'}
-              title="Toggle play state — UI preview only"
+              disabled={!hasTrack}
+              onClick={() => {
+                void togglePlayPause();
+              }}
+              aria-pressed={isPlaying}
+              aria-label={isPlaying ? 'Pause playback' : 'Play playback'}
               className="h-9 w-9 rounded-pill"
             >
-              {musicPreviewPlaying ? (
+              {isPlaying ? (
                 <Pause size={16} strokeWidth={2.2} aria-hidden="true" />
               ) : (
                 <Play size={16} strokeWidth={2.2} className="translate-x-[1px]" aria-hidden="true" />
@@ -415,9 +453,11 @@ export function OrbitBarExpanded({
               variant="ghost"
               size="sm"
               iconOnly
-              disabled
-              aria-label="Next track (placeholder)"
-              title="Playback controls — placeholder (Phase 6)"
+              disabled={!hasTrack && queueCount === 0}
+              onClick={() => {
+                void next();
+              }}
+              aria-label="Next track"
               className="h-7 w-7"
             >
               <SkipForward size={15} strokeWidth={1.9} aria-hidden="true" />
@@ -429,12 +469,18 @@ export function OrbitBarExpanded({
               variant="ghost"
               size="sm"
               iconOnly
-              onClick={onToggleMute}
-              aria-pressed={muted}
-              aria-label={muted ? 'Unmute preview volume' : 'Mute preview volume'}
+              onClick={() => {
+                void setSourceVolume(
+                  activeSourceId,
+                  clampVolumePercent(audioVolume * 100),
+                  !audioMuted,
+                );
+              }}
+              aria-pressed={audioMuted}
+              aria-label={audioMuted ? 'Unmute volume' : 'Mute volume'}
               className="h-6 w-6 shrink-0"
             >
-              {muted || effectiveVolume === 0 ? (
+              {audioMuted || effectiveVolume === 0 ? (
                 <VolumeX size={13} strokeWidth={1.85} aria-hidden="true" />
               ) : (
                 <Volume2 size={13} strokeWidth={1.85} aria-hidden="true" />
@@ -447,8 +493,11 @@ export function OrbitBarExpanded({
               max={100}
               step={1}
               value={effectiveVolume}
-              onChange={(event) => onChangeVolume(Number(event.target.value))}
-              aria-label="Preview volume"
+              onChange={(event) => {
+                const nextVol = clampVolumePercent(Number(event.target.value));
+                void setSourceVolume(activeSourceId, nextVol, nextVol === 0);
+              }}
+              aria-label="Playback volume"
               className="h-1.5 w-full min-w-0 cursor-pointer rounded-pill bg-surface-elevated accent-[var(--color-accent-secondary)]"
             />
 
@@ -590,7 +639,7 @@ export function OrbitBarExpanded({
 
       <div className="flex items-center justify-between gap-2 text-[10px] text-text-muted">
         <span>
-          {isSqlitePersistence() ? 'Local SQLite' : 'In-memory preview'} · Focus/Music are UI previews
+          {isSqlitePersistence() ? 'Local SQLite' : 'In-memory preview'} · Focus is UI preview
         </span>
         <span className="hidden sm:inline">Ctrl+K / Esc</span>
       </div>

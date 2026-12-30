@@ -32,7 +32,7 @@ import type { AudioEngineClient } from '../audioClient.ts';
 import { notFoundError, validationError } from '../errors.ts';
 import {
   ARTWORK_CACHE_MAX_BYTES,
-  ARTWORK_PROTOCOL_SCHEME,
+  buildArtworkProtocolUrl,
   type MediaClient,
 } from '../mediaClient.ts';
 import type { InMemoryMusicEventBus } from '../musicEvents.ts';
@@ -563,7 +563,7 @@ export function createInMemoryMediaClient(musicRepo: MusicRepository): MediaClie
       trackId,
       origin,
       cacheKey: entry.cacheKey,
-      protocolUrl: `${ARTWORK_PROTOCOL_SCHEME}://localhost/${entry.cacheKey}`,
+      protocolUrl: buildArtworkProtocolUrl(entry.cacheKey),
       mimeType: entry.mimeType,
       byteSize: entry.byteSize,
       widthPx: entry.widthPx,
@@ -659,6 +659,39 @@ export function createInMemoryMediaClient(musicRepo: MusicRepository): MediaClie
       removedEntries: 0,
       removedFiles: 0,
       freedBytes: 0,
+    }),
+    backfillMissingArtwork: async () => ({
+      checkedCount: 0,
+      extractedCount: 0,
+      backfilledAlbumCount: 0,
+      skippedCount: 0,
+      failedCount: 0,
+    }),
+    setArtistArtworkBase64: async (artistId) => ({
+      artistId,
+      cacheKey: null,
+      protocolUrl: null,
+      artworkSource: 'manual',
+      artworkAttribution: null,
+      artworkSourceUrl: null,
+    }),
+    searchArtistArtwork: async () => [],
+    fetchArtistArtworkPreview: async () => '',
+    importArtistArtworkUrl: async (input) => ({
+      artistId: input.artistId,
+      cacheKey: null,
+      protocolUrl: null,
+      artworkSource: 'online',
+      artworkAttribution: input.attribution ?? null,
+      artworkSourceUrl: input.sourceUrl ?? input.imageUrl,
+    }),
+    clearArtistArtwork: async (artistId) => ({
+      artistId,
+      cacheKey: null,
+      protocolUrl: null,
+      artworkSource: null,
+      artworkAttribution: null,
+      artworkSourceUrl: null,
     }),
   };
 }

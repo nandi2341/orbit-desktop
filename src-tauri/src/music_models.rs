@@ -156,6 +156,14 @@ db_string_enum! {
     }
 }
 
+db_string_enum! {
+    pub enum MusicArtistArtworkSource {
+        Manual => "manual",
+        Online => "online",
+        Auto => "auto",
+    }
+}
+
 #[derive(Debug, Clone, Copy, Serialize, Deserialize, PartialEq, Eq)]
 pub enum MusicArtworkMimeType {
     #[serde(rename = "image/jpeg")]
@@ -306,6 +314,9 @@ pub struct MusicArtistSummary {
     pub id: String,
     pub name: String,
     pub artwork_cache_key: Option<String>,
+    pub artwork_source: Option<String>,
+    pub artwork_attribution: Option<String>,
+    pub artwork_source_url: Option<String>,
     pub track_count: i64,
     pub album_count: i64,
     pub created_at: String,

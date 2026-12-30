@@ -95,3 +95,32 @@ export interface ArtworkClearResult {
   removedFiles: number;
   freedBytes: number;
 }
+
+export interface BackfillArtworkSummary {
+  checkedCount: number;
+  extractedCount: number;
+  backfilledAlbumCount: number;
+  skippedCount: number;
+  failedCount: number;
+}
+
+export interface ArtistArtworkUpdateResult {
+  artistId: EntityId;
+  cacheKey: string | null;
+  protocolUrl: string | null;
+  artworkSource: 'manual' | 'online' | 'auto' | null;
+  artworkAttribution: string | null;
+  artworkSourceUrl: string | null;
+}
+
+export interface ArtistArtworkSearchResult {
+  title: string;
+  previewUrl: string;
+  downloadUrl: string;
+  sourceName: string;
+  sourceUrl: string | null;
+  attribution: string | null;
+  license: string | null;
+  widthPx: number | null;
+  heightPx: number | null;
+}

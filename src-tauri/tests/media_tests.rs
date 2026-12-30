@@ -2,9 +2,10 @@ use std::fs;
 use std::path::{Path, PathBuf};
 
 use lofty::config::WriteOptions;
-use lofty::file::TaggedFileExt;
+use lofty::file::{AudioFile, TaggedFileExt};
 use lofty::picture::{MimeType, Picture, PictureType};
 use lofty::probe::Probe as LoftyProbe;
+use lofty::tag::items::Timestamp;
 use lofty::tag::{Accessor, ItemKey, Tag, TagExt};
 
 use orbit_lib::db::{media as media_db, migrations, music, playback, AppDatabaseState, Database};
@@ -458,11 +459,20 @@ fn artwork_priority_dedup_lru_eviction_missing_file_and_clear_work_correctly() {
     // 4. Track artwork extracted from embedded file overrides Album -> Track.
     let r_trk = service.refresh_track_artwork(&track_id).unwrap();
     assert_eq!(r_trk.origin, ArtworkOrigin::Track);
-    assert!(r_trk
-        .protocol_url
-        .as_deref()
-        .unwrap()
-        .starts_with("orbit-artwork://localhost/art_"));
+    let expected_prefix = if cfg!(any(target_os = "windows", target_os = "android")) {
+        "http://orbit-artwork.localhost/art_"
+    } else {
+        "orbit-artwork://localhost/art_"
+    };
+    assert!(
+        r_trk
+            .protocol_url
+            .as_deref()
+            .unwrap()
+            .starts_with(expected_prefix),
+        "unexpected protocol url: {:?}",
+        r_trk.protocol_url
+    );
 
     // 5. Deduplication: storing exact same bytes returns same cache key without duplicating rows.
     let key1 = r_trk.cache_key.clone().unwrap();
@@ -531,4 +541,478 @@ fn artwork_priority_dedup_lru_eviction_missing_file_and_clear_work_correctly() {
         "B was LRU and must be evicted"
     );
     assert!(lru_cache.stats(0, 2).unwrap().total_bytes <= limit);
+}
+
+#[test]
+fn m86_scanner_rescan_links_artist_album_preserves_overrides_and_backfills_artwork() {
+    use orbit_lib::db::scanner as scanner_db;
+    use orbit_lib::media::build_protocol_url;
+    use orbit_lib::music_models::RegisterMusicFolderInput;
+    use orbit_lib::scanner::{probe_audio_file, LibraryScannerService, ScanMode, StabilityConfig};
+
+    let ws = TempWorkspace::new("m86_rescan_art");
+    let db_state = ws.open_db();
+    let media_svc = MediaMetadataService::new(db_state.clone(), ws.cache_dir());
+
+    let lib_dir = ws.root.join("lib");
+    fs::create_dir_all(&lib_dir).unwrap();
+    let folder = db_state
+        .database()
+        .unwrap()
+        .with_conn_mut(|conn| {
+            music::register_folder(
+                conn,
+                RegisterMusicFolderInput {
+                    path: lib_dir.to_string_lossy().to_string(),
+                    label: Some("TestLib".to_string()),
+                    enabled: Some(true),
+                },
+            )
+        })
+        .unwrap();
+
+    // Create a copy of a real FLAC fixture with embedded tags & valid PNG cover art.
+    let audio_path = ws.copy_fixture("test.flac", "lib/track1.flac");
+    let cover_bytes = minimal_png(24, 24, 64);
+    let mut tagged = LoftyProbe::open(&audio_path)
+        .unwrap()
+        .guess_file_type()
+        .unwrap()
+        .read()
+        .unwrap();
+    let tag_type = tagged.primary_tag_type();
+    let mut tag = Tag::new(tag_type);
+    tag.set_title("Langit Jingga Pukul Lima".to_string());
+    tag.set_artist("Alkateri".to_string());
+    tag.set_album("Berputar di Pukul Lima".to_string());
+    tag.set_genre("Pop".to_string());
+    tag.set_track(2);
+    tag.set_disk(1);
+    tag.set_date(Timestamp {
+        year: 2026,
+        ..Timestamp::default()
+    });
+    tag.push_picture(
+        Picture::unchecked(cover_bytes.clone())
+            .pic_type(PictureType::CoverFront)
+            .mime_type(MimeType::Png)
+            .build(),
+    );
+    tagged.insert_tag(tag);
+    tagged
+        .save_to_path(&audio_path, WriteOptions::default())
+        .unwrap();
+
+    // Seed an existing track row with NULL artist_id/album_id (simulating legacy pre-fix row).
+    let legacy_track_id = db_state
+        .database()
+        .unwrap()
+        .with_conn_mut(|conn| {
+            let detail = music::create_track(
+                conn,
+                CreateMusicTrackInput {
+                    source_id: Some("local".to_string()),
+                    folder_id: Some(folder.id.clone()),
+                    title: "Old Title".to_string(),
+                    artist_name: None,
+                    album_title: None,
+                    album_artist: None,
+                    album_grouping_source: None,
+                    album_folder_key: None,
+                    genre: None,
+                    track_number: None,
+                    disc_number: None,
+                    year: None,
+                    duration_ms: None,
+                    format_container: None,
+                    codec: None,
+                    format_status: Some(MusicFormatStatus::Supported),
+                    file_status: Some(MusicFileStatus::Ready),
+                    in_library: Some(true),
+                    artwork_cache_key: None,
+                    last_error: None,
+                    primary_asset: Some(CreateMusicFileAssetInput {
+                        folder_id: Some(folder.id.clone()),
+                        file_path: audio_path.to_string_lossy().to_string(),
+                        file_size_bytes: Some(fs::metadata(&audio_path).unwrap().len() as i64),
+                        modified_at_ms: None,
+                        content_hash_sha256: None,
+                        format_container: None,
+                        codec: None,
+                        bitrate_kbps: None,
+                        sample_rate_hz: None,
+                        channels: None,
+                        is_primary: Some(true),
+                        status: Some(MusicFileStatus::Ready),
+                    }),
+                    metadata_fields: None,
+                },
+            )?;
+            Ok(detail.track.id)
+        })
+        .unwrap();
+
+    // Run full scan with MediaMetadataService attached.
+    let scanner = LibraryScannerService::new(
+        db_state.clone(),
+        None,
+        StabilityConfig {
+            interval: std::time::Duration::from_millis(10),
+            max_checks: 1,
+        },
+    )
+    .with_media(media_svc.clone());
+    let job = scanner.scan_folder(&folder.id, ScanMode::Full).unwrap();
+    assert_eq!(job.failed_count, 0);
+    assert_eq!(job.indexed_count, 1);
+
+    // Rescan must populate normalized artist_id/album_id, metadata fields, track artwork, and album artwork.
+    let detail = db_state
+        .database()
+        .unwrap()
+        .with_conn(|conn| music::get_track_detail(conn, &legacy_track_id))
+        .unwrap()
+        .unwrap();
+    assert_eq!(detail.track.artist_name, "Alkateri");
+    assert_eq!(detail.track.album_title, "Berputar di Pukul Lima");
+    assert_eq!(detail.track.genre.as_deref(), Some("Pop"));
+    assert_eq!(detail.track.track_number, Some(2));
+    assert_eq!(detail.track.disc_number, Some(1));
+    assert_eq!(detail.track.year, Some(2026));
+    assert!(detail.track.artist_id.is_some());
+    assert!(detail.track.album_id.is_some());
+    let extracted_key = detail
+        .track
+        .artwork_cache_key
+        .clone()
+        .expect("track artwork cached");
+    assert!(validate_artwork_cache_key(&extracted_key).is_ok());
+    let url = build_protocol_url(&extracted_key);
+    if cfg!(any(target_os = "windows", target_os = "android")) {
+        assert_eq!(
+            url,
+            format!("http://orbit-artwork.localhost/{extracted_key}")
+        );
+    } else {
+        assert_eq!(url, format!("orbit-artwork://localhost/{extracted_key}"));
+    }
+
+    let albums = db_state
+        .database()
+        .unwrap()
+        .with_conn(|conn| music::list_albums(conn, None))
+        .unwrap();
+    assert_eq!(albums.total, 1);
+    assert_eq!(
+        albums.items[0].artwork_cache_key.as_deref(),
+        Some(extracted_key.as_str())
+    );
+
+    let artists = db_state
+        .database()
+        .unwrap()
+        .with_conn(|conn| music::list_artists(conn, None))
+        .unwrap();
+    assert_eq!(artists.total, 1);
+    assert_eq!(artists.items[0].name, "Alkateri");
+
+    // Existing album artwork must NOT be overwritten on subsequent scan.
+    let custom_album_img = minimal_png(28, 28, 128);
+    let custom_album_entry = media_svc
+        .set_album_artwork_bytes(&albums.items[0].id, &custom_album_img)
+        .unwrap();
+    let _ = scanner.scan_folder(&folder.id, ScanMode::Full).unwrap();
+    let albums_after = db_state
+        .database()
+        .unwrap()
+        .with_conn(|conn| music::list_albums(conn, None))
+        .unwrap();
+    assert_eq!(
+        albums_after.items[0].artwork_cache_key.as_deref(),
+        Some(custom_album_entry.cache_key.as_str())
+    );
+
+    // Manual overrides under persisted keys ("artist_name", "album_title") survive rescan.
+    media_svc
+        .update_track_metadata(UpdateTrackMetadataInput {
+            track_id: legacy_track_id.clone(),
+            mode: MetadataEditMode::DatabaseOnly,
+            patch: TrackMetadataPatch {
+                artist_name: Some(Some("Manual Artist".to_string())),
+                album_title: Some(Some("Manual Album".to_string())),
+                ..Default::default()
+            },
+        })
+        .unwrap();
+    let probed = probe_audio_file(&audio_path);
+    db_state
+        .database()
+        .unwrap()
+        .with_conn_mut(|conn| {
+            scanner_db::upsert_scanned_file(
+                conn,
+                &folder.id,
+                &audio_path.to_string_lossy(),
+                fs::metadata(&audio_path).unwrap().len() as i64,
+                None,
+                &probed,
+            )
+        })
+        .unwrap();
+    let after_override_scan = db_state
+        .database()
+        .unwrap()
+        .with_conn(|conn| music::get_track_detail(conn, &legacy_track_id))
+        .unwrap()
+        .unwrap();
+    assert_eq!(after_override_scan.track.artist_name, "Manual Artist");
+    assert_eq!(after_override_scan.track.album_title, "Manual Album");
+}
+
+#[test]
+fn m86_invalid_embedded_artwork_does_not_fail_scan() {
+    use orbit_lib::music_models::RegisterMusicFolderInput;
+    use orbit_lib::scanner::{LibraryScannerService, ScanMode, StabilityConfig};
+
+    let ws = TempWorkspace::new("m86_bad_art");
+    let db_state = ws.open_db();
+    let media_svc = MediaMetadataService::new(db_state.clone(), ws.cache_dir());
+
+    let lib_dir = ws.root.join("lib");
+    fs::create_dir_all(&lib_dir).unwrap();
+    let folder = db_state
+        .database()
+        .unwrap()
+        .with_conn_mut(|conn| {
+            music::register_folder(
+                conn,
+                RegisterMusicFolderInput {
+                    path: lib_dir.to_string_lossy().to_string(),
+                    label: Some("BadArtLib".to_string()),
+                    enabled: Some(true),
+                },
+            )
+        })
+        .unwrap();
+
+    let audio_path = ws.copy_fixture("test.flac", "lib/bad_art.flac");
+    let mut tagged = LoftyProbe::open(&audio_path)
+        .unwrap()
+        .guess_file_type()
+        .unwrap()
+        .read()
+        .unwrap();
+    let mut tag = Tag::new(tagged.primary_tag_type());
+    tag.set_title("Bad Cover Track".to_string());
+    tag.set_artist("ArtistX".to_string());
+    tag.push_picture(
+        Picture::unchecked(b"NOT_A_VALID_IMAGE".to_vec())
+            .pic_type(PictureType::CoverFront)
+            .mime_type(MimeType::Jpeg)
+            .build(),
+    );
+    tagged.insert_tag(tag);
+    tagged
+        .save_to_path(&audio_path, WriteOptions::default())
+        .unwrap();
+
+    let scanner = LibraryScannerService::new(
+        db_state.clone(),
+        None,
+        StabilityConfig {
+            interval: std::time::Duration::from_millis(10),
+            max_checks: 1,
+        },
+    )
+    .with_media(media_svc);
+    let job = scanner.scan_folder(&folder.id, ScanMode::Full).unwrap();
+    assert_eq!(job.failed_count, 0);
+    assert_eq!(job.indexed_count, 1);
+
+    let tracks = db_state
+        .database()
+        .unwrap()
+        .with_conn(|conn| music::list_tracks(conn, None))
+        .unwrap();
+    assert_eq!(tracks.total, 1);
+    assert_eq!(tracks.items[0].file_status, MusicFileStatus::Ready);
+    assert!(tracks.items[0].artwork_cache_key.is_none());
+}
+
+#[test]
+fn artist_artwork_manual_reset_ssrf_and_backfill_work_without_touching_track_or_album_art() {
+    use orbit_lib::media::{encode_base64, remote::validate_remote_image_url};
+    use orbit_lib::music_models::RegisterMusicFolderInput;
+    use orbit_lib::scanner::{LibraryScannerService, ScanMode, StabilityConfig};
+
+    let ws = TempWorkspace::new("artist_art_editor");
+    let db_state = ws.open_db();
+    let media_svc = MediaMetadataService::new(db_state.clone(), ws.cache_dir());
+
+    // 1. Verify v6 schema version.
+    let schema_ver = db_state
+        .database()
+        .unwrap()
+        .with_conn(migrations::current_schema_version)
+        .unwrap();
+    assert_eq!(schema_ver, migrations::LATEST_SCHEMA_VERSION);
+    assert!(schema_ver >= 6);
+
+    // 2. Seed track + album + artist.
+    let lib_dir = ws.root.join("lib");
+    fs::create_dir_all(&lib_dir).unwrap();
+    let folder = db_state
+        .database()
+        .unwrap()
+        .with_conn_mut(|conn| {
+            music::register_folder(
+                conn,
+                RegisterMusicFolderInput {
+                    path: lib_dir.to_string_lossy().to_string(),
+                    label: Some("ArtLib".to_string()),
+                    enabled: Some(true),
+                },
+            )
+        })
+        .unwrap();
+    let audio_path = ws.copy_fixture("test.flac", "lib/alkateri.flac");
+    let cover_bytes = minimal_png(20, 20, 48);
+    let mut tagged = LoftyProbe::open(&audio_path)
+        .unwrap()
+        .guess_file_type()
+        .unwrap()
+        .read()
+        .unwrap();
+    let mut tag = Tag::new(tagged.primary_tag_type());
+    tag.set_title("Song A".to_string());
+    tag.set_artist("Alkateri".to_string());
+    tag.set_album("Album A".to_string());
+    tag.push_picture(
+        Picture::unchecked(cover_bytes)
+            .pic_type(PictureType::CoverFront)
+            .mime_type(MimeType::Png)
+            .build(),
+    );
+    tagged.insert_tag(tag);
+    tagged
+        .save_to_path(&audio_path, WriteOptions::default())
+        .unwrap();
+
+    // Scan without media first (simulates pre-M.8.6 existing indexed track with NULL artwork).
+    let scanner_no_media = LibraryScannerService::new(
+        db_state.clone(),
+        None,
+        StabilityConfig {
+            interval: std::time::Duration::from_millis(10),
+            max_checks: 1,
+        },
+    );
+    let _ = scanner_no_media
+        .scan_folder(&folder.id, ScanMode::Initial)
+        .unwrap();
+    let track_before = db_state
+        .database()
+        .unwrap()
+        .with_conn(|conn| music::list_tracks(conn, None))
+        .unwrap()
+        .items[0]
+        .clone();
+    assert!(track_before.artwork_cache_key.is_none());
+    let artist_id = track_before.artist_id.clone().unwrap();
+    let album_id = track_before.album_id.clone().unwrap();
+
+    // 3. Recovery backfill restores track AND album artwork without touching artist artwork.
+    let backfill = media_svc.backfill_missing_artwork().unwrap();
+    assert_eq!(backfill.checked_count, 1);
+    assert_eq!(backfill.extracted_count, 1);
+    assert_eq!(backfill.backfilled_album_count, 1);
+    let track_after = db_state
+        .database()
+        .unwrap()
+        .with_conn(|conn| music::get_track_detail(conn, &track_before.id))
+        .unwrap()
+        .unwrap();
+    let track_art_key = track_after.track.artwork_cache_key.clone().unwrap();
+    let album_art_key = db_state
+        .database()
+        .unwrap()
+        .with_conn(|conn| music::list_albums(conn, None))
+        .unwrap()
+        .items[0]
+        .artwork_cache_key
+        .clone()
+        .unwrap();
+    assert_eq!(track_art_key, album_art_key);
+
+    // 4. Manual artist artwork stays independent from track/album artwork and survives rescan.
+    let artist_png = minimal_png(40, 40, 96);
+    let artist_b64 = encode_base64(&artist_png);
+    let updated = media_svc
+        .set_artist_artwork_base64(&artist_id, &artist_b64)
+        .unwrap();
+    assert_eq!(updated.artwork_source.as_deref(), Some("manual"));
+    let artist_key = updated.cache_key.clone().unwrap();
+    assert_ne!(artist_key, track_art_key);
+
+    let scanner_with_media = scanner_no_media.with_media(media_svc.clone());
+    let _ = scanner_with_media
+        .scan_folder(&folder.id, ScanMode::Full)
+        .unwrap();
+    let artists = db_state
+        .database()
+        .unwrap()
+        .with_conn(|conn| music::list_artists(conn, None))
+        .unwrap();
+    assert_eq!(artists.items[0].artwork_cache_key.as_deref(), Some(artist_key.as_str()));
+    assert_eq!(artists.items[0].artwork_source.as_deref(), Some("manual"));
+
+    // 5. Resetting artist artwork clears only artist metadata, leaving track & album intact.
+    let cleared = media_svc.clear_artist_artwork(&artist_id).unwrap();
+    assert!(cleared.cache_key.is_none());
+    assert!(cleared.artwork_source.is_none());
+    let track_still = db_state
+        .database()
+        .unwrap()
+        .with_conn(|conn| music::get_track_detail(conn, &track_before.id))
+        .unwrap()
+        .unwrap();
+    assert_eq!(
+        track_still.track.artwork_cache_key.as_deref(),
+        Some(track_art_key.as_str())
+    );
+    let album_still = db_state
+        .database()
+        .unwrap()
+        .with_conn(|conn| music::list_albums(conn, None))
+        .unwrap()
+        .items
+        .into_iter()
+        .find(|a| a.id == album_id)
+        .unwrap();
+    assert_eq!(
+        album_still.artwork_cache_key.as_deref(),
+        Some(album_art_key.as_str())
+    );
+
+    // 6. SSRF guard rejects local/private/non-HTTP URLs and accepts invalid base64 cleanly.
+    assert!(validate_remote_image_url("file:///C:/Windows/win.ini").is_err());
+    assert!(validate_remote_image_url("http://127.0.0.1/cover.jpg").is_err());
+    assert!(validate_remote_image_url("http://localhost:8080/cover.jpg").is_err());
+    assert!(validate_remote_image_url("http://192.168.1.5/cover.jpg").is_err());
+    assert!(validate_remote_image_url("https://user:pass@example.com/a.jpg").is_err());
+    assert!(media_svc
+        .set_artist_artwork_base64(&artist_id, "not-valid-base64!!!")
+        .is_err());
+
+    // 7. Read-only smoke test against user's real FLAC file if present (uses temp DB & cache only!).
+    let real_flac = PathBuf::from(r"C:\Users\Dell\Music\Alkateri - Langit Jingga Pukul Lima.flac");
+    if real_flac.exists() {
+        let extracted = orbit_lib::media::extract_embedded_artwork_bytes(&real_flac)
+            .unwrap()
+            .expect("real FLAC should yield embedded CoverFront JPEG");
+        let validated = validate_artwork_bytes(&extracted).unwrap();
+        assert_eq!(validated.mime_type, MusicArtworkMimeType::Jpeg);
+        assert_eq!(validated.width_px, 1000);
+        assert_eq!(validated.height_px, 1000);
+    }
 }

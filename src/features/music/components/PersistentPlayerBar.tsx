@@ -17,9 +17,14 @@ import { Button } from '../../../components/ui/index.ts';
 import { useAppStore } from '../../../stores/appStore.ts';
 import { useMusicLibraryStore } from '../../../stores/musicLibraryStore.ts';
 import { usePlaybackStore } from '../../../stores/playbackStore.ts';
-import type { RepeatMode } from '../../../types/index.ts';
 import { cn } from '../../../utils/cn.ts';
-import { clampSeekMs, formatDurationMs, formatPlaybackStateLabel } from '../musicHelpers.ts';
+import {
+  clampSeekMs,
+  formatDurationMs,
+  formatPlaybackStateLabel,
+  nextRepeatMode,
+  repeatLabel,
+} from '../musicHelpers.ts';
 import { MusicArtwork } from './MusicArtwork.tsx';
 
 /**
@@ -59,18 +64,6 @@ function PlayerProgressBar({ disabled }: { disabled: boolean }) {
       </span>
     </div>
   );
-}
-
-function nextRepeatMode(current: RepeatMode): RepeatMode {
-  if (current === 'off') return 'all';
-  if (current === 'all') return 'one';
-  return 'off';
-}
-
-function repeatLabel(mode: RepeatMode): string {
-  if (mode === 'one') return 'Repeat one enabled (click to turn off)';
-  if (mode === 'all') return 'Repeat all enabled (click for repeat one)';
-  return 'Repeat off (click for repeat all)';
 }
 
 /**

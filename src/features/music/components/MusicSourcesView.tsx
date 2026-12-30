@@ -90,6 +90,7 @@ export function MusicSourcesView() {
   const detectDuplicates = useMusicLibraryStore((s) => s.detectDuplicates);
   const refreshAvailability = useMusicLibraryStore((s) => s.refreshAvailability);
   const clearArtworkCache = useMusicLibraryStore((s) => s.clearArtworkCache);
+  const backfillMissingArtwork = useMusicLibraryStore((s) => s.backfillMissingArtwork);
   const setSubView = useMusicLibraryStore((s) => s.setSubView);
   const clearError = useMusicLibraryStore((s) => s.clearError);
 
@@ -98,6 +99,8 @@ export function MusicSourcesView() {
   const [folderError, setFolderError] = useState<string | null>(null);
   const [removeTarget, setRemoveTarget] = useState<MusicFolder | null>(null);
   const [confirmClearCache, setConfirmClearCache] = useState(false);
+  const [recoveringArt, setRecoveringArt] = useState(false);
+  const [recoverySummary, setRecoverySummary] = useState<string | null>(null);
 
   async function handleRegisterSubmit(event: FormEvent) {
     event.preventDefault();
@@ -553,17 +556,44 @@ export function MusicSourcesView() {
         </div>
 
         <div className="flex flex-col gap-2.5 rounded-lg border border-border-subtle bg-bg/40 p-3.5">
-          <div className="flex items-center justify-between gap-2">
+          <div className="flex flex-wrap items-center justify-between gap-2">
             <h3 className="m-0 text-sm font-semibold text-text-primary">Artwork cache</h3>
-            <Button
-              variant="secondary"
-              size="sm"
-              disabled={(artworkCacheStats?.entryCount ?? 0) === 0}
-              onClick={() => setConfirmClearCache(true)}
-            >
-              Clear cache
-            </Button>
+            <div className="flex flex-wrap items-center gap-1.5">
+              <Button
+                variant="secondary"
+                size="sm"
+                disabled={recoveringArt}
+                onClick={() => {
+                  setRecoveringArt(true);
+                  setRecoverySummary(null);
+                  void backfillMissingArtwork().then((summary) => {
+                    setRecoveringArt(false);
+                    if (summary) {
+                      setRecoverySummary(
+                        `Checked ${summary.checkedCount}: ${summary.extractedCount} extracted, ${summary.backfilledAlbumCount} ${pluralize(summary.backfilledAlbumCount, 'album')} updated, ${summary.failedCount} failed.`,
+                      );
+                    }
+                  });
+                }}
+              >
+                <RefreshCw size={12} strokeWidth={2} aria-hidden="true" />
+                <span>{recoveringArt ? 'Recovering...' : 'Recover missing'}</span>
+              </Button>
+              <Button
+                variant="secondary"
+                size="sm"
+                disabled={(artworkCacheStats?.entryCount ?? 0) === 0}
+                onClick={() => setConfirmClearCache(true)}
+              >
+                Clear cache
+              </Button>
+            </div>
           </div>
+          {recoverySummary ? (
+            <p role="status" className="m-0 text-[11px] text-ready tabular-nums">
+              {recoverySummary}
+            </p>
+          ) : null}
           <p className="m-0 text-xs text-text-secondary tabular-nums">
             {artworkCacheStats?.entryCount ?? 0} {pluralize(artworkCacheStats?.entryCount ?? 0, 'entry', 'entries')} ·{' '}
             {formatBytes(artworkCacheStats?.totalBytes)} /{' '}

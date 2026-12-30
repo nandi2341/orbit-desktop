@@ -11,11 +11,9 @@ import { TASKS_PREVIEW_SEED } from '../tasks/tasksPreviewData.ts';
 import { OrbitBarCompact } from './components/OrbitBarCompact.tsx';
 import { OrbitBarExpanded } from './components/OrbitBarExpanded.tsx';
 import {
-  clampVolumePercent,
   isEditableEventTarget,
   isOrbitBarToggleShortcut,
   ORBIT_BAR_DEFAULT_PRESET,
-  ORBIT_BAR_DEFAULT_VOLUME,
   type OrbitBarFocusPreset,
 } from './orbitBarHelpers.ts';
 
@@ -40,9 +38,6 @@ export function OrbitBar() {
 
   const [focusPreset, setFocusPreset] = useState<OrbitBarFocusPreset>(ORBIT_BAR_DEFAULT_PRESET);
   const [focusPreviewRunning, setFocusPreviewRunning] = useState(false);
-  const [musicPreviewPlaying, setMusicPreviewPlaying] = useState(false);
-  const [volumePercent, setVolumePercent] = useState(ORBIT_BAR_DEFAULT_VOLUME);
-  const [muted, setMuted] = useState(false);
   const [openedAt, setOpenedAt] = useState<Date>(() => new Date());
 
   const containerRef = useRef<HTMLDivElement>(null);
@@ -118,14 +113,6 @@ export function OrbitBar() {
     setOrbitBarExpanded(false);
   }
 
-  function handleChangeVolume(nextVolume: number) {
-    const clamped = clampVolumePercent(nextVolume);
-    setVolumePercent(clamped);
-    if (muted && clamped > 0) {
-      setMuted(false);
-    }
-  }
-
   return (
     <div ref={containerRef} className="relative flex shrink-0 items-center justify-center">
       <OrbitBarCompact
@@ -152,18 +139,12 @@ export function OrbitBar() {
               now={openedAt}
               focusPreset={focusPreset}
               focusPreviewRunning={focusPreviewRunning}
-              musicPreviewPlaying={musicPreviewPlaying}
-              volumePercent={volumePercent}
-              muted={muted}
               onSelectPreset={setFocusPreset}
               onToggleFocusPreview={() => setFocusPreviewRunning((prev) => !prev)}
               onResetFocusPreview={() => {
                 setFocusPreviewRunning(false);
                 setFocusPreset(ORBIT_BAR_DEFAULT_PRESET);
               }}
-              onToggleMusicPreview={() => setMusicPreviewPlaying((prev) => !prev)}
-              onChangeVolume={handleChangeVolume}
-              onToggleMute={() => setMuted((prev) => !prev)}
               onNavigate={handleNavigate}
               onCollapse={() => {
                 setOrbitBarExpanded(false);

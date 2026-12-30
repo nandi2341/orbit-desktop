@@ -5,7 +5,7 @@ use std::collections::HashSet;
 use crate::error::{AppError, AppResult};
 use crate::validation::now_utc_iso;
 
-pub const LATEST_SCHEMA_VERSION: i64 = 5;
+pub const LATEST_SCHEMA_VERSION: i64 = 6;
 
 struct Migration {
     version: i64,
@@ -675,6 +675,21 @@ CREATE INDEX IF NOT EXISTS idx_music_artwork_cache_sha256
 
 CREATE INDEX IF NOT EXISTS idx_music_artwork_cache_lru_seq
     ON music_artwork_cache (access_seq ASC, last_accessed_at ASC);
+"#,
+    },
+    Migration {
+        version: 6,
+        name: "006_artist_artwork_metadata",
+        sql: r#"
+ALTER TABLE music_artists
+    ADD COLUMN artwork_source TEXT NULL
+        CHECK (artwork_source IS NULL OR artwork_source IN ('manual', 'online', 'auto'));
+
+ALTER TABLE music_artists
+    ADD COLUMN artwork_attribution TEXT NULL;
+
+ALTER TABLE music_artists
+    ADD COLUMN artwork_source_url TEXT NULL;
 "#,
     },
 ];

@@ -5,9 +5,7 @@ import { useAppStore } from '../../stores/appStore.ts';
 import { OrbitBarCompact } from './components/OrbitBarCompact.tsx';
 import { OrbitBarExpanded } from './components/OrbitBarExpanded.tsx';
 import {
-  clampVolumePercent,
   ORBIT_BAR_DEFAULT_PRESET,
-  ORBIT_BAR_DEFAULT_VOLUME,
   type OrbitBarFocusPreset,
 } from './orbitBarHelpers.ts';
 
@@ -24,18 +22,7 @@ export function OrbitBarView() {
 
   const [focusPreset, setFocusPreset] = useState<OrbitBarFocusPreset>(ORBIT_BAR_DEFAULT_PRESET);
   const [focusPreviewRunning, setFocusPreviewRunning] = useState(false);
-  const [musicPreviewPlaying, setMusicPreviewPlaying] = useState(false);
-  const [volumePercent, setVolumePercent] = useState(ORBIT_BAR_DEFAULT_VOLUME);
-  const [muted, setMuted] = useState(false);
   const [previewDate] = useState<Date>(() => new Date());
-
-  function handleChangeVolume(nextVolume: number) {
-    const clamped = clampVolumePercent(nextVolume);
-    setVolumePercent(clamped);
-    if (muted && clamped > 0) {
-      setMuted(false);
-    }
-  }
 
   return (
     <div className="flex w-full max-w-[var(--shell-max-width)] min-w-0 flex-col gap-4">
@@ -91,7 +78,7 @@ export function OrbitBarView() {
         <Card variant="default" padding="md" className="flex min-w-0 flex-col items-center gap-4 lg:col-span-7">
           <div className="flex w-full items-center justify-between gap-2">
             <span className="text-sm font-semibold text-text-primary">Expanded State</span>
-            <span className="text-[11px] text-text-muted">Static/local UI preview</span>
+            <span className="text-[11px] text-text-muted">Focus UI preview · Live Music sync</span>
           </div>
 
           <div className="flex w-full items-center justify-center rounded-lg border border-border-subtle bg-bg p-4">
@@ -99,18 +86,12 @@ export function OrbitBarView() {
               now={previewDate}
               focusPreset={focusPreset}
               focusPreviewRunning={focusPreviewRunning}
-              musicPreviewPlaying={musicPreviewPlaying}
-              volumePercent={volumePercent}
-              muted={muted}
               onSelectPreset={setFocusPreset}
               onToggleFocusPreview={() => setFocusPreviewRunning((prev) => !prev)}
               onResetFocusPreview={() => {
                 setFocusPreviewRunning(false);
                 setFocusPreset(ORBIT_BAR_DEFAULT_PRESET);
               }}
-              onToggleMusicPreview={() => setMusicPreviewPlaying((prev) => !prev)}
-              onChangeVolume={handleChangeVolume}
-              onToggleMute={() => setMuted((prev) => !prev)}
               onNavigate={navigate}
               onCollapse={() => setOrbitBarExpanded(false)}
             />

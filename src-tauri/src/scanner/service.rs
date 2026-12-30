@@ -8,6 +8,7 @@ use walkdir::WalkDir;
 
 use crate::db::{music, scanner, AppDatabaseState};
 use crate::error::{AppError, AppResult};
+use crate::media::MediaMetadataService;
 use crate::music_models::{MusicFileStatus, MusicFolderAvailability};
 use crate::scanner::models::{
     AvailabilityRefreshSummary, DuplicateGroup, DuplicateMatchKind, FileAvailabilityInfo,
@@ -86,6 +87,7 @@ pub struct LibraryScannerService {
     on_progress: Option<ScanProgressCallback>,
     stability: StabilityConfig,
     runtime: Arc<Mutex<ScannerRuntimeState>>,
+    media: Option<MediaMetadataService>,
 }
 
 impl LibraryScannerService {
@@ -99,7 +101,13 @@ impl LibraryScannerService {
             on_progress,
             stability,
             runtime: Arc::new(Mutex::new(ScannerRuntimeState::default())),
+            media: None,
         }
+    }
+
+    pub fn with_media(mut self, media: MediaMetadataService) -> Self {
+        self.media = Some(media);
+        self
     }
 
     pub fn active_job_count(&self) -> usize {
@@ -525,13 +533,25 @@ impl LibraryScannerService {
             let file_size = meta.len() as i64;
             let mtime_ms = file_mtime_ms(&meta);
 
-            // Incremental shortcut: skip unchanged Ready files without re-probing.
+            // Incremental shortcut: skip re-probing unchanged Ready files,
+            // but still recover missing embedded artwork lazily (fast-skips if already live).
             if mode == ScanMode::Incremental {
                 if let Some(existing) = existing_by_norm.get(&norm) {
                     if existing.status == MusicFileStatus::Ready
                         && existing.file_size_bytes == file_size
                         && existing.modified_at_ms == mtime_ms
                     {
+                        if let Some(media) = &self.media {
+                            if let Err(err) =
+                                media.ensure_scanned_track_artwork(&existing.track_id, &path)
+                            {
+                                eprintln!(
+                                    "[orbit-scanner] incremental artwork backfill skipped for track {}: {}",
+                                    existing.track_id,
+                                    err.code.as_str()
+                                );
+                            }
+                        }
                         job.skipped_count += 1;
                         if job.discovered_count % PROGRESS_EMIT_INTERVAL == 0 {
                             let _ = self.emit_and_persist(job);
@@ -591,7 +611,7 @@ impl LibraryScannerService {
                     &probed,
                 )
             }) {
-                Ok(_) => {
+                Ok(track_id) => {
                     job.indexed_count += 1;
                     if is_corrupted {
                         Self::push_error(
@@ -601,6 +621,14 @@ impl LibraryScannerService {
                             probe_err
                                 .unwrap_or_else(|| "Audio file could not be decoded.".to_string()),
                         );
+                    } else if let Some(media) = &self.media {
+                        if let Err(err) = media.ensure_scanned_track_artwork(&track_id, &path) {
+                            eprintln!(
+                                "[orbit-scanner] artwork extraction skipped for track {track_id}: {} ({})",
+                                err.code.as_str(),
+                                err.message
+                            );
+                        }
                     }
                 }
                 Err(err) => {

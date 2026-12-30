@@ -9,6 +9,7 @@ import {
   MUSIC_SUB_NAV_ITEMS,
   MUSIC_TRACK_SORT_OPTIONS,
 } from '../src/features/music/index.ts';
+import { buildArtworkProtocolUrl } from '../src/services/index.ts';
 
 describe('M.8.2 Music Workspace helpers', () => {
   it('formats durations accurately including hours and invalid values', () => {
@@ -23,7 +24,9 @@ describe('M.8.2 Music Workspace helpers', () => {
 
   it('validates deterministic artwork cache keys strictly against traversal', () => {
     const validKey = `art_${'a1b2c3d4'.repeat(8)}`;
-    expect(buildArtworkUrl(validKey)).toBe(`orbit-artwork://localhost/${validKey}`);
+    expect(buildArtworkUrl(validKey)).toBe(buildArtworkProtocolUrl(validKey));
+    expect(buildArtworkUrl(validKey, true)).toBe(`http://orbit-artwork.localhost/${validKey}`);
+    expect(buildArtworkUrl(validKey, false)).toBe(`orbit-artwork://localhost/${validKey}`);
     expect(buildArtworkUrl('../secret')).toBeNull();
     expect(buildArtworkUrl('art_../../etc/passwd')).toBeNull();
     expect(buildArtworkUrl(`art_${'A'.repeat(64)}`)).toBeNull();

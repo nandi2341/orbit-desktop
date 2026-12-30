@@ -138,3 +138,38 @@ pub struct ArtworkClearResult {
     pub removed_files: i64,
     pub freed_bytes: u64,
 }
+
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
+#[serde(rename_all = "camelCase")]
+pub struct BackfillArtworkSummary {
+    pub checked_count: i64,
+    pub extracted_count: i64,
+    pub backfilled_album_count: i64,
+    pub skipped_count: i64,
+    pub failed_count: i64,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
+#[serde(rename_all = "camelCase")]
+pub struct ArtistArtworkUpdateResult {
+    pub artist_id: String,
+    pub cache_key: Option<String>,
+    pub protocol_url: Option<String>,
+    pub artwork_source: Option<String>,
+    pub artwork_attribution: Option<String>,
+    pub artwork_source_url: Option<String>,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
+#[serde(rename_all = "camelCase")]
+pub struct ArtistArtworkSearchResult {
+    pub title: String,
+    pub preview_url: String,
+    pub download_url: String,
+    pub source_name: String,
+    pub source_url: Option<String>,
+    pub attribution: Option<String>,
+    pub license: Option<String>,
+    pub width_px: Option<i64>,
+    pub height_px: Option<i64>,
+}

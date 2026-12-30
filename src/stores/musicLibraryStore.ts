@@ -1,7 +1,11 @@
 import { create } from 'zustand';
 import { getServices, isRepositoryError } from '../services/index.ts';
+import { usePlaybackStore } from './playbackStore.ts';
 import type {
+  ArtistArtworkSearchResult,
+  ArtistArtworkUpdateResult,
   ArtworkCacheStats,
+  BackfillArtworkSummary,
   DuplicateGroup,
   DuplicateMatchKind,
   EntityId,
@@ -67,6 +71,9 @@ let tracksSeq = 0;
 let albumsSeq = 0;
 let artistsSeq = 0;
 let searchSeq = 0;
+let lastCompletedScanJobId: string | null = null;
+const inflightArtwork = new Map<EntityId, Promise<ResolvedArtwork | null>>();
+const failedArtworkIds = new Set<EntityId>();
 
 export interface MusicLibraryLoadingFlags {
   hydrating: boolean;
@@ -140,6 +147,20 @@ export interface MusicLibraryState {
   refreshTrackArtwork: (trackId: EntityId) => Promise<ResolvedArtwork | null>;
   refreshArtworkCacheStats: () => Promise<void>;
   clearArtworkCache: () => Promise<void>;
+  backfillMissingArtwork: () => Promise<BackfillArtworkSummary | null>;
+  setArtistArtworkBase64: (
+    artistId: EntityId,
+    imageBase64: string,
+  ) => Promise<ArtistArtworkUpdateResult | null>;
+  searchArtistArtwork: (query: string) => Promise<ArtistArtworkSearchResult[]>;
+  fetchArtistArtworkPreview: (imageUrl: string) => Promise<string | null>;
+  importArtistArtworkUrl: (input: {
+    artistId: EntityId;
+    imageUrl: string;
+    attribution?: string | null;
+    sourceUrl?: string | null;
+  }) => Promise<ArtistArtworkUpdateResult | null>;
+  clearArtistArtwork: (artistId: EntityId) => Promise<ArtistArtworkUpdateResult | null>;
 
   clearError: () => void;
 }
@@ -349,8 +370,18 @@ export const useMusicLibraryStore = create<MusicLibraryState>((set, get) => ({
 
   toggleFavorite: async (trackId) => {
     const existing = get().tracksPage.items.find((t) => t.id === trackId);
-    const nextFav = !(existing?.isFavorite ?? false);
     try {
+      let currentFav: boolean;
+      if (existing) {
+        currentFav = existing.isFavorite;
+      } else {
+        const fetched = await getServices().music.getTrackById(trackId);
+        if (!fetched) {
+          return null;
+        }
+        currentFav = fetched.isFavorite;
+      }
+      const nextFav = !currentFav;
       const saved = await getServices().music.setTrackFavorite(trackId, nextFav);
       set((s) => ({
         tracksPage: {
@@ -449,12 +480,18 @@ export const useMusicLibraryStore = create<MusicLibraryState>((set, get) => ({
       };
     });
 
-    if (job.status === 'completed') {
+    if (job.status === 'completed' && lastCompletedScanJobId !== job.id) {
+      lastCompletedScanJobId = job.id;
+      failedArtworkIds.clear();
       void getServices()
         .music.listFolders()
         .then((folders) => set({ folders }))
-        .catch(() => {});
+        .catch((err) => {
+          console.warn('[orbit-music] failed refreshing folders after scan:', errorMessage(err, 'unknown error'));
+        });
       void get().loadTracksPage(true);
+      void get().loadAlbumsPage(true);
+      void get().loadArtistsPage(true);
     }
   },
 
@@ -626,18 +663,22 @@ export const useMusicLibraryStore = create<MusicLibraryState>((set, get) => ({
               ? {
                   ...t,
                   title: res.track.title,
+                  artistId: res.track.artistId,
                   artistName: res.track.artistName,
+                  albumId: res.track.albumId,
                   albumTitle: res.track.albumTitle,
                   genre: res.track.genre,
                   trackNumber: res.track.trackNumber,
                   discNumber: res.track.discNumber,
                   year: res.track.year,
+                  artworkCacheKey: res.track.artworkCacheKey,
                 }
               : t,
           ),
         },
         loading: { ...s.loading, metadata: false },
       }));
+      await Promise.all([get().loadAlbumsPage(true), get().loadArtistsPage(true)]);
       return res;
     } catch (err) {
       set((s) => ({
@@ -655,19 +696,52 @@ export const useMusicLibraryStore = create<MusicLibraryState>((set, get) => ({
       set((s) => putBoundedArtwork(s.artworkByTrackId, s.artworkOrder, trackId, cached));
       return cached;
     }
-    try {
-      const resolved = await getServices().media.resolveTrackArtwork(trackId);
-      set((s) => putBoundedArtwork(s.artworkByTrackId, s.artworkOrder, trackId, resolved));
-      return resolved;
-    } catch {
+    if (failedArtworkIds.has(trackId)) {
       return null;
     }
+    const existingInflight = inflightArtwork.get(trackId);
+    if (existingInflight) {
+      return existingInflight;
+    }
+    const promise = getServices()
+      .media.resolveTrackArtwork(trackId)
+      .then((resolved) => {
+        failedArtworkIds.delete(trackId);
+        set((s) => putBoundedArtwork(s.artworkByTrackId, s.artworkOrder, trackId, resolved));
+        return resolved;
+      })
+      .catch((err) => {
+        failedArtworkIds.add(trackId);
+        console.warn(
+          '[orbit-music] artwork resolution failed:',
+          errorMessage(err, 'unknown error'),
+        );
+        return null;
+      })
+      .finally(() => {
+        inflightArtwork.delete(trackId);
+      });
+    inflightArtwork.set(trackId, promise);
+    return promise;
   },
 
   refreshTrackArtwork: async (trackId) => {
+    failedArtworkIds.delete(trackId);
     try {
       const resolved = await getServices().media.refreshTrackArtwork(trackId);
-      set((s) => putBoundedArtwork(s.artworkByTrackId, s.artworkOrder, trackId, resolved));
+      set((s) => ({
+        ...putBoundedArtwork(s.artworkByTrackId, s.artworkOrder, trackId, resolved),
+        tracksPage: {
+          ...s.tracksPage,
+          items: s.tracksPage.items.map((t) =>
+            t.id === trackId ? { ...t, artworkCacheKey: resolved.cacheKey } : t,
+          ),
+        },
+      }));
+      if (usePlaybackStore.getState().queue?.currentTrackId === trackId) {
+        void usePlaybackStore.getState().refreshCurrentArtwork(trackId);
+      }
+      void get().loadAlbumsPage(true);
       await get().refreshArtworkCacheStats();
       return resolved;
     } catch (err) {
@@ -689,10 +763,162 @@ export const useMusicLibraryStore = create<MusicLibraryState>((set, get) => ({
     set({ error: null });
     try {
       await getServices().media.clearArtworkCache();
-      set({ artworkByTrackId: {}, artworkOrder: [] });
+      failedArtworkIds.clear();
+      inflightArtwork.clear();
+      set((s) => ({
+        artworkByTrackId: {},
+        artworkOrder: [],
+        tracksPage: {
+          ...s.tracksPage,
+          items: s.tracksPage.items.map((t) => ({ ...t, artworkCacheKey: null })),
+        },
+        artistsPage: {
+          ...s.artistsPage,
+          items: s.artistsPage.items.map((a) => ({
+            ...a,
+            artworkCacheKey: null,
+            artworkSource: null,
+            artworkAttribution: null,
+            artworkSourceUrl: null,
+          })),
+        },
+      }));
+      void get().loadAlbumsPage(true);
+      const activeId = usePlaybackStore.getState().queue?.currentTrackId ?? null;
+      if (activeId) {
+        void usePlaybackStore.getState().refreshCurrentArtwork(activeId);
+      }
       await get().refreshArtworkCacheStats();
     } catch (err) {
       set({ error: errorMessage(err, 'Could not clear artwork cache.') });
+    }
+  },
+
+  backfillMissingArtwork: async () => {
+    set({ error: null });
+    try {
+      const summary = await getServices().media.backfillMissingArtwork();
+      failedArtworkIds.clear();
+      set({ artworkByTrackId: {}, artworkOrder: [] });
+      await Promise.all([
+        get().loadTracksPage(true),
+        get().loadAlbumsPage(true),
+        get().loadArtistsPage(true),
+        get().refreshArtworkCacheStats(),
+      ]);
+      const activeId = usePlaybackStore.getState().queue?.currentTrackId ?? null;
+      if (activeId) {
+        void usePlaybackStore.getState().refreshCurrentArtwork(activeId);
+      }
+      return summary;
+    } catch (err) {
+      set({ error: errorMessage(err, 'Could not recover missing artwork.') });
+      return null;
+    }
+  },
+
+  setArtistArtworkBase64: async (artistId, imageBase64) => {
+    set({ error: null });
+    try {
+      const res = await getServices().media.setArtistArtworkBase64(artistId, imageBase64);
+      set((s) => ({
+        artistsPage: {
+          ...s.artistsPage,
+          items: s.artistsPage.items.map((a) =>
+            a.id === artistId
+              ? {
+                  ...a,
+                  artworkCacheKey: res.cacheKey,
+                  artworkSource: res.artworkSource,
+                  artworkAttribution: res.artworkAttribution,
+                  artworkSourceUrl: res.artworkSourceUrl,
+                }
+              : a,
+          ),
+        },
+      }));
+      await get().refreshArtworkCacheStats();
+      return res;
+    } catch (err) {
+      set({ error: errorMessage(err, 'Could not save artist artwork.') });
+      return null;
+    }
+  },
+
+  searchArtistArtwork: async (query) => {
+    set({ error: null });
+    try {
+      return await getServices().media.searchArtistArtwork(query);
+    } catch (err) {
+      set({ error: errorMessage(err, 'Could not search online for artist artwork.') });
+      return [];
+    }
+  },
+
+  fetchArtistArtworkPreview: async (imageUrl) => {
+    try {
+      return await getServices().media.fetchArtistArtworkPreview(imageUrl);
+    } catch (err) {
+      console.warn(
+        '[orbit-music] artist artwork preview failed:',
+        errorMessage(err, 'unknown error'),
+      );
+      return null;
+    }
+  },
+
+  importArtistArtworkUrl: async (input) => {
+    set({ error: null });
+    try {
+      const res = await getServices().media.importArtistArtworkUrl(input);
+      set((s) => ({
+        artistsPage: {
+          ...s.artistsPage,
+          items: s.artistsPage.items.map((a) =>
+            a.id === input.artistId
+              ? {
+                  ...a,
+                  artworkCacheKey: res.cacheKey,
+                  artworkSource: res.artworkSource,
+                  artworkAttribution: res.artworkAttribution,
+                  artworkSourceUrl: res.artworkSourceUrl,
+                }
+              : a,
+          ),
+        },
+      }));
+      await get().refreshArtworkCacheStats();
+      return res;
+    } catch (err) {
+      set({ error: errorMessage(err, 'Could not import artist artwork from URL.') });
+      return null;
+    }
+  },
+
+  clearArtistArtwork: async (artistId) => {
+    set({ error: null });
+    try {
+      const res = await getServices().media.clearArtistArtwork(artistId);
+      set((s) => ({
+        artistsPage: {
+          ...s.artistsPage,
+          items: s.artistsPage.items.map((a) =>
+            a.id === artistId
+              ? {
+                  ...a,
+                  artworkCacheKey: null,
+                  artworkSource: null,
+                  artworkAttribution: null,
+                  artworkSourceUrl: null,
+                }
+              : a,
+          ),
+        },
+      }));
+      return res;
+    } catch (err) {
+      set({ error: errorMessage(err, 'Could not reset artist artwork.') });
+      return null;
     }
   },
 

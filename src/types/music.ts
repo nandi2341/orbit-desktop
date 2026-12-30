@@ -141,6 +141,9 @@ export interface MusicArtistSummary extends EntityTimestamps {
   id: EntityId;
   name: string;
   artworkCacheKey: string | null;
+  artworkSource?: 'manual' | 'online' | 'auto' | null;
+  artworkAttribution?: string | null;
+  artworkSourceUrl?: string | null;
   trackCount: number;
   albumCount: number;
 }

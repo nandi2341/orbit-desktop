@@ -1,5 +1,7 @@
+import { useEffect } from 'react';
 import { Heart, ListPlus, ListStart, Pause, Play, SlidersHorizontal } from 'lucide-react';
 import { Badge, Button } from '../../../components/ui/index.ts';
+import { useMusicLibraryStore } from '../../../stores/musicLibraryStore.ts';
 import type { MusicTrack, ResolvedArtwork } from '../../../types/index.ts';
 import { cn } from '../../../utils/cn.ts';
 import { formatDurationMs, MUSIC_FILE_STATUS_META } from '../musicHelpers.ts';
@@ -34,7 +36,16 @@ export function TrackRow({
 }: TrackRowProps) {
   const statusMeta = MUSIC_FILE_STATUS_META[track.fileStatus];
   const playable = statusMeta.playable;
+  const resolveTrackArtwork = useMusicLibraryStore((s) => s.resolveTrackArtwork);
   const artSrc = artwork ? (artwork.isPlaceholder ? null : artwork.protocolUrl) : undefined;
+
+  // Lazily resolve Track -> Album -> Source artwork only when the track lacks a cached entry.
+  // Store deduplicates in-flight requests and prevents endless retries on failure.
+  useEffect(() => {
+    if (artwork === undefined && !track.artworkCacheKey) {
+      void resolveTrackArtwork(track.id);
+    }
+  }, [artwork, track.artworkCacheKey, track.id, resolveTrackArtwork]);
 
   return (
     <div

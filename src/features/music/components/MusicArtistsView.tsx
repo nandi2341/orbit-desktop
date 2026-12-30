@@ -1,11 +1,12 @@
 import { useEffect, useRef, useState } from 'react';
-import { AlertCircle, ArrowLeft, Users } from 'lucide-react';
-import { Button } from '../../../components/ui/index.ts';
+import { AlertCircle, ArrowLeft, ImagePlus, Users } from 'lucide-react';
+import { Badge, Button } from '../../../components/ui/index.ts';
 import { getServices, isRepositoryError } from '../../../services/index.ts';
 import { DEFAULT_LIBRARY_PAGE_SIZE, useMusicLibraryStore } from '../../../stores/musicLibraryStore.ts';
 import { usePlaybackStore } from '../../../stores/playbackStore.ts';
 import type { MusicAlbumSummary, MusicArtistSummary, MusicTrack } from '../../../types/index.ts';
 import { pluralize } from '../musicHelpers.ts';
+import { ArtistArtworkModal } from './ArtistArtworkModal.tsx';
 import { MusicArtwork } from './MusicArtwork.tsx';
 import { TrackRow } from './TrackRow.tsx';
 
@@ -39,6 +40,7 @@ export function MusicArtistsView({ onEditMetadata }: MusicArtistsViewProps = {})
   const [artistTracks, setArtistTracks] = useState<MusicTrack[]>([]);
   const [detailLoading, setDetailLoading] = useState(false);
   const [detailError, setDetailError] = useState<string | null>(null);
+  const [editingArtwork, setEditingArtwork] = useState(false);
   const reqSeqRef = useRef(0);
 
   async function openArtist(artist: MusicArtistSummary) {
@@ -110,16 +112,56 @@ export function MusicArtistsView({ onEditMetadata }: MusicArtistsViewProps = {})
             size="lg"
             className="h-20 w-20 rounded-pill"
           />
-          <div className="min-w-0">
-            <h2 className="m-0 text-xl font-bold tracking-[-0.02em] text-text-primary">
-              {selectedArtist.name}
-            </h2>
+          <div className="min-w-0 flex-1">
+            <div className="flex flex-wrap items-center gap-2">
+              <h2 className="m-0 text-xl font-bold tracking-[-0.02em] text-text-primary">
+                {selectedArtist.name}
+              </h2>
+              {selectedArtist.artworkSource === 'manual' ? (
+                <Badge tone="ready">Custom</Badge>
+              ) : selectedArtist.artworkSource === 'online' ? (
+                <Badge tone="accent">Online</Badge>
+              ) : null}
+            </div>
             <p className="mt-1 mb-0 text-xs text-text-secondary tabular-nums">
               {selectedArtist.albumCount} {pluralize(selectedArtist.albumCount, 'album')} ·{' '}
               {selectedArtist.trackCount} {pluralize(selectedArtist.trackCount, 'track')}
             </p>
+            {selectedArtist.artworkAttribution ? (
+              <p className="mt-0.5 mb-0 truncate text-[11px] text-text-muted">
+                {selectedArtist.artworkAttribution}
+              </p>
+            ) : null}
           </div>
+
+          <Button
+            variant="secondary"
+            size="sm"
+            onClick={() => setEditingArtwork(true)}
+            className="shrink-0 self-start sm:self-center"
+          >
+            <ImagePlus size={14} strokeWidth={1.9} aria-hidden="true" />
+            <span>Edit artwork</span>
+          </Button>
         </div>
+
+        <ArtistArtworkModal
+          artist={editingArtwork ? selectedArtist : null}
+          onClose={() => setEditingArtwork(false)}
+          onUpdated={(result) => {
+            setSelectedArtist((prev) =>
+              prev && prev.id === result.artistId
+                ? {
+                    ...prev,
+                    artworkCacheKey: result.cacheKey,
+                    artworkSource: result.artworkSource,
+                    artworkAttribution: result.artworkAttribution,
+                    artworkSourceUrl: result.artworkSourceUrl,
+                  }
+                : prev,
+            );
+          }}
+        />
 
         {detailError ? (
           <div

@@ -588,7 +588,7 @@ pub fn remove_folder(conn: &mut Connection, id: &str) -> AppResult<RemoveMusicFo
 
 // --- Artists & Albums helpers ---
 
-fn resolve_or_create_artist(
+pub(crate) fn resolve_or_create_artist(
     tx: &Transaction<'_>,
     artist_name: &str,
     now: &str,
@@ -622,7 +622,7 @@ fn resolve_or_create_artist(
     Ok(Some(id))
 }
 
-fn resolve_or_create_album(
+pub(crate) fn resolve_or_create_album(
     tx: &Transaction<'_>,
     album_title: &str,
     artist_id: Option<&str>,
@@ -723,6 +723,7 @@ pub fn list_artists(
     let sql = format!(
         r#"
         SELECT a.id, a.name, a.artwork_cache_key,
+               a.artwork_source, a.artwork_attribution, a.artwork_source_url,
                (SELECT COUNT(*) FROM music_tracks t WHERE t.artist_id = a.id AND t.in_library = 1),
                (SELECT COUNT(*) FROM music_albums al WHERE al.artist_id = a.id),
                a.created_at, a.updated_at
@@ -741,10 +742,13 @@ pub fn list_artists(
                 id: row.get(0)?,
                 name: row.get(1)?,
                 artwork_cache_key: row.get(2)?,
-                track_count: row.get(3)?,
-                album_count: row.get(4)?,
-                created_at: row.get(5)?,
-                updated_at: row.get(6)?,
+                artwork_source: row.get(3)?,
+                artwork_attribution: row.get(4)?,
+                artwork_source_url: row.get(5)?,
+                track_count: row.get(6)?,
+                album_count: row.get(7)?,
+                created_at: row.get(8)?,
+                updated_at: row.get(9)?,
             })
         })
         .map_err(|err| AppError::from_sqlite(err, ARTIST_ENTITY))?;

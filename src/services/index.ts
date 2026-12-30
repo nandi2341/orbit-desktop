@@ -9,7 +9,9 @@ export {
 export {
   ARTWORK_CACHE_MAX_BYTES,
   ARTWORK_PROTOCOL_SCHEME,
+  buildArtworkProtocolUrl,
   createMediaClient,
+  isWindowsPlatform,
   type MediaClient,
 } from './mediaClient.ts';
 

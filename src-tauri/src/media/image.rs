@@ -207,3 +207,114 @@ fn parse_webp_dimensions(bytes: &[u8]) -> AppResult<(u32, u32)> {
         )),
     }
 }
+
+const B64_TABLE: &[u8; 64] = b"ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/";
+
+/// Encodes validated image bytes as RFC 4648 standard base64 (zero external dependencies).
+pub fn encode_base64(input: &[u8]) -> String {
+    let mut out = String::with_capacity((input.len() + 2) / 3 * 4);
+    let mut i = 0;
+    while i < input.len() {
+        let b0 = input[i] as u32;
+        let b1 = if i + 1 < input.len() { input[i + 1] as u32 } else { 0 };
+        let b2 = if i + 2 < input.len() { input[i + 2] as u32 } else { 0 };
+        let triple = (b0 << 16) | (b1 << 8) | b2;
+        out.push(B64_TABLE[((triple >> 18) & 0x3F) as usize] as char);
+        out.push(B64_TABLE[((triple >> 12) & 0x3F) as usize] as char);
+        if i + 1 < input.len() {
+            out.push(B64_TABLE[((triple >> 6) & 0x3F) as usize] as char);
+        } else {
+            out.push('=');
+        }
+        if i + 2 < input.len() {
+            out.push(B64_TABLE[(triple & 0x3F) as usize] as char);
+        } else {
+            out.push('=');
+        }
+        i += 3;
+    }
+    out
+}
+
+/// Decodes RFC 4648 base64 (ignoring ASCII whitespace) up to `max_bytes`.
+pub fn decode_base64_bounded(input: &str, max_bytes: usize) -> AppResult<Vec<u8>> {
+    fn val(b: u8) -> Option<u8> {
+        match b {
+            b'A'..=b'Z' => Some(b - b'A'),
+            b'a'..=b'z' => Some(b - b'a' + 26),
+            b'0'..=b'9' => Some(b - b'0' + 52),
+            b'+' => Some(62),
+            b'/' => Some(63),
+            _ => None,
+        }
+    }
+
+    let cleaned: Vec<u8> = input
+        .bytes()
+        .filter(|b| !b.is_ascii_whitespace())
+        .collect();
+    if cleaned.is_empty() || cleaned.len() % 4 != 0 {
+        return Err(AppError::validation(
+            ENTITY,
+            "imageBase64",
+            "Invalid base64 image payload.",
+        ));
+    }
+    let estimated = (cleaned.len() / 4) * 3;
+    if estimated > max_bytes + 2 {
+        return Err(AppError::validation(
+            ENTITY,
+            "imageBase64",
+            "Artwork image exceeds the 10 MB safety limit.",
+        ));
+    }
+
+    let mut out = Vec::with_capacity(estimated);
+    for chunk in cleaned.chunks_exact(4) {
+        let a = val(chunk[0]).ok_or_else(|| {
+            AppError::validation(ENTITY, "imageBase64", "Invalid base64 character.")
+        })?;
+        let b = val(chunk[1]).ok_or_else(|| {
+            AppError::validation(ENTITY, "imageBase64", "Invalid base64 character.")
+        })?;
+        let pad_c = chunk[2] == b'=';
+        let pad_d = chunk[3] == b'=';
+        if pad_c && !pad_d {
+            return Err(AppError::validation(
+                ENTITY,
+                "imageBase64",
+                "Invalid base64 padding.",
+            ));
+        }
+        let c = if pad_c {
+            0
+        } else {
+            val(chunk[2]).ok_or_else(|| {
+                AppError::validation(ENTITY, "imageBase64", "Invalid base64 character.")
+            })?
+        };
+        let d = if pad_d {
+            0
+        } else {
+            val(chunk[3]).ok_or_else(|| {
+                AppError::validation(ENTITY, "imageBase64", "Invalid base64 character.")
+            })?
+        };
+        let triple = ((a as u32) << 18) | ((b as u32) << 12) | ((c as u32) << 6) | (d as u32);
+        out.push(((triple >> 16) & 0xFF) as u8);
+        if !pad_c {
+            out.push(((triple >> 8) & 0xFF) as u8);
+        }
+        if !pad_d {
+            out.push((triple & 0xFF) as u8);
+        }
+        if out.len() > max_bytes {
+            return Err(AppError::validation(
+                ENTITY,
+                "imageBase64",
+                "Artwork image exceeds the 10 MB safety limit.",
+            ));
+        }
+    }
+    Ok(out)
+}

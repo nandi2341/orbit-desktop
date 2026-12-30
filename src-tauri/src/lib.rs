@@ -37,6 +37,7 @@ pub fn run() {
         .register_uri_scheme_protocol(ARTWORK_PROTOCOL_SCHEME, |ctx, request| {
             let key = request.uri().path().trim_matches('/');
             if validate_artwork_cache_key(key).is_err() {
+                eprintln!("[orbit-artwork] rejected invalid cache key request");
                 return tauri::http::Response::builder()
                     .status(400)
                     .header("X-Content-Type-Options", "nosniff")
@@ -44,15 +45,30 @@ pub fn run() {
                     .expect("valid 400 response");
             }
             if let Some(media) = ctx.app_handle().try_state::<MediaMetadataService>() {
-                if let Ok(Some((entry, bytes))) = media.cache().read_entry(key) {
-                    return tauri::http::Response::builder()
-                        .status(200)
-                        .header("Content-Type", entry.mime_type.as_str())
-                        .header("X-Content-Type-Options", "nosniff")
-                        .header("Cache-Control", "private, max-age=86400")
-                        .body(bytes)
-                        .expect("valid 200 artwork response");
+                match media.cache().read_entry(key) {
+                    Ok(Some((entry, bytes))) => {
+                        return tauri::http::Response::builder()
+                            .status(200)
+                            .header("Content-Type", entry.mime_type.as_str())
+                            .header("X-Content-Type-Options", "nosniff")
+                            .header("Access-Control-Allow-Origin", "*")
+                            .header("Cross-Origin-Resource-Policy", "cross-origin")
+                            .header("Cache-Control", "private, max-age=86400")
+                            .body(bytes)
+                            .expect("valid 200 artwork response");
+                    }
+                    Ok(None) => {
+                        eprintln!("[orbit-artwork] cache miss for key {key}");
+                    }
+                    Err(err) => {
+                        eprintln!(
+                            "[orbit-artwork] cache read error for key {key}: {}",
+                            err.code.as_str()
+                        );
+                    }
                 }
+            } else {
+                eprintln!("[orbit-artwork] media service unavailable");
             }
             tauri::http::Response::builder()
                 .status(404)
@@ -78,8 +94,9 @@ pub fn run() {
                     std::env::temp_dir().join("orbit_artwork_fallback"),
                 ),
             };
+            let media_service = MediaMetadataService::new(db_state.clone(), artwork_dir);
             app.manage(db_state.clone());
-            app.manage(MediaMetadataService::new(db_state.clone(), artwork_dir));
+            app.manage(media_service.clone());
 
             // Recover any leftover 'queued'/'running' scan jobs and load persisted settings.
             let (watcher_enabled, active_source_id) = if let Ok(db) = db_state.database() {
@@ -128,7 +145,8 @@ pub fn run() {
                     let _ = scan_emitter.emit(SCAN_PROGRESS_EVENT, snapshot);
                 })),
                 StabilityConfig::default(),
-            );
+            )
+            .with_media(media_service);
             let watcher_service = LibraryWatcherService::new(
                 db_state,
                 scanner_service.clone(),
@@ -260,6 +278,12 @@ pub fn run() {
             media_commands::media_refresh_track_artwork,
             media_commands::media_get_artwork_cache_stats,
             media_commands::media_clear_artwork_cache,
+            media_commands::media_backfill_missing_artwork,
+            media_commands::media_set_artist_artwork_base64,
+            media_commands::media_search_artist_artwork,
+            media_commands::media_fetch_artist_artwork_preview,
+            media_commands::media_import_artist_artwork_url,
+            media_commands::media_clear_artist_artwork,
         ])
         .build(tauri::generate_context!())
         .expect("error while building ORBIT desktop application");

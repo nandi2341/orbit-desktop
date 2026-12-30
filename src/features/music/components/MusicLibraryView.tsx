@@ -1,3 +1,4 @@
+import { useEffect } from 'react';
 import {
   AlertCircle,
   ArrowDownAZ,
@@ -49,6 +50,7 @@ export function MusicLibraryView({ onEditMetadata }: MusicLibraryViewProps = {})
   const setTracksFilter = useMusicLibraryStore((s) => s.setTracksFilter);
   const upsertViewPreference = useMusicLibraryStore((s) => s.upsertViewPreference);
   const toggleFavorite = useMusicLibraryStore((s) => s.toggleFavorite);
+  const resolveTrackArtwork = useMusicLibraryStore((s) => s.resolveTrackArtwork);
   const setSubView = useMusicLibraryStore((s) => s.setSubView);
   const clearError = useMusicLibraryStore((s) => s.clearError);
 
@@ -68,6 +70,15 @@ export function MusicLibraryView({ onEditMetadata }: MusicLibraryViewProps = {})
 
   const hasFilters = favOnly || selectedFolderId.length > 0;
   const remainingCount = Math.max(0, tracksPage.total - tracksPage.items.length);
+
+  useEffect(() => {
+    if (layoutMode !== 'grid') return;
+    for (const track of tracksPage.items) {
+      if (artworkByTrackId[track.id] === undefined && !track.artworkCacheKey) {
+        void resolveTrackArtwork(track.id);
+      }
+    }
+  }, [layoutMode, tracksPage.items, artworkByTrackId, resolveTrackArtwork]);
 
   function handlePlayTrack(trackId: string) {
     if (currentTrackId === trackId) {

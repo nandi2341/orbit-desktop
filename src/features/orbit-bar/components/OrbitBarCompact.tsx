@@ -1,5 +1,6 @@
 import { forwardRef } from 'react';
-import { ChevronDown, Orbit, Timer } from 'lucide-react';
+import { ChevronDown, Music, Orbit, Timer } from 'lucide-react';
+import { usePlaybackStore } from '../../../stores/playbackStore.ts';
 import { cn } from '../../../utils/cn.ts';
 import { formatPresetDuration, type OrbitBarFocusPreset } from '../orbitBarHelpers.ts';
 
@@ -23,6 +24,10 @@ export const OrbitBarCompact = forwardRef<HTMLButtonElement, OrbitBarCompactProp
   ) {
     const statusLabel = focusPreviewRunning ? 'Preview' : 'Ready';
     const durationLabel = formatPresetDuration(focusPreset);
+    // Narrow selectors omit `positionMs` so 4 Hz audio ticks never re-render the pill.
+    const currentTitle = usePlaybackStore((s) => s.queue?.currentSnapshotTitle ?? null);
+    const isPlaying = usePlaybackStore((s) => s.audio.state === 'playing');
+    const deviceDisconnected = usePlaybackStore((s) => s.audio.deviceDisconnected);
 
     return (
       <button
@@ -68,6 +73,31 @@ export const OrbitBarCompact = forwardRef<HTMLButtonElement, OrbitBarCompactProp
             {durationLabel}
           </span>
         </span>
+
+        {currentTitle ? (
+          <>
+            <span aria-hidden="true" className="hidden h-3.5 w-px shrink-0 bg-border-subtle sm:inline-block" />
+            <span
+              className="hidden max-w-[140px] items-center gap-1.5 sm:inline-flex"
+              aria-label={`Music: ${currentTitle} (${deviceDisconnected ? 'device disconnected' : isPlaying ? 'playing' : 'paused'})`}
+            >
+              <Music
+                size={13}
+                strokeWidth={1.85}
+                className={cn(
+                  'shrink-0',
+                  deviceDisconnected
+                    ? 'text-warning'
+                    : isPlaying
+                      ? 'text-accent'
+                      : 'text-text-muted',
+                )}
+                aria-hidden="true"
+              />
+              <span className="truncate font-medium text-text-secondary">{currentTitle}</span>
+            </span>
+          </>
+        ) : null}
 
         <ChevronDown
           size={14}

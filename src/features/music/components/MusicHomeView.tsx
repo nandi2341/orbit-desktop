@@ -1,3 +1,4 @@
+import { useEffect } from 'react';
 import { ListMusic, Music, Play } from 'lucide-react';
 import { Button } from '../../../components/ui/index.ts';
 import { useMusicLibraryStore } from '../../../stores/musicLibraryStore.ts';
@@ -29,6 +30,15 @@ export function MusicHomeView({ onEditMetadata }: MusicHomeViewProps = {}) {
   const hydrating = useMusicLibraryStore((s) => s.loading.hydrating);
   const setSubView = useMusicLibraryStore((s) => s.setSubView);
   const toggleFavorite = useMusicLibraryStore((s) => s.toggleFavorite);
+  const resolveTrackArtwork = useMusicLibraryStore((s) => s.resolveTrackArtwork);
+
+  useEffect(() => {
+    for (const entry of recentlyPlayed.slice(0, 6)) {
+      if (artworkByTrackId[entry.trackId] === undefined) {
+        void resolveTrackArtwork(entry.trackId);
+      }
+    }
+  }, [recentlyPlayed, artworkByTrackId, resolveTrackArtwork]);
 
   const favoriteTracks = tracks.filter((t) => t.isFavorite).slice(0, 5);
   const hasAnyContent =

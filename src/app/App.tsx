@@ -30,6 +30,8 @@ export function App() {
   const hasActiveTrack = usePlaybackStore(
     (state) => Boolean(state.queue?.currentTrackId || state.queue?.currentSnapshotTitle),
   );
+  const playbackInitialized = usePlaybackStore((state) => state.initialized);
+  const hydratePlayback = usePlaybackStore((state) => state.hydrate);
   const [databaseError, setDatabaseError] = useState<string | null>(null);
   const sqliteActive = isSqlitePersistence();
   const currentModule = getRouteMeta(activeRoute);
@@ -40,6 +42,13 @@ export function App() {
   const isCalendar = currentModule.id === 'calendar';
   const isMusic = currentModule.id === 'music';
   const showPlayerBar = isMusic || hasActiveTrack;
+
+  // Hydrate shared playback state once at app startup (always restored paused).
+  useEffect(() => {
+    if (!playbackInitialized) {
+      void hydratePlayback();
+    }
+  }, [playbackInitialized, hydratePlayback]);
 
   useEffect(() => {
     if (!sqliteActive) return;

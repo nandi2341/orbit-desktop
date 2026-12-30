@@ -2,8 +2,9 @@ use tauri::State;
 
 use crate::error::{AppError, AppResult};
 use crate::media::{
-    ArtworkCacheStats, ArtworkClearResult, MediaMetadataService, ResolvedArtwork,
-    TrackMetadataEditResult, TrackMetadataView, UpdateTrackMetadataInput,
+    ArtistArtworkSearchResult, ArtistArtworkUpdateResult, ArtworkCacheStats, ArtworkClearResult,
+    BackfillArtworkSummary, MediaMetadataService, ResolvedArtwork, TrackMetadataEditResult,
+    TrackMetadataView, UpdateTrackMetadataInput,
 };
 
 async fn run_blocking<T: Send + 'static>(
@@ -75,4 +76,64 @@ pub async fn media_clear_artwork_cache(
 ) -> AppResult<ArtworkClearResult> {
     let svc = media.inner().clone();
     run_blocking(move || svc.clear_artwork_cache()).await
+}
+
+#[tauri::command]
+pub async fn media_backfill_missing_artwork(
+    media: State<'_, MediaMetadataService>,
+) -> AppResult<BackfillArtworkSummary> {
+    let svc = media.inner().clone();
+    run_blocking(move || svc.backfill_missing_artwork()).await
+}
+
+#[tauri::command]
+pub async fn media_set_artist_artwork_base64(
+    media: State<'_, MediaMetadataService>,
+    artist_id: String,
+    image_base64: String,
+) -> AppResult<ArtistArtworkUpdateResult> {
+    let svc = media.inner().clone();
+    run_blocking(move || svc.set_artist_artwork_base64(&artist_id, &image_base64)).await
+}
+
+#[tauri::command]
+pub async fn media_search_artist_artwork(
+    media: State<'_, MediaMetadataService>,
+    query: String,
+) -> AppResult<Vec<ArtistArtworkSearchResult>> {
+    let svc = media.inner().clone();
+    run_blocking(move || svc.search_artist_artwork(&query)).await
+}
+
+#[tauri::command]
+pub async fn media_fetch_artist_artwork_preview(
+    media: State<'_, MediaMetadataService>,
+    image_url: String,
+) -> AppResult<String> {
+    let svc = media.inner().clone();
+    run_blocking(move || svc.fetch_artist_artwork_preview(&image_url)).await
+}
+
+#[tauri::command]
+pub async fn media_import_artist_artwork_url(
+    media: State<'_, MediaMetadataService>,
+    artist_id: String,
+    image_url: String,
+    attribution: Option<String>,
+    source_url: Option<String>,
+) -> AppResult<ArtistArtworkUpdateResult> {
+    let svc = media.inner().clone();
+    run_blocking(move || {
+        svc.import_artist_artwork_url(&artist_id, &image_url, attribution, source_url)
+    })
+    .await
+}
+
+#[tauri::command]
+pub async fn media_clear_artist_artwork(
+    media: State<'_, MediaMetadataService>,
+    artist_id: String,
+) -> AppResult<ArtistArtworkUpdateResult> {
+    let svc = media.inner().clone();
+    run_blocking(move || svc.clear_artist_artwork(&artist_id)).await
 }

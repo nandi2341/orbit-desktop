@@ -1,5 +1,6 @@
 import { beforeEach, describe, expect, it } from 'vitest';
 import {
+  buildArtworkProtocolUrl,
   createInMemoryServiceRegistry,
   resetServices,
   setServices,
@@ -213,7 +214,7 @@ describe('M.8.1 ServiceRegistry, Event Bus & Zustand Stores', () => {
 
     const resolved = await useMusicLibraryStore.getState().resolveTrackArtwork(trackWithArt.id);
     expect(resolved?.origin).toBe('track');
-    expect(resolved?.protocolUrl).toBe(`orbit-artwork://localhost/${artKey}`);
+    expect(resolved?.protocolUrl).toBe(buildArtworkProtocolUrl(artKey));
 
     // Verify artwork LRU cache is strictly bounded at 128 entries
     const extraTrackIds: string[] = [];

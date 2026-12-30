@@ -11,6 +11,7 @@ export { MusicArtistsView } from './components/MusicArtistsView.tsx';
 export { MusicPlaylistsView } from './components/MusicPlaylistsView.tsx';
 export { MusicQueueView } from './components/MusicQueueView.tsx';
 export { MusicSourcesView } from './components/MusicSourcesView.tsx';
+export { ArtistArtworkModal } from './components/ArtistArtworkModal.tsx';
 export { TrackMetadataModal } from './components/TrackMetadataModal.tsx';
 export { ConfirmDialog } from './components/ConfirmDialog.tsx';
 export {
@@ -23,5 +24,7 @@ export {
   MUSIC_FILE_STATUS_META,
   MUSIC_SUB_NAV_ITEMS,
   MUSIC_TRACK_SORT_OPTIONS,
+  nextRepeatMode,
   pluralize,
+  repeatLabel,
 } from './musicHelpers.ts';

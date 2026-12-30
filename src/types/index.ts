@@ -97,9 +97,12 @@ export type {
 } from './playback.ts';
 
 export type {
+  ArtistArtworkSearchResult,
+  ArtistArtworkUpdateResult,
   ArtworkCacheStats,
   ArtworkClearResult,
   ArtworkOrigin,
+  BackfillArtworkSummary,
   ExtractedTrackMetadata,
   MetadataEditMode,
   ResolvedArtwork,

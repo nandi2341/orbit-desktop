@@ -1,10 +1,11 @@
 import type { BadgeTone } from '../../components/ui/Badge.tsx';
-import { ARTWORK_PROTOCOL_SCHEME } from '../../services/mediaClient.ts';
+import { buildArtworkProtocolUrl } from '../../services/mediaClient.ts';
 import type {
   AudioPlaybackState,
   MusicFileStatus,
   MusicTrackSortBy,
   MusicViewKey,
+  RepeatMode,
 } from '../../types/index.ts';
 
 export interface MusicFileStatusMeta {
@@ -146,11 +147,14 @@ export function formatPlaybackStateLabel(state: AudioPlaybackState, disconnected
   }
 }
 
-export function buildArtworkUrl(cacheKey: string | null | undefined): string | null {
+export function buildArtworkUrl(
+  cacheKey: string | null | undefined,
+  isWindows?: boolean,
+): string | null {
   if (!cacheKey || !/^art_[0-9a-f]{64}$/.test(cacheKey)) {
     return null;
   }
-  return `${ARTWORK_PROTOCOL_SCHEME}://localhost/${cacheKey}`;
+  return buildArtworkProtocolUrl(cacheKey, isWindows);
 }
 
 export function clampSeekMs(positionMs: number, durationMs: number | null | undefined): number {
@@ -179,6 +183,18 @@ export function moveItem<T>(items: readonly T[], index: number, delta: -1 | 1): 
   const [moved] = next.splice(index, 1);
   next.splice(target, 0, moved);
   return next;
+}
+
+export function nextRepeatMode(current: RepeatMode): RepeatMode {
+  if (current === 'off') return 'all';
+  if (current === 'all') return 'one';
+  return 'off';
+}
+
+export function repeatLabel(mode: RepeatMode): string {
+  if (mode === 'one') return 'Repeat one enabled (click to turn off)';
+  if (mode === 'all') return 'Repeat all enabled (click for repeat one)';
+  return 'Repeat off (click for repeat all)';
 }
 
 export function formatBytes(bytes: number | null | undefined): string {

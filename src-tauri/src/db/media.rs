@@ -237,7 +237,7 @@ pub fn clear_all_artwork_rows(conn: &mut Connection) -> AppResult<i64> {
     )
     .map_err(|err| AppError::from_sqlite(err, "MusicAlbum"))?;
     tx.execute(
-        "UPDATE music_artists SET artwork_cache_key = NULL WHERE artwork_cache_key IS NOT NULL",
+        "UPDATE music_artists SET artwork_cache_key = NULL, artwork_source = NULL, artwork_attribution = NULL, artwork_source_url = NULL WHERE artwork_cache_key IS NOT NULL OR artwork_source IS NOT NULL",
         [],
     )
     .map_err(|err| AppError::from_sqlite(err, "MusicArtist"))?;
@@ -295,6 +295,66 @@ pub fn set_album_artwork_key(
     Ok(())
 }
 
+pub fn set_artist_artwork_metadata(
+    conn: &mut Connection,
+    artist_id: &str,
+    cache_key: Option<&str>,
+    artwork_source: Option<&str>,
+    artwork_attribution: Option<&str>,
+    artwork_source_url: Option<&str>,
+) -> AppResult<()> {
+    let now = now_utc_iso();
+    let updated = conn
+        .execute(
+            r#"
+            UPDATE music_artists
+            SET artwork_cache_key = ?1,
+                artwork_source = ?2,
+                artwork_attribution = ?3,
+                artwork_source_url = ?4,
+                updated_at = ?5
+            WHERE id = ?6
+            "#,
+            params![
+                cache_key,
+                artwork_source,
+                artwork_attribution,
+                artwork_source_url,
+                now,
+                artist_id
+            ],
+        )
+        .map_err(|err| AppError::from_sqlite(err, "MusicArtist"))?;
+    if updated == 0 {
+        return Err(AppError::not_found("MusicArtist", artist_id));
+    }
+    Ok(())
+}
+
+pub fn list_tracks_for_artwork_backfill(
+    conn: &Connection,
+) -> AppResult<Vec<(String, String, Option<String>, Option<String>, Option<String>)>> {
+    let mut stmt = conn
+        .prepare(
+            r#"
+            SELECT t.id, a.file_path, t.artwork_cache_key, t.album_id, al.artwork_cache_key
+            FROM music_tracks t
+            INNER JOIN music_file_assets a ON a.track_id = t.id AND a.is_primary = 1
+            LEFT JOIN music_albums al ON al.id = t.album_id
+            WHERE t.in_library = 1 AND t.file_status != 'missing'
+            ORDER BY t.created_at ASC, t.id ASC
+            "#,
+        )
+        .map_err(|err| AppError::from_sqlite(err, TRACK_ENTITY))?;
+    let rows = stmt
+        .query_map([], |r| {
+            Ok((r.get(0)?, r.get(1)?, r.get(2)?, r.get(3)?, r.get(4)?))
+        })
+        .map_err(|err| AppError::from_sqlite(err, TRACK_ENTITY))?;
+    rows.collect::<Result<Vec<_>, _>>()
+        .map_err(|err| AppError::from_sqlite(err, TRACK_ENTITY))
+}
+
 pub fn set_source_artwork_key(
     conn: &mut Connection,
     source_id: &str,
@@ -311,6 +371,25 @@ pub fn set_source_artwork_key(
         return Err(AppError::not_found("MusicSource", source_id));
     }
     Ok(())
+}
+
+pub fn get_track_album_artwork_state(
+    conn: &Connection,
+    track_id: &str,
+) -> AppResult<(Option<String>, Option<String>, Option<String>)> {
+    conn.query_row(
+        r#"
+        SELECT t.artwork_cache_key, t.album_id, al.artwork_cache_key
+        FROM music_tracks t
+        LEFT JOIN music_albums al ON al.id = t.album_id
+        WHERE t.id = ?1
+        "#,
+        params![track_id],
+        |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?)),
+    )
+    .optional()
+    .map_err(|err| AppError::from_sqlite(err, TRACK_ENTITY))?
+    .ok_or_else(|| AppError::not_found(TRACK_ENTITY, track_id))
 }
 
 pub fn get_artwork_resolution_keys(

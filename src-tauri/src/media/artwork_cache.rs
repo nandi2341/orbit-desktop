@@ -29,8 +29,16 @@ pub fn validate_artwork_cache_key(key: &str) -> AppResult<()> {
     Ok(())
 }
 
+/// Builds the platform-appropriate custom-protocol URL for WebView delivery.
+/// Tauri 2 on Windows (WebView2) and Android serves custom schemes under
+/// `http://<scheme>.localhost/<path>` (unless `use_https_scheme(true)` is set),
+/// while macOS/iOS/Linux serve `<scheme>://localhost/<path>`.
 pub fn build_protocol_url(cache_key: &str) -> String {
-    format!("{ARTWORK_PROTOCOL_SCHEME}://localhost/{cache_key}")
+    if cfg!(any(target_os = "windows", target_os = "android")) {
+        format!("http://{ARTWORK_PROTOCOL_SCHEME}.localhost/{cache_key}")
+    } else {
+        format!("{ARTWORK_PROTOCOL_SCHEME}://localhost/{cache_key}")
+    }
 }
 
 #[derive(Clone)]

@@ -466,8 +466,12 @@ export const usePlaybackStore = create<PlaybackState>((set, get) => ({
       const resolved = await getServices().media.resolveTrackArtwork(trackId);
       if (reqId !== artworkSeq) return;
       set({ currentTrackArtwork: resolved });
-    } catch {
+    } catch (err) {
       if (reqId !== artworkSeq) return;
+      console.warn(
+        '[orbit-music] active track artwork resolution failed:',
+        errorMessage(err, 'unknown error'),
+      );
       set({ currentTrackArtwork: null });
     }
   },

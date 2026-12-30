@@ -79,8 +79,9 @@ pub fn extract_metadata_from_path(path: &Path, track_id: Option<String>) -> Extr
                     .map(|d| d.year as i64)
                     .filter(|y| (1000..=9999).contains(y));
                 comment = clean_opt(tag.comment().map(|s| s.to_string()));
-                has_embedded_artwork = !tag.pictures().is_empty();
             }
+            // Check ALL tags (e.g., FLAC with both ID3v2 and VorbisComments, MP3 with ID3v1+ID3v2).
+            has_embedded_artwork = tagged.tags().iter().any(|t| !t.pictures().is_empty());
         }
         Err(err) => {
             tag_error = Some(format!("Tag read warning: {err}"));
@@ -144,7 +145,9 @@ pub fn extract_metadata_from_path(path: &Path, track_id: Option<String>) -> Extr
     }
 }
 
-/// Extracts preferred embedded cover artwork bytes (FrontCover first, else first picture).
+/// Extracts preferred embedded cover artwork bytes across ALL tags in the file
+/// (FrontCover in primary tag first, then FrontCover in any tag, else first picture in any tag).
+/// Handles multi-tag containers (e.g., FLAC with ID3v2 + VorbisComments/METADATA_BLOCK_PICTURE).
 pub fn extract_embedded_artwork_bytes(path: &Path) -> AppResult<Option<Vec<u8>>> {
     if !path.exists() || !path.is_file() {
         return Ok(None);
@@ -157,18 +160,46 @@ pub fn extract_embedded_artwork_bytes(path: &Path) -> AppResult<Option<Vec<u8>>>
         Err(_) => return Ok(None),
     };
 
-    let Some(tag) = tagged.primary_tag().or_else(|| tagged.first_tag()) else {
-        return Ok(None);
-    };
-    let pics = tag.pictures();
-    if pics.is_empty() {
-        return Ok(None);
+    let primary_type = tagged.primary_tag().map(|t| t.tag_type());
+
+    // Priority 1: CoverFront in primary tag.
+    if let Some(tag) = tagged.primary_tag() {
+        if let Some(pic) = tag
+            .pictures()
+            .iter()
+            .find(|p| p.pic_type() == PictureType::CoverFront)
+        {
+            return Ok(Some(pic.data().to_vec()));
+        }
     }
-    let chosen = pics
-        .iter()
-        .find(|p| p.pic_type() == PictureType::CoverFront)
-        .unwrap_or(&pics[0]);
-    Ok(Some(chosen.data().to_vec()))
+
+    // Priority 2: CoverFront in any other tag.
+    for tag in tagged.tags() {
+        if primary_type == Some(tag.tag_type()) {
+            continue;
+        }
+        if let Some(pic) = tag
+            .pictures()
+            .iter()
+            .find(|p| p.pic_type() == PictureType::CoverFront)
+        {
+            return Ok(Some(pic.data().to_vec()));
+        }
+    }
+
+    // Priority 3: First available picture in primary tag, then any tag.
+    if let Some(tag) = tagged.primary_tag() {
+        if let Some(pic) = tag.pictures().first() {
+            return Ok(Some(pic.data().to_vec()));
+        }
+    }
+    for tag in tagged.tags() {
+        if let Some(pic) = tag.pictures().first() {
+            return Ok(Some(pic.data().to_vec()));
+        }
+    }
+
+    Ok(None)
 }
 
 /// Validates a `TrackMetadataPatch` before writing to DB or disk.
