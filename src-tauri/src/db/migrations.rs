@@ -5,7 +5,7 @@ use std::collections::HashSet;
 use crate::error::{AppError, AppResult};
 use crate::validation::now_utc_iso;
 
-pub const LATEST_SCHEMA_VERSION: i64 = 6;
+pub const LATEST_SCHEMA_VERSION: i64 = 7;
 
 struct Migration {
     version: i64,
@@ -690,6 +690,89 @@ ALTER TABLE music_artists
 
 ALTER TABLE music_artists
     ADD COLUMN artwork_source_url TEXT NULL;
+"#,
+    },
+    Migration {
+        version: 7,
+        name: "007_music_lyrics_schema",
+        sql: r#"
+-- Dedicated lyrics table referencing canonical `music_tracks(id)`.
+-- Preserves `music_tracks` schema, implicit rowid, and FTS5 triggers untouched.
+-- Transient `provider_error` statuses are intentionally excluded from CHECK.
+CREATE TABLE IF NOT EXISTS music_track_lyrics (
+    track_id TEXT PRIMARY KEY NOT NULL
+        REFERENCES music_tracks(id) ON DELETE CASCADE,
+    status TEXT NOT NULL DEFAULT 'unavailable'
+        CHECK (status IN (
+            'available',
+            'confirmed_instrumental',
+            'provider_instrumental',
+            'unavailable',
+            'unsupported_format'
+        )),
+    sync_kind TEXT NOT NULL DEFAULT 'none'
+        CHECK (sync_kind IN ('none', 'plain', 'line_synced', 'word_synced')),
+    raw_format TEXT NULL
+        CHECK (raw_format IS NULL OR raw_format IN ('plain', 'lrc', 'enhanced_lrc', 'ttml')),
+    source_kind TEXT NOT NULL
+        CHECK (source_kind IN (
+            'user_created',
+            'clipboard_paste',
+            'file_import',
+            'embedded',
+            'sidecar',
+            'online_provider'
+        )),
+    raw_text TEXT NULL,
+    parsed_json TEXT NULL,
+    language TEXT NULL,
+    offset_ms INTEGER NOT NULL DEFAULT 0
+        CHECK (offset_ms >= -60000 AND offset_ms <= 60000),
+    user_edited INTEGER NOT NULL DEFAULT 0 CHECK (user_edited IN (0, 1)),
+    lock_auto_overwrite INTEGER NOT NULL DEFAULT 0 CHECK (lock_auto_overwrite IN (0, 1)),
+    edited_at TEXT NULL,
+    instrumental_evidence TEXT NULL
+        CHECK (instrumental_evidence IS NULL OR instrumental_evidence IN (
+            'user_confirmed',
+            'provider_flag'
+        )),
+    provider_id TEXT NULL,
+    provider_name TEXT NULL,
+    provider_track_ref TEXT NULL,
+    source_ref TEXT NULL,
+    attribution TEXT NULL,
+    status_detail TEXT NULL,
+    last_checked_at TEXT NULL,
+    created_at TEXT NOT NULL,
+    updated_at TEXT NOT NULL,
+    CHECK (
+        (status != 'available') OR (sync_kind != 'none')
+    ),
+    CHECK (
+        (status != 'confirmed_instrumental')
+        OR (instrumental_evidence IS 'user_confirmed')
+    ),
+    CHECK (
+        (status != 'provider_instrumental')
+        OR (instrumental_evidence IS 'provider_flag')
+    ),
+    CHECK (
+        (status NOT IN ('available', 'unavailable', 'unsupported_format'))
+        OR (instrumental_evidence IS NULL)
+    ),
+    CHECK (
+        (status NOT IN ('confirmed_instrumental', 'provider_instrumental', 'unavailable', 'unsupported_format'))
+        OR (sync_kind = 'none')
+    )
+) STRICT;
+
+CREATE INDEX IF NOT EXISTS idx_music_track_lyrics_status
+    ON music_track_lyrics (status, sync_kind);
+CREATE INDEX IF NOT EXISTS idx_music_track_lyrics_source
+    ON music_track_lyrics (source_kind, provider_id);
+CREATE INDEX IF NOT EXISTS idx_music_track_lyrics_protected
+    ON music_track_lyrics (user_edited, lock_auto_overwrite)
+    WHERE user_edited = 1 OR lock_auto_overwrite = 1;
 "#,
     },
 ];

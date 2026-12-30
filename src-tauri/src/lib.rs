@@ -3,6 +3,7 @@ pub mod audio_commands;
 pub mod commands;
 pub mod db;
 pub mod error;
+pub mod lyrics;
 pub mod media;
 pub mod media_commands;
 pub mod models;

@@ -1,4 +1,5 @@
 pub mod calendar;
+pub mod lyrics;
 pub mod media;
 pub mod migrations;
 pub mod music;
