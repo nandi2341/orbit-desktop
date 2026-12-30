@@ -1,4 +1,4 @@
-import { Heart, ListPlus, ListStart, Pause, Play } from 'lucide-react';
+import { Heart, ListPlus, ListStart, Pause, Play, SlidersHorizontal } from 'lucide-react';
 import { Badge, Button } from '../../../components/ui/index.ts';
 import type { MusicTrack, ResolvedArtwork } from '../../../types/index.ts';
 import { cn } from '../../../utils/cn.ts';
@@ -14,6 +14,7 @@ export interface TrackRowProps {
   onPlayNext: (trackId: string) => void;
   onAddToQueue: (trackId: string) => void;
   onToggleFavorite: (trackId: string) => void;
+  onEditMetadata?: (trackId: string) => void;
 }
 
 /**
@@ -29,6 +30,7 @@ export function TrackRow({
   onPlayNext,
   onAddToQueue,
   onToggleFavorite,
+  onEditMetadata,
 }: TrackRowProps) {
   const statusMeta = MUSIC_FILE_STATUS_META[track.fileStatus];
   const playable = statusMeta.playable;
@@ -163,6 +165,20 @@ export function TrackRow({
         >
           <ListPlus size={14} strokeWidth={1.85} aria-hidden="true" />
         </Button>
+
+        {onEditMetadata ? (
+          <Button
+            variant="ghost"
+            size="sm"
+            iconOnly
+            onClick={() => onEditMetadata(track.id)}
+            aria-label={`Edit metadata for ${track.title}`}
+            title="Edit metadata"
+            className="h-7 w-7"
+          >
+            <SlidersHorizontal size={14} strokeWidth={1.85} aria-hidden="true" />
+          </Button>
+        ) : null}
       </div>
     </div>
   );

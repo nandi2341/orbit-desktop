@@ -14,7 +14,11 @@ import { TrackRow } from './TrackRow.tsx';
  * Guards async track fetches with a monotonic request counter so rapid album
  * switches never let stale responses overwrite the active selection.
  */
-export function MusicAlbumsView() {
+export interface MusicAlbumsViewProps {
+  onEditMetadata?: (trackId: string) => void;
+}
+
+export function MusicAlbumsView({ onEditMetadata }: MusicAlbumsViewProps = {}) {
   const albumsPage = useMusicLibraryStore((s) => s.albumsPage);
   const loadingAlbums = useMusicLibraryStore((s) => s.loading.albums);
   const error = useMusicLibraryStore((s) => s.error);
@@ -158,6 +162,7 @@ export function MusicAlbumsView() {
                       }
                     });
                   }}
+                  onEditMetadata={onEditMetadata}
                 />
               </div>
             ))}

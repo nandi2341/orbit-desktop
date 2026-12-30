@@ -10,10 +10,13 @@ export { MusicAlbumsView } from './components/MusicAlbumsView.tsx';
 export { MusicArtistsView } from './components/MusicArtistsView.tsx';
 export { MusicPlaylistsView } from './components/MusicPlaylistsView.tsx';
 export { MusicQueueView } from './components/MusicQueueView.tsx';
+export { MusicSourcesView } from './components/MusicSourcesView.tsx';
+export { TrackMetadataModal } from './components/TrackMetadataModal.tsx';
 export { ConfirmDialog } from './components/ConfirmDialog.tsx';
 export {
   buildArtworkUrl,
   clampSeekMs,
+  formatBytes,
   formatDurationMs,
   formatPlaybackStateLabel,
   moveItem,

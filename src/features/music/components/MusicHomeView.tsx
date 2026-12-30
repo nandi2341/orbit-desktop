@@ -10,7 +10,11 @@ import { TrackRow } from './TrackRow.tsx';
  * Displays real persisted data only (Recently Played, Playlists, Favorite Tracks)
  * with honest empty states guiding users to Your Library (R-17, R-27, R-38).
  */
-export function MusicHomeView() {
+export interface MusicHomeViewProps {
+  onEditMetadata?: (trackId: string) => void;
+}
+
+export function MusicHomeView({ onEditMetadata }: MusicHomeViewProps = {}) {
   const recentlyPlayed = usePlaybackStore((s) => s.recentlyPlayed);
   const currentTrackId = usePlaybackStore((s) => s.queue?.currentTrackId ?? null);
   const isPlaying = usePlaybackStore((s) => s.audio.state === 'playing');
@@ -63,13 +67,18 @@ export function MusicHomeView() {
               No recent listening yet
             </h3>
             <p className="mt-1 mb-0 text-xs text-text-secondary">
-              Play a track from Your Library to populate Recently Played here. Folder import and
-              library scanning controls arrive in Sources (M.8.4).
+              Play a track from Your Library to populate Recently Played, or register a local
+              folder in Sources to index tracks.
             </p>
           </div>
-          <Button variant="primary" size="sm" onClick={() => setSubView('library')}>
-            Open Your Library
-          </Button>
+          <div className="flex flex-wrap items-center justify-center gap-2">
+            <Button variant="primary" size="sm" onClick={() => setSubView('sources')}>
+              Open Sources
+            </Button>
+            <Button variant="secondary" size="sm" onClick={() => setSubView('library')}>
+              Open Your Library
+            </Button>
+          </div>
         </div>
       ) : null}
 
@@ -193,6 +202,7 @@ export function MusicHomeView() {
                 onPlayNext={(id) => void enqueuePriority(id)}
                 onAddToQueue={(id) => void enqueueRegular(id)}
                 onToggleFavorite={(id) => void toggleFavorite(id)}
+                onEditMetadata={onEditMetadata}
               />
             ))}
           </div>

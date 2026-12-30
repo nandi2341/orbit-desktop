@@ -9,6 +9,7 @@ import {
   ListStart,
   Music,
   Play,
+  SlidersHorizontal,
 } from 'lucide-react';
 import { Badge, Button } from '../../../components/ui/index.ts';
 import {
@@ -31,7 +32,11 @@ import { TrackRow } from './TrackRow.tsx';
  * Supports List/Grid toggle, sorting, folder & favorite filters, status badges,
  * backend pagination (50 tracks per page), and explicit loading/empty/error states.
  */
-export function MusicLibraryView() {
+export interface MusicLibraryViewProps {
+  onEditMetadata?: (trackId: string) => void;
+}
+
+export function MusicLibraryView({ onEditMetadata }: MusicLibraryViewProps = {}) {
   const tracksPage = useMusicLibraryStore((s) => s.tracksPage);
   const tracksFilter = useMusicLibraryStore((s) => s.tracksFilter);
   const folders = useMusicLibraryStore((s) => s.folders);
@@ -44,6 +49,7 @@ export function MusicLibraryView() {
   const setTracksFilter = useMusicLibraryStore((s) => s.setTracksFilter);
   const upsertViewPreference = useMusicLibraryStore((s) => s.upsertViewPreference);
   const toggleFavorite = useMusicLibraryStore((s) => s.toggleFavorite);
+  const setSubView = useMusicLibraryStore((s) => s.setSubView);
   const clearError = useMusicLibraryStore((s) => s.clearError);
 
   const currentTrackId = usePlaybackStore((s) => s.queue?.currentTrackId ?? null);
@@ -275,7 +281,7 @@ export function MusicLibraryView() {
             <p className="mt-1 mb-0 text-xs text-text-secondary">
               {hasFilters
                 ? 'Clear the active folder or favorites filter to see all indexed tracks.'
-                : 'No local audio tracks are indexed yet. Folder import and library scanning UI arrive in M.8.4.'}
+                : 'No local audio tracks are indexed yet. Register a local folder in Sources to scan your music.'}
             </p>
           </div>
           {hasFilters ? (
@@ -286,7 +292,11 @@ export function MusicLibraryView() {
             >
               Clear filters
             </Button>
-          ) : null}
+          ) : (
+            <Button variant="primary" size="sm" onClick={() => setSubView('sources')}>
+              Open Sources
+            </Button>
+          )}
         </div>
       ) : null}
 
@@ -304,6 +314,7 @@ export function MusicLibraryView() {
                 onPlayNext={(id) => void enqueuePriority(id)}
                 onAddToQueue={(id) => void enqueueRegular(id)}
                 onToggleFavorite={(id) => void toggleFavorite(id)}
+                onEditMetadata={onEditMetadata}
               />
             </div>
           ))}
@@ -426,6 +437,18 @@ export function MusicLibraryView() {
                     >
                       <ListPlus size={13} strokeWidth={1.85} aria-hidden="true" />
                     </Button>
+                    {onEditMetadata ? (
+                      <Button
+                        variant="ghost"
+                        size="sm"
+                        iconOnly
+                        onClick={() => onEditMetadata(track.id)}
+                        aria-label={`Edit metadata for ${track.title}`}
+                        className="h-7 w-7"
+                      >
+                        <SlidersHorizontal size={13} strokeWidth={1.85} aria-hidden="true" />
+                      </Button>
+                    ) : null}
                   </div>
                 </div>
               </div>

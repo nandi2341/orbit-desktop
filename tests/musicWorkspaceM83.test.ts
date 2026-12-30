@@ -54,7 +54,7 @@ describe('M.8.3 Albums, Artists, Playlists & Queue helpers and store flows', () 
     expect(byKey.get('artists')?.availableInM82).toBe(true);
     expect(byKey.get('playlists')?.availableInM82).toBe(true);
     expect(byKey.get('queue')?.availableInM82).toBe(true);
-    expect(byKey.get('sources')?.availableInM82).toBe(false);
+    expect(byKey.get('sources')?.availableInM82).toBe(true);
   });
 
   it('browses albums and artists and loads associated tracks', async () => {

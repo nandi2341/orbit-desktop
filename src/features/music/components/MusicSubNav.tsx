@@ -31,8 +31,8 @@ const VIEW_ICONS: Record<MusicViewKey, LucideIcon> = {
 
 /**
  * Left sub-navigation rail inside the Music Workspace container, aligned with
- * `music-home.jpg` and `music-library.jpg`. Marks non-implemented M.8.3/M.8.4
- * destinations honestly without dead clicks (R-24, R-26).
+ * `music-home.jpg` and `music-library.jpg`. All seven Music sub-views are active
+ * destinations with no placeholder links (R-24, R-26).
  */
 export function MusicSubNav({
   activeSubView,
@@ -49,7 +49,7 @@ export function MusicSubNav({
       className="flex shrink-0 flex-col justify-between border-b border-border-subtle bg-bg/40 p-3 md:w-[216px] md:border-r md:border-b-0"
     >
       <div className="flex flex-col gap-3">
-        {/* Active source label (honest live state; full source switching UI in M.8.4) */}
+        {/* Active source label (switch active source inside Sources) */}
         <div className="flex items-center gap-2 rounded-md border border-border-subtle bg-surface px-3 py-2 text-xs font-medium text-text-primary">
           <HardDrive size={14} strokeWidth={1.85} className="shrink-0 text-accent" aria-hidden="true" />
           <span className="truncate">{activeSourceLabel}</span>
@@ -94,7 +94,7 @@ export function MusicSubNav({
         </ul>
       </div>
 
-      <div className="mt-3 hidden flex-col gap-1 border-t border-border-subtle pt-3 md:flex">
+      <div className="mt-2 flex flex-row gap-1 border-t border-border-subtle pt-2 md:mt-3 md:flex-col md:pt-3">
         {footerItems.map((item) => {
           const Icon = VIEW_ICONS[item.key];
           const isActive = activeSubView === item.key;

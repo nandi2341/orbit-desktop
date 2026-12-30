@@ -13,7 +13,11 @@ import { TrackRow } from './TrackRow.tsx';
  * Paginated Artists circular grid and artist detail view (associated albums + tracks)
  * aligned with `music-artist.jpg`. Uses monotonic request sequence guards against stale fetches.
  */
-export function MusicArtistsView() {
+export interface MusicArtistsViewProps {
+  onEditMetadata?: (trackId: string) => void;
+}
+
+export function MusicArtistsView({ onEditMetadata }: MusicArtistsViewProps = {}) {
   const artistsPage = useMusicLibraryStore((s) => s.artistsPage);
   const loadingArtists = useMusicLibraryStore((s) => s.loading.artists);
   const error = useMusicLibraryStore((s) => s.error);
@@ -202,6 +206,7 @@ export function MusicArtistsView() {
                             }
                           });
                         }}
+                        onEditMetadata={onEditMetadata}
                       />
                     </div>
                   ))}

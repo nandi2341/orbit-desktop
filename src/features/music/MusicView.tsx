@@ -1,5 +1,4 @@
-import { useEffect } from 'react';
-import { Card } from '../../components/ui/index.ts';
+import { useEffect, useState } from 'react';
 import { isSqlitePersistence } from '../../services/registry.ts';
 import { useMusicLibraryStore } from '../../stores/musicLibraryStore.ts';
 import { usePlaybackStore } from '../../stores/playbackStore.ts';
@@ -11,26 +10,9 @@ import { MusicLibraryView } from './components/MusicLibraryView.tsx';
 import { MusicPlaylistsView } from './components/MusicPlaylistsView.tsx';
 import { MusicQueueView } from './components/MusicQueueView.tsx';
 import { MusicSearchBar } from './components/MusicSearchBar.tsx';
+import { MusicSourcesView } from './components/MusicSourcesView.tsx';
 import { MusicSubNav } from './components/MusicSubNav.tsx';
-import { MUSIC_SUB_NAV_ITEMS } from './musicHelpers.ts';
-
-function UpcomingSubViewPlaceholder({
-  title,
-  milestone,
-}: {
-  title: string;
-  milestone: string;
-}) {
-  return (
-    <Card variant="default" padding="lg" className="flex flex-col items-start gap-2">
-      <h2 className="m-0 text-lg font-semibold text-text-primary">{title}</h2>
-      <p className="m-0 max-w-md text-xs text-text-secondary">
-        This section is scheduled for {milestone}. Use Home or Your Library to browse and play
-        tracks available in your current workspace.
-      </p>
-    </Card>
-  );
-}
+import { TrackMetadataModal } from './components/TrackMetadataModal.tsx';
 
 /**
  * Main Music Workspace view inside ORBIT's single window shell.
@@ -51,6 +33,8 @@ export function MusicView() {
     (s) => (s.queue?.priorityItems.length ?? 0) + (s.queue?.regularItems.length ?? 0),
   );
 
+  const [editingTrackId, setEditingTrackId] = useState<string | null>(null);
+
   useEffect(() => {
     if (!playbackInit) {
       void hydratePlayback();
@@ -63,7 +47,6 @@ export function MusicView() {
   const activeSource = sources.find((s) => s.id === activeSourceId);
   const activeSourceLabel = activeSource?.displayName ?? 'Local Library';
   const modeLabel = isSqlitePersistence() ? 'Local SQLite' : 'In-memory preview';
-  const activeNavMeta = MUSIC_SUB_NAV_ITEMS.find((i) => i.key === activeSubView);
 
   return (
     <div className="flex w-full max-w-[1280px] flex-col gap-3">
@@ -96,26 +79,28 @@ export function MusicView() {
 
           <div className="min-w-0 flex-1 p-5">
             {activeSubView === 'home' ? (
-              <MusicHomeView />
+              <MusicHomeView onEditMetadata={setEditingTrackId} />
             ) : activeSubView === 'library' ? (
-              <MusicLibraryView />
+              <MusicLibraryView onEditMetadata={setEditingTrackId} />
             ) : activeSubView === 'albums' ? (
-              <MusicAlbumsView />
+              <MusicAlbumsView onEditMetadata={setEditingTrackId} />
             ) : activeSubView === 'artists' ? (
-              <MusicArtistsView />
+              <MusicArtistsView onEditMetadata={setEditingTrackId} />
             ) : activeSubView === 'playlists' ? (
               <MusicPlaylistsView />
             ) : activeSubView === 'queue' ? (
               <MusicQueueView />
             ) : (
-              <UpcomingSubViewPlaceholder
-                title={activeNavMeta?.label ?? 'Music Section'}
-                milestone={activeNavMeta?.plannedMilestone ?? 'a future milestone'}
-              />
+              <MusicSourcesView />
             )}
           </div>
         </div>
       </div>
+
+      <TrackMetadataModal
+        trackId={editingTrackId}
+        onClose={() => setEditingTrackId(null)}
+      />
     </div>
   );
 }
