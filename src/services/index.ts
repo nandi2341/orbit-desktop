@@ -1,4 +1,12 @@
 export {
+  createInMemoryMusicEventBus,
+  createTauriMusicEventBus,
+  type InMemoryMusicEventBus,
+  type MusicEventBus,
+  type MusicUnsubscribe,
+} from './musicEvents.ts';
+
+export {
   ARTWORK_CACHE_MAX_BYTES,
   ARTWORK_PROTOCOL_SCHEME,
   createMediaClient,

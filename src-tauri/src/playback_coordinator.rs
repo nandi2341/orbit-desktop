@@ -3,7 +3,7 @@ use std::path::PathBuf;
 use std::sync::{Arc, Mutex};
 
 use crate::audio::{AudioEngine, AudioEngineSnapshot, AudioPlaybackState};
-use crate::db::{music, playback, AppDatabaseState};
+use crate::db::{media as media_db, music, playback, AppDatabaseState};
 use crate::error::{AppError, AppResult};
 use crate::music_models::{UpdateMusicSettingsInput, UpdateMusicSourcePreferenceInput};
 use crate::playback_models::{
@@ -315,6 +315,39 @@ impl PlaybackCoordinator {
             skipped_unavailable_count: 0,
             notification: None,
         })
+    }
+
+    /// Resolves an optional caller-supplied file path, falling back to the track's
+    /// primary `music_file_assets` path in SQLite (prevents stale frontend paths and
+    /// avoids an extra `music_track_get` IPC round-trip per click).
+    pub fn select_track_or_resolve(
+        &self,
+        source_id: &str,
+        track_id: &str,
+        queue_item_id: Option<&str>,
+        file_path: Option<&str>,
+        start_playing: bool,
+    ) -> AppResult<PlaybackTransitionResult> {
+        let resolved_path = match file_path.map(str::trim).filter(|s| !s.is_empty()) {
+            Some(p) => p.to_string(),
+            None => self
+                .db
+                .database()?
+                .with_conn(|conn| media_db::get_primary_asset_path(conn, track_id))?
+                .ok_or_else(|| {
+                    AppError::file_unavailable(
+                        "MusicTrack",
+                        "Selected track has no associated local file asset.",
+                    )
+                })?,
+        };
+        self.select_track_directly(
+            source_id,
+            track_id,
+            queue_item_id,
+            &resolved_path,
+            start_playing,
+        )
     }
 
     pub fn play_current(&self, source_id: &str) -> AppResult<PlaybackCoordinatorSnapshot> {

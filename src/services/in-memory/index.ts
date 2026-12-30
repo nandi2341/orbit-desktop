@@ -7,6 +7,12 @@ export {
   type InMemoryAdapterOptions,
 } from './helpers.ts';
 export { createInMemoryMusicRepository } from './musicRepository.ts';
+export {
+  createInMemoryAudioClient,
+  createInMemoryMediaClient,
+  createInMemoryPlaybackClient,
+  createInMemoryScannerClient,
+} from './musicRuntimeAdapters.ts';
 export { createInMemoryNotesRepository } from './notesRepository.ts';
 export {
   createDefaultAppSettings,

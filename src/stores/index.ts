@@ -1,3 +1,11 @@
+export {
+  DEFAULT_LIBRARY_PAGE_SIZE,
+  MAX_ARTWORK_CACHE_ENTRIES,
+  useMusicLibraryStore,
+  type MusicLibraryLoadingFlags,
+  type MusicLibraryState,
+} from './musicLibraryStore.ts';
+export { usePlaybackStore, type PlaybackState } from './playbackStore.ts';
 export { useAppStore } from './appStore.ts';
 export {
   useCalendarStore,

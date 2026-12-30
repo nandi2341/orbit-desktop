@@ -355,9 +355,16 @@ fn runtime_tick_accounts_only_playing_time_and_disconnect_or_error_auto_pauses()
     port.set_snapshot(playing_snap.clone());
     runtime.on_audio_event(playing_snap);
 
-    // Let background tick run ~400ms.
-    thread::sleep(Duration::from_millis(420));
-    let playing_acc = coordinator.snapshot("local").unwrap().accumulated_play_ms;
+    // Poll deterministically until at least one runtime tick records playing ms.
+    let deadline = Instant::now() + Duration::from_secs(2);
+    let mut playing_acc = 0u64;
+    while Instant::now() < deadline {
+        playing_acc = coordinator.snapshot("local").unwrap().accumulated_play_ms;
+        if playing_acc > 0 {
+            break;
+        }
+        thread::sleep(Duration::from_millis(25));
+    }
     assert!(playing_acc > 0, "runtime must accumulate actual playing ms");
 
     // Simulate output device disconnect -> auto-pause, preserve position, NO auto-resume, NO source switch!
@@ -534,4 +541,68 @@ fn real_audio_engine_actor_wires_through_playback_runtime_without_deadlock() {
     runtime.shutdown();
     coordinator.shutdown_checkpoint("local");
     engine.shutdown();
+}
+
+#[test]
+fn select_track_or_resolve_uses_primary_asset_path_when_omitted() {
+    let ws = TempWorkspace::new("resolve_path");
+    let db_state = ws.open_db();
+    let tid = seed_track(&db_state, "local", "Auto Path", "C:\\fake\\auto.flac");
+
+    let port = MockPort::default();
+    let coordinator = PlaybackCoordinator::new(db_state.clone(), Arc::new(port));
+
+    // Omitting file_path resolves directly from `music_file_assets` in SQLite.
+    let res = coordinator
+        .select_track_or_resolve("local", &tid, None, None, false)
+        .unwrap();
+    assert_eq!(res.action, "direct_select");
+    assert_eq!(res.queue.current_track_id.as_deref(), Some(tid.as_str()));
+    assert_eq!(
+        res.audio.unwrap().track.unwrap().file_path,
+        "C:\\fake\\auto.flac"
+    );
+
+    // Track without any file asset returns structured FileUnavailable.
+    let bare_id = db_state
+        .database()
+        .unwrap()
+        .with_conn_mut(|conn| {
+            music::create_track(
+                conn,
+                CreateMusicTrackInput {
+                    source_id: Some("local".to_string()),
+                    folder_id: None,
+                    title: "No Asset".to_string(),
+                    artist_name: None,
+                    album_title: None,
+                    album_artist: None,
+                    album_grouping_source: None,
+                    album_folder_key: None,
+                    genre: None,
+                    track_number: None,
+                    disc_number: None,
+                    year: None,
+                    duration_ms: None,
+                    format_container: None,
+                    codec: None,
+                    format_status: None,
+                    file_status: None,
+                    in_library: Some(true),
+                    artwork_cache_key: None,
+                    last_error: None,
+                    primary_asset: None,
+                    metadata_fields: None,
+                },
+            )
+        })
+        .unwrap()
+        .track
+        .id;
+
+    let err = coordinator
+        .select_track_or_resolve("local", &bare_id, None, None, false)
+        .err()
+        .expect("track without asset must fail");
+    assert_eq!(err.code, orbit_lib::error::ErrorCode::FileUnavailable);
 }

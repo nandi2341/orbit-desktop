@@ -1,13 +1,25 @@
 import type { ThemeDefinition } from '../types/index.ts';
+import { createAudioEngineClient, type AudioEngineClient } from './audioClient.ts';
 import {
+  createInMemoryAudioClient,
   createInMemoryCalendarRepository,
+  createInMemoryMediaClient,
   createInMemoryMusicRepository,
   createInMemoryNotesRepository,
+  createInMemoryPlaybackClient,
+  createInMemoryScannerClient,
   createInMemorySettingsRepository,
   createInMemoryTasksRepository,
   createInMemoryThemesRepository,
   type InMemoryAdapterOptions,
 } from './in-memory/index.ts';
+import { createMediaClient, type MediaClient } from './mediaClient.ts';
+import {
+  createInMemoryMusicEventBus,
+  createTauriMusicEventBus,
+  type MusicEventBus,
+} from './musicEvents.ts';
+import { createPlaybackClient, type PlaybackClient } from './playbackClient.ts';
 import type {
   CalendarRepository,
   MusicRepository,
@@ -16,6 +28,7 @@ import type {
   TasksRepository,
   ThemesRepository,
 } from './repositories.ts';
+import { createScannerClient, type ScannerClient } from './scannerClient.ts';
 import {
   createDatabaseClient,
   createSqliteCalendarRepository,
@@ -43,6 +56,11 @@ export interface ServiceRegistry {
   readonly tasks: TasksRepository;
   readonly calendar: CalendarRepository;
   readonly music: MusicRepository;
+  readonly playback: PlaybackClient;
+  readonly audio: AudioEngineClient;
+  readonly scanner: ScannerClient;
+  readonly media: MediaClient;
+  readonly musicEvents: MusicEventBus;
   readonly settings: SettingsRepository;
   readonly themes: ThemesRepository;
   readonly database?: DatabaseClient;
@@ -56,12 +74,23 @@ export function createInMemoryServiceRegistry(
   options: InMemoryServiceRegistryOptions = {},
 ): ServiceRegistry {
   const { initialThemes, ...adapterOptions } = options;
+  const music = createInMemoryMusicRepository(adapterOptions);
+  const musicEvents = createInMemoryMusicEventBus();
+  const audio = createInMemoryAudioClient(musicEvents);
+  const playback = createInMemoryPlaybackClient(music, audio, musicEvents, adapterOptions.now);
+  const scanner = createInMemoryScannerClient(music, musicEvents, adapterOptions.now);
+  const media = createInMemoryMediaClient(music);
   return {
     persistenceMode: 'memory',
     notes: createInMemoryNotesRepository(adapterOptions),
     tasks: createInMemoryTasksRepository(adapterOptions),
     calendar: createInMemoryCalendarRepository(adapterOptions),
-    music: createInMemoryMusicRepository(adapterOptions),
+    music,
+    playback,
+    audio,
+    scanner,
+    media,
+    musicEvents,
     settings: createInMemorySettingsRepository(adapterOptions),
     themes: createInMemoryThemesRepository(initialThemes),
   };
@@ -76,6 +105,11 @@ export function createSqliteServiceRegistry(
     tasks: createSqliteTasksRepository(invoker),
     calendar: createSqliteCalendarRepository(invoker),
     music: createSqliteMusicRepository(invoker),
+    playback: createPlaybackClient(invoker),
+    audio: createAudioEngineClient(invoker),
+    scanner: createScannerClient(invoker),
+    media: createMediaClient(invoker),
+    musicEvents: createTauriMusicEventBus(),
     settings: createSqliteSettingsRepository(invoker),
     themes: createSqliteThemesRepository(invoker),
     database: createDatabaseClient(invoker),

@@ -1,7 +1,7 @@
 {
   "$schema": "../gen/schemas/desktop-schema.json",
   "identifier": "default",
-  "description": "Least-privilege baseline capability for the single ORBIT main window. Exposes no optional native plugins; application-specific SQLite IPC commands are registered explicitly in Rust via generate_handler!.",
+  "description": "Least-privilege baseline capability for the single ORBIT main window. Grants only event listen/unlisten for app-emitted state updates; application-specific IPC commands are registered explicitly in Rust via generate_handler!.",
   "windows": ["main"],
-  "permissions": []
+  "permissions": ["core:event:allow-listen", "core:event:allow-unlisten"]
 }

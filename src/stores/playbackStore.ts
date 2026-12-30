@@ -1,0 +1,496 @@
+import { create } from 'zustand';
+import { getServices, isRepositoryError } from '../services/index.ts';
+import type {
+  AudioDeviceInfo,
+  AudioEngineSnapshot,
+  EntityId,
+  MusicSourceRecord,
+  NavigationHistoryEntry,
+  PlaybackCoordinatorSnapshot,
+  PlaybackHistoryEntry,
+  QueueLane,
+  QueueSessionSnapshot,
+  RecentlyPlayedEntry,
+  RepeatMode,
+  ResolvedArtwork,
+} from '../types/index.ts';
+
+function defaultAudioSnapshot(): AudioEngineSnapshot {
+  return {
+    state: 'idle',
+    track: null,
+    positionMs: 0,
+    durationMs: null,
+    volume: 1,
+    muted: false,
+    activeDevice: null,
+    selectedDeviceId: null,
+    deviceDisconnected: false,
+    underrunCount: 0,
+    retryCount: 0,
+    lastError: null,
+  };
+}
+
+function errorMessage(err: unknown, fallback: string): string {
+  if (isRepositoryError(err)) return err.message;
+  if (err instanceof Error && err.message.trim().length > 0) return err.message;
+  return fallback;
+}
+
+let hydrateSeq = 0;
+let artworkSeq = 0;
+
+export interface PlaybackState {
+  initialized: boolean;
+  loading: boolean;
+  error: string | null;
+  notification: string | null;
+  activeSourceId: EntityId;
+  sources: MusicSourceRecord[];
+  queue: QueueSessionSnapshot | null;
+  audio: AudioEngineSnapshot;
+  playbackInstanceId: string | null;
+  accumulatedPlayMs: number;
+  playCountedForInstance: boolean;
+  restoredPaused: boolean;
+  navigationHistory: NavigationHistoryEntry[];
+  playbackHistory: PlaybackHistoryEntry[];
+  recentlyPlayed: RecentlyPlayedEntry[];
+  currentTrackArtwork: ResolvedArtwork | null;
+  devices: AudioDeviceInfo[];
+
+  hydrate: () => Promise<void>;
+  applyPlaybackSnapshot: (snapshot: PlaybackCoordinatorSnapshot) => void;
+  applyAudioSnapshot: (snapshot: AudioEngineSnapshot) => void;
+
+  selectTrack: (
+    trackId: EntityId,
+    options?: { queueItemId?: EntityId | null; filePath?: string | null; startPlaying?: boolean },
+  ) => Promise<void>;
+  play: () => Promise<void>;
+  pause: () => Promise<void>;
+  togglePlayPause: () => Promise<void>;
+  stop: () => Promise<void>;
+  seek: (positionMs: number) => Promise<void>;
+  next: () => Promise<void>;
+  previous: () => Promise<void>;
+
+  enqueueRegular: (trackId: EntityId) => Promise<void>;
+  enqueuePriority: (trackId: EntityId) => Promise<void>;
+  removeQueueItem: (queueItemId: EntityId) => Promise<void>;
+  reorderQueue: (lane: QueueLane, orderedItemIds: readonly EntityId[]) => Promise<void>;
+  clearQueue: (lane?: QueueLane) => Promise<void>;
+  setShuffle: (enabled: boolean) => Promise<void>;
+  setRepeat: (mode: RepeatMode) => Promise<void>;
+
+  switchSource: (sourceId: EntityId) => Promise<void>;
+  setSourceVolume: (sourceId: EntityId, volume: number, muted?: boolean) => Promise<void>;
+
+  refreshHistory: () => Promise<void>;
+  refreshCurrentArtwork: (trackId: EntityId | null) => Promise<void>;
+  refreshDevices: () => Promise<void>;
+  selectDevice: (deviceId: string | null) => Promise<void>;
+
+  clearNotification: () => void;
+  clearError: () => void;
+}
+
+export const usePlaybackStore = create<PlaybackState>((set, get) => ({
+  initialized: false,
+  loading: false,
+  error: null,
+  notification: null,
+  activeSourceId: 'local',
+  sources: [],
+  queue: null,
+  audio: defaultAudioSnapshot(),
+  playbackInstanceId: null,
+  accumulatedPlayMs: 0,
+  playCountedForInstance: false,
+  restoredPaused: false,
+  navigationHistory: [],
+  playbackHistory: [],
+  recentlyPlayed: [],
+  currentTrackArtwork: null,
+  devices: [],
+
+  hydrate: async () => {
+    const reqId = ++hydrateSeq;
+    set({ loading: true, error: null });
+    try {
+      const { music, playback, audio } = getServices();
+      const [settings, sources, devices] = await Promise.all([
+        music.getSettings(),
+        music.listSources(),
+        audio.listDevices(),
+      ]);
+      const sourceId = settings.activeSourceId || 'local';
+      const [stateSnap, navHist, playHist, recent] = await Promise.all([
+        playback.getState(sourceId),
+        playback.getNavigationHistory(sourceId),
+        playback.getPlaybackHistory(sourceId, 50),
+        playback.getRecentlyPlayed(sourceId, 100),
+      ]);
+      if (reqId !== hydrateSeq) return;
+
+      set({
+        initialized: true,
+        loading: false,
+        activeSourceId: sourceId,
+        sources,
+        devices,
+        queue: stateSnap.queue,
+        audio: stateSnap.audio,
+        playbackInstanceId: stateSnap.playbackInstanceId,
+        accumulatedPlayMs: stateSnap.accumulatedPlayMs,
+        playCountedForInstance: stateSnap.playCountedForInstance,
+        restoredPaused: stateSnap.restoredPaused,
+        navigationHistory: navHist,
+        playbackHistory: playHist,
+        recentlyPlayed: recent,
+      });
+
+      void get().refreshCurrentArtwork(stateSnap.queue.currentTrackId);
+    } catch (err) {
+      if (reqId !== hydrateSeq) return;
+      set({
+        loading: false,
+        error: errorMessage(err, 'Failed to load playback state.'),
+      });
+    }
+  },
+
+  applyPlaybackSnapshot: (snapshot) => {
+    const prevTrackId = get().queue?.currentTrackId ?? null;
+    const nextTrackId = snapshot.queue.currentTrackId;
+    const deviceNotice = snapshot.audio.deviceDisconnected
+      ? (snapshot.audio.lastError?.message ?? 'Audio output device disconnected. Playback paused.')
+      : null;
+
+    set((state) => ({
+      activeSourceId: snapshot.queue.sourceId,
+      queue: snapshot.queue,
+      audio: snapshot.audio,
+      playbackInstanceId: snapshot.playbackInstanceId,
+      accumulatedPlayMs: snapshot.accumulatedPlayMs,
+      playCountedForInstance: snapshot.playCountedForInstance,
+      restoredPaused: snapshot.restoredPaused,
+      notification: deviceNotice ?? state.notification,
+    }));
+
+    if (nextTrackId !== prevTrackId) {
+      void get().refreshCurrentArtwork(nextTrackId);
+      void get().refreshHistory();
+    }
+  },
+
+  applyAudioSnapshot: (snapshot) => {
+    // Narrow update: only touch audio snapshot (and notification on disconnect/error)
+    // so non-progress UI components do not re-render on 4 Hz position updates.
+    set((state) => {
+      const nextNotification = snapshot.deviceDisconnected
+        ? (snapshot.lastError?.message ?? 'Audio output device disconnected. Playback paused.')
+        : snapshot.state === 'error' && snapshot.lastError
+          ? snapshot.lastError.message
+          : state.notification;
+      return {
+        audio: snapshot,
+        notification: nextNotification,
+      };
+    });
+  },
+
+  selectTrack: async (trackId, options = {}) => {
+    const sourceId = get().activeSourceId;
+    set({ error: null });
+    try {
+      const res = await getServices().playback.selectTrack({
+        sourceId,
+        trackId,
+        queueItemId: options.queueItemId ?? null,
+        filePath: options.filePath ?? null,
+        startPlaying: options.startPlaying ?? true,
+      });
+      set((state) => ({
+        queue: res.queue,
+        audio: res.audio ?? state.audio,
+        notification: res.notification,
+        restoredPaused: false,
+      }));
+      void get().refreshCurrentArtwork(res.queue.currentTrackId);
+      void get().refreshHistory();
+    } catch (err) {
+      set({ error: errorMessage(err, 'Could not load selected track.') });
+    }
+  },
+
+  play: async () => {
+    const sourceId = get().activeSourceId;
+    set({ error: null });
+    try {
+      const snap = await getServices().playback.play(sourceId);
+      get().applyPlaybackSnapshot(snap);
+    } catch (err) {
+      set({ error: errorMessage(err, 'Could not start playback.') });
+    }
+  },
+
+  pause: async () => {
+    const sourceId = get().activeSourceId;
+    set({ error: null });
+    try {
+      const snap = await getServices().playback.pause(sourceId);
+      get().applyPlaybackSnapshot(snap);
+    } catch (err) {
+      set({ error: errorMessage(err, 'Could not pause playback.') });
+    }
+  },
+
+  togglePlayPause: async () => {
+    if (get().audio.state === 'playing') {
+      await get().pause();
+    } else {
+      await get().play();
+    }
+  },
+
+  stop: async () => {
+    const sourceId = get().activeSourceId;
+    set({ error: null });
+    try {
+      const snap = await getServices().playback.stop(sourceId);
+      get().applyPlaybackSnapshot(snap);
+    } catch (err) {
+      set({ error: errorMessage(err, 'Could not stop playback.') });
+    }
+  },
+
+  seek: async (positionMs) => {
+    const sourceId = get().activeSourceId;
+    set({ error: null });
+    try {
+      const snap = await getServices().playback.seek(Math.max(0, Math.round(positionMs)), sourceId);
+      get().applyPlaybackSnapshot(snap);
+    } catch (err) {
+      set({ error: errorMessage(err, 'Could not seek track.') });
+    }
+  },
+
+  next: async () => {
+    const sourceId = get().activeSourceId;
+    set({ error: null });
+    try {
+      const res = await getServices().playback.next(sourceId);
+      set((state) => ({
+        queue: res.queue,
+        audio: res.audio ?? state.audio,
+        notification: res.notification,
+      }));
+      void get().refreshCurrentArtwork(res.queue.currentTrackId);
+      void get().refreshHistory();
+    } catch (err) {
+      set({ error: errorMessage(err, 'Could not advance to next track.') });
+    }
+  },
+
+  previous: async () => {
+    const sourceId = get().activeSourceId;
+    const currentPositionMs = get().audio.positionMs;
+    set({ error: null });
+    try {
+      const res = await getServices().playback.previous(currentPositionMs, sourceId);
+      set((state) => ({
+        queue: res.queue,
+        audio: res.audio ?? state.audio,
+        notification: res.notification,
+      }));
+      void get().refreshCurrentArtwork(res.queue.currentTrackId);
+      void get().refreshHistory();
+    } catch (err) {
+      set({ error: errorMessage(err, 'Could not navigate to previous track.') });
+    }
+  },
+
+  enqueueRegular: async (trackId) => {
+    const sourceId = get().activeSourceId;
+    set({ error: null });
+    try {
+      await getServices().playback.enqueueRegular({ sourceId, trackId });
+      const queue = await getServices().playback.getQueue(sourceId);
+      set({ queue, notification: 'Added to queue.' });
+    } catch (err) {
+      set({ error: errorMessage(err, 'Could not add track to queue.') });
+    }
+  },
+
+  enqueuePriority: async (trackId) => {
+    const sourceId = get().activeSourceId;
+    set({ error: null });
+    try {
+      await getServices().playback.enqueuePriority({ sourceId, trackId });
+      const queue = await getServices().playback.getQueue(sourceId);
+      set({ queue, notification: 'Added to Play Next.' });
+    } catch (err) {
+      set({ error: errorMessage(err, 'Could not add track to Play Next.') });
+    }
+  },
+
+  removeQueueItem: async (queueItemId) => {
+    const sourceId = get().activeSourceId;
+    set({ error: null });
+    try {
+      const queue = await getServices().playback.removeQueueItem(queueItemId, sourceId);
+      set({ queue });
+    } catch (err) {
+      set({ error: errorMessage(err, 'Could not remove queue item.') });
+    }
+  },
+
+  reorderQueue: async (lane, orderedItemIds) => {
+    const sourceId = get().activeSourceId;
+    set({ error: null });
+    try {
+      const queue = await getServices().playback.reorderQueue(lane, orderedItemIds, sourceId);
+      set({ queue });
+    } catch (err) {
+      set({ error: errorMessage(err, 'Could not reorder queue.') });
+    }
+  },
+
+  clearQueue: async (lane) => {
+    const sourceId = get().activeSourceId;
+    set({ error: null });
+    try {
+      const queue = await getServices().playback.clearQueue(lane, sourceId);
+      set({ queue });
+    } catch (err) {
+      set({ error: errorMessage(err, 'Could not clear queue.') });
+    }
+  },
+
+  setShuffle: async (enabled) => {
+    const sourceId = get().activeSourceId;
+    set({ error: null });
+    try {
+      const queue = await getServices().playback.setShuffle(enabled, sourceId);
+      set({ queue });
+    } catch (err) {
+      set({ error: errorMessage(err, 'Could not update shuffle mode.') });
+    }
+  },
+
+  setRepeat: async (mode) => {
+    const sourceId = get().activeSourceId;
+    set({ error: null });
+    try {
+      const queue = await getServices().playback.setRepeat(mode, sourceId);
+      set({ queue });
+    } catch (err) {
+      set({ error: errorMessage(err, 'Could not update repeat mode.') });
+    }
+  },
+
+  switchSource: async (sourceId) => {
+    set({ error: null });
+    try {
+      const result = await getServices().playback.switchSource(sourceId);
+      set((state) => ({
+        activeSourceId: result.activeSourceId,
+        queue: result.snapshot.queue,
+        audio: result.snapshot.audio,
+        restoredPaused: result.snapshot.restoredPaused,
+        sources: state.sources.map((s) =>
+          s.id === result.activeSourceId
+            ? { ...s, volume: result.volume, muted: result.muted }
+            : s,
+        ),
+      }));
+      void get().refreshCurrentArtwork(result.snapshot.queue.currentTrackId);
+      void get().refreshHistory();
+    } catch (err) {
+      set({ error: errorMessage(err, 'Could not switch music source.') });
+    }
+  },
+
+  setSourceVolume: async (sourceId, volume, muted) => {
+    const clamped = Math.max(0, Math.min(100, Math.round(volume)));
+    set({ error: null });
+    try {
+      const [savedVol, savedMuted] = await getServices().playback.setSourceVolume({
+        sourceId,
+        volume: clamped,
+        muted,
+      });
+      set((state) => ({
+        sources: state.sources.map((s) =>
+          s.id === sourceId ? { ...s, volume: savedVol, muted: savedMuted } : s,
+        ),
+        audio:
+          sourceId === 'local'
+            ? { ...state.audio, volume: savedVol / 100, muted: savedMuted }
+            : state.audio,
+      }));
+    } catch (err) {
+      set({ error: errorMessage(err, 'Could not update source volume.') });
+    }
+  },
+
+  refreshHistory: async () => {
+    const sourceId = get().activeSourceId;
+    try {
+      const { playback } = getServices();
+      const [navHist, playHist, recent] = await Promise.all([
+        playback.getNavigationHistory(sourceId),
+        playback.getPlaybackHistory(sourceId, 50),
+        playback.getRecentlyPlayed(sourceId, 100),
+      ]);
+      if (get().activeSourceId !== sourceId) return;
+      set({
+        navigationHistory: navHist,
+        playbackHistory: playHist,
+        recentlyPlayed: recent,
+      });
+    } catch {
+      // Non-fatal background refresh; preserve previous history.
+    }
+  },
+
+  refreshCurrentArtwork: async (trackId) => {
+    const reqId = ++artworkSeq;
+    if (!trackId) {
+      set({ currentTrackArtwork: null });
+      return;
+    }
+    try {
+      const resolved = await getServices().media.resolveTrackArtwork(trackId);
+      if (reqId !== artworkSeq) return;
+      set({ currentTrackArtwork: resolved });
+    } catch {
+      if (reqId !== artworkSeq) return;
+      set({ currentTrackArtwork: null });
+    }
+  },
+
+  refreshDevices: async () => {
+    try {
+      const devices = await getServices().audio.listDevices();
+      set({ devices });
+    } catch (err) {
+      set({ error: errorMessage(err, 'Could not enumerate audio devices.') });
+    }
+  },
+
+  selectDevice: async (deviceId) => {
+    set({ error: null });
+    try {
+      const snap = await getServices().audio.setDevice(deviceId);
+      get().applyAudioSnapshot(snap);
+    } catch (err) {
+      set({ error: errorMessage(err, 'Could not switch audio output device.') });
+    }
+  },
+
+  clearNotification: () => set({ notification: null }),
+  clearError: () => set({ error: null }),
+}));

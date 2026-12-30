@@ -8,6 +8,7 @@ import { NotesView } from '../features/notes';
 import { OrbitBarView } from '../features/orbit-bar';
 import { TasksView } from '../features/tasks';
 import { useHashRouterSync } from '../hooks/useHashRouterSync.ts';
+import { useMusicEventSync } from '../hooks/useMusicEventSync.ts';
 import { getServices, isSqlitePersistence } from '../services/registry.ts';
 import { useAppStore } from '../stores/appStore.ts';
 import { useThemeStore } from '../stores/themeStore.ts';
@@ -20,6 +21,7 @@ const ROUTE_TRANSITION = {
 
 export function App() {
   useHashRouterSync();
+  useMusicEventSync();
 
   const activeRoute = useAppStore((state) => state.activeRoute);
   const mode = useThemeStore((state) => state.mode);

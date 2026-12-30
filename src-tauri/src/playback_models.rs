@@ -249,7 +249,7 @@ pub struct SelectTrackInput {
     pub source_id: Option<String>,
     pub track_id: String,
     pub queue_item_id: Option<String>,
-    pub file_path: String,
+    pub file_path: Option<String>,
     pub start_playing: Option<bool>,
 }
 

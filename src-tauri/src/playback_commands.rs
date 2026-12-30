@@ -252,11 +252,11 @@ pub async fn playback_select_track(
     let sid = source_or_default(input.source_id);
     let start_playing = input.start_playing.unwrap_or(false);
     run_blocking(move || {
-        coord.select_track_directly(
+        coord.select_track_or_resolve(
             &sid,
             &input.track_id,
             input.queue_item_id.as_deref(),
-            &input.file_path,
+            input.file_path.as_deref(),
             start_playing,
         )
     })

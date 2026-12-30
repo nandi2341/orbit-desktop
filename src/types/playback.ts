@@ -120,7 +120,7 @@ export interface SelectTrackInput {
   sourceId?: EntityId;
   trackId: EntityId;
   queueItemId?: EntityId | null;
-  filePath: string;
+  filePath?: string | null;
   startPlaying?: boolean;
 }
 
