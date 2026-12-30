@@ -1,3 +1,4 @@
+use std::collections::HashMap;
 use std::path::PathBuf;
 use std::sync::{Arc, Mutex};
 use std::thread;
@@ -5,9 +6,13 @@ use std::thread;
 use crate::db::{youtube as yt_db, AppDatabaseState};
 use crate::error::{AppError, AppResult};
 use crate::lyrics::http::CancellationToken;
+use crate::media::MediaMetadataService;
+use crate::music_models::MusicArtworkSourceKind;
+use crate::youtube::http::{download_youtube_thumbnail_bytes, upscale_google_thumbnail_url};
 use crate::youtube::innertube::YouTubeMusicSearchClient;
 use crate::youtube::models::{
-    StreamCacheStats, YouTubeErrorCode, YouTubeTrackMetadata, YtdlpStatus,
+    StreamCacheStats, YouTubeAlbumDetail, YouTubeArtistDetail, YouTubeErrorCode,
+    YouTubeTrackBrowseIds, YouTubeTrackMetadata, YtdlpStatus,
 };
 use crate::youtube::stream_cache::{
     StreamFileCache, DEFAULT_MAX_STREAM_CACHE_BYTES, DEFAULT_MAX_TRACK_BYTES,
@@ -33,6 +38,7 @@ pub struct YouTubeMusicService {
     active_token: Arc<Mutex<Option<CancellationToken>>>,
     pre_resolve_token: Arc<Mutex<Option<CancellationToken>>>,
     pre_resolved_video_id: Arc<Mutex<Option<String>>>,
+    browse_ids_cache: Arc<Mutex<HashMap<String, YouTubeTrackBrowseIds>>>,
 }
 
 impl YouTubeMusicService {
@@ -58,6 +64,7 @@ impl YouTubeMusicService {
             active_token: Arc::new(Mutex::new(None)),
             pre_resolve_token: Arc::new(Mutex::new(None)),
             pre_resolved_video_id: Arc::new(Mutex::new(None)),
+            browse_ids_cache: Arc::new(Mutex::new(HashMap::new())),
         })
     }
 
@@ -72,6 +79,7 @@ impl YouTubeMusicService {
             active_token: Arc::new(Mutex::new(None)),
             pre_resolve_token: Arc::new(Mutex::new(None)),
             pre_resolved_video_id: Arc::new(Mutex::new(None)),
+            browse_ids_cache: Arc::new(Mutex::new(HashMap::new())),
         }
     }
 
@@ -94,9 +102,174 @@ impl YouTubeMusicService {
         limit: usize,
         token: &CancellationToken,
     ) -> AppResult<Vec<YouTubeTrackMetadata>> {
-        self.search_client
+        let items = self
+            .search_client
             .search_songs(query, limit, token)
-            .map_err(|e| AppError::storage(format!("[{}] {}", e.code.as_str(), e.message)))
+            .map_err(|e| AppError::storage(format!("[{}] {}", e.code.as_str(), e.message)))?;
+        self.remember_tracks_browse_ids(&items);
+        Ok(items)
+    }
+
+    pub fn get_album_detail(
+        &self,
+        browse_id: &str,
+        token: &CancellationToken,
+    ) -> AppResult<YouTubeAlbumDetail> {
+        let detail = self
+            .search_client
+            .get_album_detail(browse_id, token)
+            .map_err(|e| AppError::storage(format!("[{}] {}", e.code.as_str(), e.message)))?;
+        self.remember_tracks_browse_ids(&detail.tracks);
+        Ok(detail)
+    }
+
+    pub fn get_artist_detail(
+        &self,
+        browse_id: &str,
+        token: &CancellationToken,
+    ) -> AppResult<YouTubeArtistDetail> {
+        let detail = self
+            .search_client
+            .get_artist_detail(browse_id, token)
+            .map_err(|e| AppError::storage(format!("[{}] {}", e.code.as_str(), e.message)))?;
+        self.remember_tracks_browse_ids(&detail.top_songs);
+        Ok(detail)
+    }
+
+    pub fn remember_browse_ids(
+        &self,
+        video_id: &str,
+        album_browse_id: Option<String>,
+        artist_browse_id: Option<String>,
+    ) {
+        if album_browse_id.is_none() && artist_browse_id.is_none() {
+            return;
+        }
+        if let Ok(mut guard) = self.browse_ids_cache.lock() {
+            if guard.len() >= 256 && !guard.contains_key(video_id) {
+                if let Some(first_key) = guard.keys().next().cloned() {
+                    guard.remove(&first_key);
+                }
+            }
+            let entry = guard.entry(video_id.to_string()).or_insert_with(|| YouTubeTrackBrowseIds {
+                video_id: video_id.to_string(),
+                album_browse_id: None,
+                artist_browse_id: None,
+            });
+            if album_browse_id.is_some() {
+                entry.album_browse_id = album_browse_id;
+            }
+            if artist_browse_id.is_some() {
+                entry.artist_browse_id = artist_browse_id;
+            }
+        }
+    }
+
+    fn remember_tracks_browse_ids(&self, tracks: &[YouTubeTrackMetadata]) {
+        for t in tracks {
+            self.remember_browse_ids(
+                &t.video_id,
+                t.album_browse_id.clone(),
+                t.artist_browse_id.clone(),
+            );
+        }
+    }
+
+    pub fn get_track_browse_ids(&self, video_id: &str) -> Option<YouTubeTrackBrowseIds> {
+        self.browse_ids_cache
+            .lock()
+            .ok()
+            .and_then(|g| g.get(video_id).cloned())
+    }
+
+    /// Resolves `album_browse_id` and `artist_browse_id` for a YouTube Music track,
+    /// checking the in-memory cache first and falling back to an InnerTube song search
+    /// by `title` + `artist` (matching `video_id` first, then best title/artist match).
+    pub fn resolve_track_browse_ids(
+        &self,
+        video_id: &str,
+        title: &str,
+        artist: &str,
+        token: &CancellationToken,
+    ) -> Option<YouTubeTrackBrowseIds> {
+        if let Some(cached) = self.get_track_browse_ids(video_id) {
+            if cached.album_browse_id.is_some() && cached.artist_browse_id.is_some() {
+                return Some(cached);
+            }
+        }
+
+        let query = format!("{} {}", title.trim(), artist.trim()).trim().to_string();
+        if query.is_empty() {
+            return self.get_track_browse_ids(video_id);
+        }
+
+        let results = self.search_songs(&query, 8, token).ok()?;
+        let matched = results
+            .iter()
+            .find(|r| r.video_id == video_id)
+            .or_else(|| {
+                let t_low = title.trim().to_ascii_lowercase();
+                let a_low = artist.trim().to_ascii_lowercase();
+                results.iter().find(|r| {
+                    r.title.to_ascii_lowercase() == t_low
+                        && (!a_low.is_empty() && r.artist.to_ascii_lowercase().contains(&a_low))
+                })
+            })
+            .or_else(|| results.first())?;
+
+        self.remember_browse_ids(
+            video_id,
+            matched.album_browse_id.clone(),
+            matched.artist_browse_id.clone(),
+        );
+        self.get_track_browse_ids(video_id).or_else(|| {
+            Some(YouTubeTrackBrowseIds {
+                video_id: video_id.to_string(),
+                album_browse_id: matched.album_browse_id.clone(),
+                artist_browse_id: matched.artist_browse_id.clone(),
+            })
+        })
+    }
+
+    /// Downloads the upscaled YouTube Music thumbnail (`=w544-h544`) via HTTPS Rust transport,
+    /// stores it inside ORBIT's local `artwork_cache`, and links `artwork_cache_key` onto both
+    /// `music_external_tracks` and `music_tracks`. Best-effort (never blocks playback on failure).
+    pub fn ensure_track_artwork_cached(
+        &self,
+        db: &AppDatabaseState,
+        media: &MediaMetadataService,
+        track_id: &str,
+        thumbnail_url_hint: Option<&str>,
+    ) -> Option<String> {
+        let existing = db
+            .database()
+            .ok()
+            .and_then(|d| d.with_conn(|conn| yt_db::get_external_track_by_track_id(conn, track_id)).ok())
+            .flatten();
+
+        if let Some(ref rec) = existing {
+            if let Some(ref key) = rec.artwork_cache_key {
+                if media.cache().get_live_entry(key).ok().flatten().is_some() {
+                    return Some(key.clone());
+                }
+            }
+        }
+
+        let raw_url = thumbnail_url_hint
+            .or_else(|| existing.as_ref().and_then(|r| r.thumbnail_url.as_deref()))?;
+        let upscaled = upscale_google_thumbnail_url(raw_url);
+        let token = CancellationToken::new();
+        let bytes = download_youtube_thumbnail_bytes(&upscaled, &token).ok()?;
+        let entry = media
+            .cache()
+            .store_bytes(&bytes, MusicArtworkSourceKind::Track)
+            .ok()?;
+        let _ = db.database().and_then(|d| {
+            d.with_conn_mut(|conn| {
+                yt_db::update_external_track_artwork_cache_key(conn, track_id, Some(&entry.cache_key))
+            })
+        });
+        Some(entry.cache_key)
     }
 
     pub fn cache_stats(&self) -> StreamCacheStats {

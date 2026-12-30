@@ -194,3 +194,23 @@ export type {
   ThemeMode,
   ThemeTokenOverrides,
 } from './theme.ts';
+
+export {
+  isYouTubeTrackId,
+  YOUTUBE_MUSIC_SOURCE_ID,
+  YOUTUBE_TRACK_ID_PREFIX,
+  type ExternalTrackRecord,
+  type RecentYouTubeAlbumSummary,
+  type RecentYouTubeArtistSummary,
+  type StreamCacheStats,
+  type UpsertYouTubeTrackInput,
+  type YouTubeAddToPlaylistInput,
+  type YouTubeAlbumDetail,
+  type YouTubeArtistDetail,
+  type YouTubeArtistReleaseSummary,
+  type YouTubeEnqueueInput,
+  type YouTubePlayInput,
+  type YouTubeTrackBrowseIds,
+  type YouTubeTrackMetadata,
+  type YtdlpStatus,
+} from './youtube.ts';

@@ -4,6 +4,7 @@ import {
   AlignLeft,
   Heart,
   ListVideo,
+  Loader2,
   Pause,
   Play,
   Repeat,
@@ -21,7 +22,8 @@ import { getServices } from '../../../services/index.ts';
 import { useAppStore } from '../../../stores/appStore.ts';
 import { useMusicLibraryStore } from '../../../stores/musicLibraryStore.ts';
 import { usePlaybackStore } from '../../../stores/playbackStore.ts';
-import type { MusicFileStatus } from '../../../types/index.ts';
+import { useYouTubeStore } from '../../../stores/youtubeStore.ts';
+import { isYouTubeTrackId, type MusicFileStatus } from '../../../types/index.ts';
 import { cn } from '../../../utils/cn.ts';
 import {
   clampSeekMs,
@@ -30,6 +32,10 @@ import {
   nextRepeatMode,
   repeatLabel,
 } from '../musicHelpers.ts';
+import {
+  navigateToTrackAlbumById,
+  navigateToTrackArtistById,
+} from '../navigationHelpers.ts';
 import { TrackMoreMenu } from './MoreActionsMenu.tsx';
 import { MusicArtwork } from './MusicArtwork.tsx';
 import { TrackMetadataModal } from './TrackMetadataModal.tsx';
@@ -169,10 +175,46 @@ export function PersistentPlayerBar() {
   const clearNotification = usePlaybackStore((s) => s.clearNotification);
   const clearError = usePlaybackStore((s) => s.clearError);
 
+  const loadingYouTubeVideoId = useYouTubeStore((s) => s.loadingTrackVideoId);
+  const currentIsYouTube = isYouTubeTrackId(currentTrackId);
+
+  async function handleTitleClick() {
+    if (!currentTrackId || !currentTitle) return;
+    if (currentIsYouTube) {
+      await navigateToTrackAlbumById(currentTrackId, {
+        title: currentTitle,
+        artist: currentArtist,
+      });
+      return;
+    }
+    if (effectiveAlbumId) {
+      openAlbumById(effectiveAlbumId);
+      navigate('music');
+    }
+  }
+
+  async function handleArtistClick() {
+    if (!currentTrackId || !currentArtist) return;
+    if (currentIsYouTube) {
+      await navigateToTrackArtistById(currentTrackId, {
+        title: currentTitle ?? undefined,
+        artist: currentArtist,
+      });
+      return;
+    }
+    if (effectiveArtistId) {
+      openArtistById(effectiveArtistId);
+      navigate('music');
+    }
+  }
+
   const hasTrack = Boolean(currentTrackId || currentTitle);
   const isPlaying = audioState === 'playing';
+  const isStreamLoading = audioState === 'loading' || loadingYouTubeVideoId !== null;
   const volumePercent = muted ? 0 : Math.round(volume * 100);
-  const stateLabel = formatPlaybackStateLabel(audioState, deviceDisconnected);
+  const stateLabel = isStreamLoading
+    ? 'Loading stream'
+    : formatPlaybackStateLabel(audioState, deviceDisconnected);
   const RepeatIcon = repeatMode === 'one' ? Repeat1 : Repeat;
 
   const bannerText = error ?? notification;
@@ -214,39 +256,37 @@ export function PersistentPlayerBar() {
 
       <div className="flex flex-col gap-2 px-4 py-2.5 md:grid md:grid-cols-[minmax(0,1fr)_minmax(280px,1.5fr)_minmax(0,1fr)] md:items-center md:gap-4">
         {/* Left: Track artwork, clickable metadata, favorite, more actions */}
-        <div className="flex min-w-0 items-center gap-3">
+        <div className="flex min-w-0 flex-1 items-center gap-3 overflow-hidden">
           <MusicArtwork
             src={artwork?.isPlaceholder ? null : artwork?.protocolUrl}
             alt={currentTitle ? `${currentTitle} artwork` : ''}
             size="md"
           />
-          <div className="min-w-0 flex-1">
-            {currentTitle && effectiveAlbumId ? (
+          <div className="flex min-w-0 flex-1 flex-col gap-0.5 overflow-hidden">
+            {currentTitle && (effectiveAlbumId || currentIsYouTube) ? (
               <button
                 type="button"
                 onClick={() => {
-                  openAlbumById(effectiveAlbumId);
-                  navigate('music');
+                  void handleTitleClick();
                 }}
                 title={`Open album for ${currentTitle}`}
-                className="block max-w-full cursor-pointer truncate border-0 bg-transparent p-0 text-left text-[13px] font-semibold text-text-primary hover:underline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-focus-ring"
+                className="block w-full min-w-0 cursor-pointer truncate border-0 bg-transparent p-0 text-left text-[13px] font-semibold text-text-primary hover:underline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-focus-ring"
               >
                 {currentTitle}
               </button>
             ) : (
-              <div className="truncate text-[13px] font-semibold text-text-primary">
-                {currentTitle ?? 'No track selected'}
+              <div className="min-w-0 truncate text-[13px] font-semibold text-text-primary">
+                {currentTitle ?? (isStreamLoading ? 'Loading track...' : 'No track selected')}
               </div>
             )}
-            <div className="flex min-w-0 items-center text-[11px] text-text-secondary">
+            <div className="flex min-w-0 items-center gap-1.5 overflow-hidden text-[11px] text-text-secondary">
               {hasTrack ? (
                 <>
-                  {effectiveArtistId ? (
+                  {effectiveArtistId || currentIsYouTube ? (
                     <button
                       type="button"
                       onClick={() => {
-                        openArtistById(effectiveArtistId);
-                        navigate('music');
+                        void handleArtistClick();
                       }}
                       title={`Open artist: ${currentArtist || 'Unknown artist'}`}
                       className="min-w-0 cursor-pointer truncate border-0 bg-transparent p-0 text-left text-[11px] text-text-secondary hover:text-text-primary hover:underline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-focus-ring"
@@ -254,10 +294,22 @@ export function PersistentPlayerBar() {
                       {currentArtist || 'Unknown artist'}
                     </button>
                   ) : (
-                    <span className="truncate">{currentArtist || 'Unknown artist'}</span>
+                    <span className="min-w-0 truncate">{currentArtist || 'Unknown artist'}</span>
                   )}
-                  <span className="shrink-0 whitespace-pre"> · {stateLabel}</span>
+                  {currentIsYouTube ? (
+                    <span
+                      title="YouTube Music"
+                      className="shrink-0 rounded-sm border border-accent-border bg-accent-soft px-1.5 py-px text-[10px] leading-tight font-medium text-accent whitespace-nowrap"
+                    >
+                      YT Music
+                    </span>
+                  ) : null}
+                  <span className="hidden shrink-0 whitespace-pre text-text-muted lg:inline">
+                    · {stateLabel}
+                  </span>
                 </>
+              ) : isStreamLoading ? (
+                <span className="truncate text-accent">Resolving audio stream...</span>
               ) : (
                 <span className="truncate">Select a track from Your Library</span>
               )}
@@ -290,9 +342,12 @@ export function PersistentPlayerBar() {
                   title: currentTitle ?? 'Untitled',
                   isFavorite: effectiveIsFavorite,
                   fileStatus: effectiveFileStatus,
+                  albumId: effectiveAlbumId,
+                  artistId: effectiveArtistId,
+                  artistName: currentArtist,
                 }}
                 preferredPlacement="top"
-                onEditMetadata={(id) => setEditingTrackId(id)}
+                onEditMetadata={currentIsYouTube ? undefined : (id) => setEditingTrackId(id)}
                 onFavoriteToggled={(id, nextFav) => {
                   setResolvedMeta((prev) =>
                     prev && prev.trackId === id ? { ...prev, isFavorite: nextFav } : prev,
@@ -341,15 +396,17 @@ export function PersistentPlayerBar() {
               variant="primary"
               size="md"
               iconOnly
-              disabled={!hasTrack}
+              disabled={!hasTrack || isStreamLoading}
               onClick={() => {
                 void togglePlayPause();
               }}
-              aria-label={isPlaying ? 'Pause' : 'Play'}
-              title="Play / Pause (Space)"
+              aria-label={isStreamLoading ? 'Loading stream' : isPlaying ? 'Pause' : 'Play'}
+              title={isStreamLoading ? 'Resolving and buffering audio stream' : 'Play / Pause (Space)'}
               className="h-9 w-9 rounded-pill"
             >
-              {isPlaying ? (
+              {isStreamLoading ? (
+                <Loader2 size={16} strokeWidth={2.2} className="animate-spin" aria-hidden="true" />
+              ) : isPlaying ? (
                 <Pause size={16} strokeWidth={2.2} aria-hidden="true" />
               ) : (
                 <Play size={16} strokeWidth={2.2} className="translate-x-[1px]" aria-hidden="true" />

@@ -8,6 +8,7 @@ import {
   ChevronUp,
   FileText,
   LayoutDashboard,
+  Loader2,
   Music,
   Orbit,
   Pause,
@@ -25,8 +26,9 @@ import { isSqlitePersistence } from '../../../services/registry.ts';
 import { useNotesStore } from '../../../stores/notesStore.ts';
 import { usePlaybackStore } from '../../../stores/playbackStore.ts';
 import { useTasksStore } from '../../../stores/tasksStore.ts';
+import { useYouTubeStore } from '../../../stores/youtubeStore.ts';
 import type { OrbitRouteId } from '../../../types/app.ts';
-import type { TaskPriority } from '../../../types/index.ts';
+import { isYouTubeTrackId, type TaskPriority } from '../../../types/index.ts';
 import { cn } from '../../../utils/cn.ts';
 import { formatPlaybackStateLabel, MusicArtwork } from '../../music/index.ts';
 import { computeTaskSummary } from '../../tasks/tasksHelpers.ts';
@@ -141,9 +143,14 @@ export function OrbitBarExpanded({
   const timeLabel = formatOrbitBarTime(now);
   const dateLabel = formatOrbitBarDate(now);
   const durationLabel = formatPresetDuration(focusPreset);
+  const loadingYouTubeVideoId = useYouTubeStore((s) => s.loadingTrackVideoId);
+  const currentIsYouTube = isYouTubeTrackId(currentTrackId);
+  const isStreamLoading = audioState === 'loading' || loadingYouTubeVideoId !== null;
   const hasTrack = Boolean(currentTrackId || currentTitle);
   const isPlaying = audioState === 'playing';
-  const playbackStatusLabel = formatPlaybackStateLabel(audioState, deviceDisconnected);
+  const playbackStatusLabel = isStreamLoading
+    ? 'Loading stream'
+    : formatPlaybackStateLabel(audioState, deviceDisconnected);
   const effectiveVolume = audioMuted ? 0 : clampVolumePercent(audioVolume * 100);
   const tasksPercent = taskSummary.completionPercent;
 
@@ -408,10 +415,14 @@ export function OrbitBarExpanded({
             />
             <div className="min-w-0 flex-1">
               <div className="truncate text-xs font-semibold text-text-primary">
-                {currentTitle ?? 'No track selected'}
+                {currentTitle ?? (isStreamLoading ? 'Loading track...' : 'No track selected')}
               </div>
               <div className="truncate text-[11px] text-text-secondary">
-                {hasTrack ? currentArtist || 'Unknown artist' : 'Open Music to pick a track'}
+                {hasTrack
+                  ? `${currentArtist || 'Unknown artist'}${currentIsYouTube ? ' · YouTube Music' : ''}`
+                  : isStreamLoading
+                    ? 'Resolving audio stream...'
+                    : 'Open Music to pick a track'}
               </div>
             </div>
           </div>
@@ -435,15 +446,17 @@ export function OrbitBarExpanded({
               variant="primary"
               size="md"
               iconOnly
-              disabled={!hasTrack}
+              disabled={!hasTrack || isStreamLoading}
               onClick={() => {
                 void togglePlayPause();
               }}
               aria-pressed={isPlaying}
-              aria-label={isPlaying ? 'Pause playback' : 'Play playback'}
+              aria-label={isStreamLoading ? 'Loading stream' : isPlaying ? 'Pause playback' : 'Play playback'}
               className="h-9 w-9 rounded-pill"
             >
-              {isPlaying ? (
+              {isStreamLoading ? (
+                <Loader2 size={16} strokeWidth={2.2} className="animate-spin" aria-hidden="true" />
+              ) : isPlaying ? (
                 <Pause size={16} strokeWidth={2.2} aria-hidden="true" />
               ) : (
                 <Play size={16} strokeWidth={2.2} className="translate-x-[1px]" aria-hidden="true" />

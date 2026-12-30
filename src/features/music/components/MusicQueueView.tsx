@@ -14,7 +14,7 @@ import {
 } from 'lucide-react';
 import { Badge, Button } from '../../../components/ui/index.ts';
 import { usePlaybackStore } from '../../../stores/playbackStore.ts';
-import type { QueueItem, QueueLane, RepeatMode } from '../../../types/index.ts';
+import { isYouTubeTrackId, type QueueItem, type QueueLane, type RepeatMode } from '../../../types/index.ts';
 import { cn } from '../../../utils/cn.ts';
 import {
   formatDurationMs,
@@ -150,6 +150,9 @@ function QueueLaneList({
                   >
                     {item.snapshotTitle}
                   </span>
+                  {isYouTubeTrackId(item.trackId) ? (
+                    <Badge tone="accent">YouTube Music</Badge>
+                  ) : null}
                   {item.availability !== 'ready' ? (
                     <Badge tone={item.availability === 'missing' ? 'danger' : 'warning'}>
                       {item.availability}
@@ -593,6 +596,9 @@ export function MusicQueueView() {
                     <span className="truncate text-text-muted">
                       {entry.snapshotArtist || 'Unknown artist'}
                     </span>
+                    {isYouTubeTrackId(entry.trackId) ? (
+                      <Badge tone="accent">YouTube Music</Badge>
+                    ) : null}
                     {isPointer ? <Badge tone="accent">Current</Badge> : null}
                     {entry.availability !== 'ready' ? (
                       <Badge tone={entry.availability === 'missing' ? 'danger' : 'warning'}>

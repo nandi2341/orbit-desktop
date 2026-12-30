@@ -1,6 +1,7 @@
 import { forwardRef } from 'react';
-import { ChevronDown, Music, Orbit, Timer } from 'lucide-react';
+import { ChevronDown, Loader2, Music, Orbit, Timer } from 'lucide-react';
 import { usePlaybackStore } from '../../../stores/playbackStore.ts';
+import { useYouTubeStore } from '../../../stores/youtubeStore.ts';
 import { cn } from '../../../utils/cn.ts';
 import { formatPresetDuration, type OrbitBarFocusPreset } from '../orbitBarHelpers.ts';
 
@@ -26,7 +27,10 @@ export const OrbitBarCompact = forwardRef<HTMLButtonElement, OrbitBarCompactProp
     const durationLabel = formatPresetDuration(focusPreset);
     // Narrow selectors omit `positionMs` so 4 Hz audio ticks never re-render the pill.
     const currentTitle = usePlaybackStore((s) => s.queue?.currentSnapshotTitle ?? null);
-    const isPlaying = usePlaybackStore((s) => s.audio.state === 'playing');
+    const audioState = usePlaybackStore((s) => s.audio.state);
+    const loadingYouTubeVideoId = useYouTubeStore((s) => s.loadingTrackVideoId);
+    const isPlaying = audioState === 'playing';
+    const isStreamLoading = audioState === 'loading' || loadingYouTubeVideoId !== null;
     const deviceDisconnected = usePlaybackStore((s) => s.audio.deviceDisconnected);
 
     return (
@@ -74,27 +78,42 @@ export const OrbitBarCompact = forwardRef<HTMLButtonElement, OrbitBarCompactProp
           </span>
         </span>
 
-        {currentTitle ? (
+        {currentTitle || isStreamLoading ? (
           <>
             <span aria-hidden="true" className="hidden h-3.5 w-px shrink-0 bg-border-subtle sm:inline-block" />
             <span
               className="hidden max-w-[140px] items-center gap-1.5 sm:inline-flex"
-              aria-label={`Music: ${currentTitle} (${deviceDisconnected ? 'device disconnected' : isPlaying ? 'playing' : 'paused'})`}
+              aria-label={
+                isStreamLoading
+                  ? 'Music: loading stream'
+                  : `Music: ${currentTitle} (${deviceDisconnected ? 'device disconnected' : isPlaying ? 'playing' : 'paused'})`
+              }
             >
-              <Music
-                size={13}
-                strokeWidth={1.85}
-                className={cn(
-                  'shrink-0',
-                  deviceDisconnected
-                    ? 'text-warning'
-                    : isPlaying
-                      ? 'text-accent'
-                      : 'text-text-muted',
-                )}
-                aria-hidden="true"
-              />
-              <span className="truncate font-medium text-text-secondary">{currentTitle}</span>
+              {isStreamLoading ? (
+                <Loader2
+                  size={13}
+                  strokeWidth={2}
+                  className="shrink-0 animate-spin text-accent"
+                  aria-hidden="true"
+                />
+              ) : (
+                <Music
+                  size={13}
+                  strokeWidth={1.85}
+                  className={cn(
+                    'shrink-0',
+                    deviceDisconnected
+                      ? 'text-warning'
+                      : isPlaying
+                        ? 'text-accent'
+                        : 'text-text-muted',
+                  )}
+                  aria-hidden="true"
+                />
+              )}
+              <span className="truncate font-medium text-text-secondary">
+                {isStreamLoading ? 'Loading…' : currentTitle}
+              </span>
             </span>
           </>
         ) : null}

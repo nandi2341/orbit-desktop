@@ -1,8 +1,9 @@
 import { create } from 'zustand';
 import { getServices, isRepositoryError } from '../services/index.ts';
 import { clampLyricsOffsetMs } from '../services/lyricsSync.ts';
-import type {
-  ApplyProviderCandidateResult,
+import {
+  isYouTubeTrackId,
+  type ApplyProviderCandidateResult,
   EntityId,
   LocalLyricsResolution,
   LyricsLookupQuery,
@@ -14,6 +15,7 @@ import type {
 } from '../types/index.ts';
 
 export type LyricsLoadState = 'idle' | 'loading' | 'ready' | 'error';
+export type LyricsAutoFetchState = 'idle' | 'searching' | 'found' | 'not_found' | 'error';
 export type LyricsSearchState =
   | 'idle'
   | 'searching'
@@ -31,12 +33,51 @@ function errorMessage(err: unknown, fallback: string): string {
 
 let loadSeq = 0;
 let searchSeq = 0;
+let autoFetchSeq = 0;
+let activeAutoFetchRequestId: number | null = null;
+const autoFetchedTrackIds = new Set<string>();
+
+/**
+ * Picks the best automatic lyrics candidate (Metrolist-style):
+ * 1. Prefer synced lyrics (`line_synced` / `word_synced`) with |duration diff| <= 5000 ms.
+ * 2. Fallback to closest plain lyrics candidate.
+ */
+export function selectBestAutoLyricsCandidate(
+  candidates: readonly ProviderLyricsCandidate[],
+  targetDurationMs: number | null | undefined,
+): ProviderLyricsCandidate | null {
+  const usable = candidates.filter((c) => c.status === 'available' && (c.rawText || c.parsed));
+  if (usable.length === 0) return null;
+
+  const isSynced = (c: ProviderLyricsCandidate) =>
+    c.syncKind === 'line_synced' || c.syncKind === 'word_synced';
+  const durationDiff = (c: ProviderLyricsCandidate): number => {
+    if (!targetDurationMs || !c.durationMs) return Number.MAX_SAFE_INTEGER;
+    return Math.abs(targetDurationMs - c.durationMs);
+  };
+
+  const syncedClose = usable
+    .filter((c) => isSynced(c) && (!targetDurationMs || durationDiff(c) <= 5_000))
+    .sort((a, b) => durationDiff(a) - durationDiff(b) || b.matchScore - a.matchScore);
+  if (syncedClose.length > 0) return syncedClose[0];
+
+  const syncedAny = usable
+    .filter(isSynced)
+    .sort((a, b) => b.matchScore - a.matchScore || durationDiff(a) - durationDiff(b));
+  if (syncedAny.length > 0) return syncedAny[0];
+
+  const plainSorted = usable.sort(
+    (a, b) => b.matchScore - a.matchScore || durationDiff(a) - durationDiff(b),
+  );
+  return plainSorted[0] ?? null;
+}
 
 export interface LyricsState {
   activeTrackId: EntityId | null;
   record: TrackLyricsRecord | null;
   localResolution: LocalLyricsResolution | null;
   loadState: LyricsLoadState;
+  autoFetchState: LyricsAutoFetchState;
   error: string | null;
   notice: string | null;
   saving: boolean;
@@ -50,6 +91,8 @@ export interface LyricsState {
 
   loadProviders: () => Promise<void>;
   loadForTrack: (trackId: EntityId | null, options?: { refreshLocal?: boolean }) => Promise<void>;
+  autoFetchForTrack: (query: LyricsLookupQuery) => Promise<void>;
+  cancelAutoFetch: () => Promise<void>;
   parseDraft: (rawText: string, extensionHint?: string | null) => Promise<ParsedLyricsDocument>;
   saveLocal: (input: UpsertTrackLyricsInput) => Promise<TrackLyricsRecord | null>;
   setOffset: (trackId: EntityId, offsetMs: number) => Promise<TrackLyricsRecord | null>;
@@ -77,6 +120,7 @@ export const useLyricsStore = create<LyricsState>((set, get) => ({
   record: null,
   localResolution: null,
   loadState: 'idle',
+  autoFetchState: 'idle',
   error: null,
   notice: null,
   saving: false,
@@ -133,6 +177,7 @@ export const useLyricsStore = create<LyricsState>((set, get) => ({
       error: null,
       ...(switchedTrack
         ? {
+            autoFetchState: 'idle' as const,
             searchState: 'idle' as const,
             searchRequestId: null,
             searchResults: [],
@@ -149,8 +194,35 @@ export const useLyricsStore = create<LyricsState>((set, get) => ({
 
       let localRes: LocalLyricsResolution | null = null;
       if (!persisted || options.refreshLocal) {
-        localRes = await client.resolveLocal(trackId);
-        if (reqId !== loadSeq) return;
+        if (isYouTubeTrackId(trackId)) {
+          localRes = {
+            trackId,
+            status: 'unavailable',
+            syncKind: 'none',
+            rawFormat: null,
+            sourceKind: 'online_provider',
+            sourceRef: null,
+            rawText: null,
+            parsed: null,
+            metadata: {
+              title: null,
+              artist: null,
+              album: null,
+              lengthMs: null,
+              offsetMs: 0,
+              by: null,
+              creatorTool: null,
+              creatorVersion: null,
+              language: null,
+            },
+            warnings: [],
+            statusDetail:
+              'YouTube Music track: use Search Online (LRCLIB) to fetch lyrics by title, artist, and duration.',
+          };
+        } else {
+          localRes = await client.resolveLocal(trackId);
+          if (reqId !== loadSeq) return;
+        }
       }
 
       set({
@@ -165,6 +237,76 @@ export const useLyricsStore = create<LyricsState>((set, get) => ({
         loadState: 'error',
         error: errorMessage(err, 'Could not load lyrics for this track.'),
       });
+    }
+  },
+
+  cancelAutoFetch: async () => {
+    autoFetchSeq += 1;
+    const req = activeAutoFetchRequestId;
+    activeAutoFetchRequestId = null;
+    if (req !== null) {
+      await getServices().lyrics.cancelRequest(req).catch(() => {});
+    }
+    if (get().autoFetchState === 'searching') {
+      set({ autoFetchState: 'idle' });
+    }
+  },
+
+  autoFetchForTrack: async (query) => {
+    const trackId = query.trackId;
+    if (!trackId || autoFetchedTrackIds.has(trackId)) return;
+    if (!query.title.trim()) return;
+
+    const current = get();
+    if (current.activeTrackId !== trackId) return;
+    if (
+      current.record?.status === 'available' ||
+      current.record?.status === 'confirmed_instrumental'
+    ) {
+      return;
+    }
+
+    autoFetchedTrackIds.add(trackId);
+    const seq = ++autoFetchSeq;
+    set({ autoFetchState: 'searching' });
+
+    try {
+      const client = getServices().lyrics;
+      const res = await client.search(query, 'lrclib');
+      if (seq !== autoFetchSeq || get().activeTrackId !== trackId) return;
+      activeAutoFetchRequestId = res.requestId;
+
+      let candidates: ProviderLyricsCandidate[] = [];
+      if (res.outcome.kind === 'found') {
+        candidates = [res.outcome.candidate];
+      } else if (res.outcome.kind === 'candidates') {
+        candidates = res.outcome.candidates;
+      }
+
+      const best = selectBestAutoLyricsCandidate(candidates, query.durationMs);
+      if (!best) {
+        set({
+          autoFetchState: res.outcome.kind === 'error' ? 'error' : 'not_found',
+        });
+        return;
+      }
+
+      const applied = await client.applyProviderCandidate(trackId, best, false);
+      if (seq !== autoFetchSeq || get().activeTrackId !== trackId) return;
+      activeAutoFetchRequestId = null;
+      if (applied.record) {
+        set({
+          record: applied.record,
+          localResolution: null,
+          autoFetchState: 'found',
+        });
+      } else {
+        set({ autoFetchState: 'not_found' });
+      }
+    } catch {
+      if (seq !== autoFetchSeq || get().activeTrackId !== trackId) return;
+      activeAutoFetchRequestId = null;
+      set({ autoFetchState: 'error' });
     }
   },
 

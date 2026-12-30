@@ -2,6 +2,7 @@ import { lazy, Suspense, useEffect, useState } from 'react';
 import { isSqlitePersistence } from '../../services/registry.ts';
 import { useMusicLibraryStore } from '../../stores/musicLibraryStore.ts';
 import { usePlaybackStore } from '../../stores/playbackStore.ts';
+import { useYouTubeStore } from '../../stores/youtubeStore.ts';
 import { cn } from '../../utils/cn.ts';
 import { MusicAlbumsView } from './components/MusicAlbumsView.tsx';
 import { MusicArtistsView } from './components/MusicArtistsView.tsx';
@@ -13,6 +14,7 @@ import { MusicSearchBar } from './components/MusicSearchBar.tsx';
 import { MusicSourcesView } from './components/MusicSourcesView.tsx';
 import { MusicSubNav } from './components/MusicSubNav.tsx';
 import { TrackMetadataModal } from './components/TrackMetadataModal.tsx';
+import { YouTubeBrowseDetailView } from './components/YouTubeBrowseDetailView.tsx';
 
 const MusicLyricsView = lazy(() =>
   import('./components/MusicLyricsView.tsx').then((m) => ({ default: m.MusicLyricsView })),
@@ -35,6 +37,8 @@ export function MusicView() {
   const hydratePlayback = usePlaybackStore((s) => s.hydrate);
   const activeSourceId = usePlaybackStore((s) => s.activeSourceId);
   const sources = usePlaybackStore((s) => s.sources);
+  const browseTarget = useYouTubeStore((s) => s.browseTarget);
+  const closeBrowse = useYouTubeStore((s) => s.closeBrowse);
   const queueCount = usePlaybackStore(
     (s) => (s.queue?.priorityItems.length ?? 0) + (s.queue?.regularItems.length ?? 0),
   );
@@ -54,6 +58,11 @@ export function MusicView() {
   const activeSourceLabel = activeSource?.displayName ?? 'Local Library';
   const modeLabel = isSqlitePersistence() ? 'Local SQLite' : 'In-memory preview';
 
+  // Ensure switching sub-views from any trigger dismisses the YouTube detail overlay.
+  useEffect(() => {
+    closeBrowse();
+  }, [activeSubView, closeBrowse]);
+
   return (
     <div className="flex w-full max-w-[1280px] flex-col gap-3">
       <div className="flex flex-col overflow-hidden rounded-xl border border-border-subtle bg-surface shadow-card md:min-h-[540px] md:flex-row">
@@ -63,7 +72,10 @@ export function MusicView() {
           queueCount={queueCount}
           collapsed={subSidebarCollapsed}
           onToggleCollapse={toggleSubSidebar}
-          onSelect={setSubView}
+          onSelect={(view) => {
+            closeBrowse();
+            setSubView(view);
+          }}
         />
 
         <div className="flex min-w-0 flex-1 flex-col">
@@ -86,7 +98,9 @@ export function MusicView() {
           </div>
 
           <div className="flex min-h-0 min-w-0 flex-1 flex-col p-5">
-            {activeSubView === 'home' ? (
+            {browseTarget ? (
+              <YouTubeBrowseDetailView />
+            ) : activeSubView === 'home' ? (
               <MusicHomeView onEditMetadata={setEditingTrackId} />
             ) : activeSubView === 'library' ? (
               <MusicLibraryView onEditMetadata={setEditingTrackId} />

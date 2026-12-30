@@ -7,7 +7,9 @@ export {
 } from './musicLibraryStore.ts';
 export { usePlaybackStore, type PlaybackState } from './playbackStore.ts';
 export {
+  selectBestAutoLyricsCandidate,
   useLyricsStore,
+  type LyricsAutoFetchState,
   type LyricsLoadState,
   type LyricsSearchState,
   type LyricsState,
@@ -37,3 +39,4 @@ export {
   type TasksViewMode,
 } from './tasksStore.ts';
 export { BUILT_IN_THEMES, useThemeStore } from './themeStore.ts';
+export { useYouTubeStore, type YouTubeStoreState } from './youtubeStore.ts';

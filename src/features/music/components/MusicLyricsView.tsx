@@ -330,9 +330,12 @@ export function MusicLyricsView({ onEditMetadata }: MusicLyricsViewProps = {}) {
   const record = useLyricsStore((s) => s.record);
   const localResolution = useLyricsStore((s) => s.localResolution);
   const loadState = useLyricsStore((s) => s.loadState);
+  const autoFetchState = useLyricsStore((s) => s.autoFetchState);
   const error = useLyricsStore((s) => s.error);
   const notice = useLyricsStore((s) => s.notice);
   const loadForTrack = useLyricsStore((s) => s.loadForTrack);
+  const autoFetchForTrack = useLyricsStore((s) => s.autoFetchForTrack);
+  const cancelAutoFetch = useLyricsStore((s) => s.cancelAutoFetch);
   const setOffset = useLyricsStore((s) => s.setOffset);
   const setProtection = useLyricsStore((s) => s.setProtection);
   const deleteLyrics = useLyricsStore((s) => s.deleteLyrics);
@@ -392,7 +395,39 @@ export function MusicLyricsView({ onEditMetadata }: MusicLyricsViewProps = {}) {
 
   useEffect(() => {
     void loadForTrack(currentTrackId);
-  }, [currentTrackId, loadForTrack]);
+    return () => {
+      void cancelAutoFetch();
+    };
+  }, [currentTrackId, loadForTrack, cancelAutoFetch]);
+
+  // Metrolist-style auto-fetch from LRCLIB (once per track per session) when no lyrics exist.
+  useEffect(() => {
+    if (!currentTrackId || loadState !== 'ready') return;
+    if (record?.status === 'available' || record?.status === 'confirmed_instrumental') return;
+    const lookupTitle = track?.title ?? currentTitle ?? '';
+    const lookupArtist = track?.artistName ?? currentArtist ?? '';
+    if (!lookupTitle.trim()) return;
+    void autoFetchForTrack({
+      trackId: currentTrackId,
+      title: lookupTitle,
+      artist: lookupArtist,
+      album: track?.albumTitle || null,
+      durationMs: track?.durationMs ?? currentDurationMs ?? null,
+      freeTextQuery: null,
+    });
+  }, [
+    currentTrackId,
+    loadState,
+    record?.status,
+    track?.title,
+    track?.artistName,
+    track?.albumTitle,
+    track?.durationMs,
+    currentTitle,
+    currentArtist,
+    currentDurationMs,
+    autoFetchForTrack,
+  ]);
 
   useEffect(() => {
     setOffsetDraft(String(record?.offsetMs ?? localResolution?.metadata.offsetMs ?? 0));
@@ -975,6 +1010,25 @@ export function MusicLyricsView({ onEditMetadata }: MusicLyricsViewProps = {}) {
               <Button variant="primary" size="sm" onClick={() => openEditor('clipboard')}>
                 Open lyrics editor
               </Button>
+            </div>
+          ) : autoFetchState === 'searching' ? (
+            <div
+              role="status"
+              className="flex min-h-[320px] flex-col items-center justify-center gap-3 rounded-lg border border-border-subtle bg-bg/40 p-6 text-center"
+            >
+              <MusicArtwork
+                src={currentArtwork?.isPlaceholder ? null : currentArtwork?.protocolUrl}
+                alt={`${displayTitle} album artwork`}
+                size="lg"
+                className="h-32 w-32"
+              />
+              <div className="flex items-center gap-2 text-sm font-semibold text-text-primary">
+                <RefreshCw size={14} strokeWidth={2} className="animate-spin text-accent" aria-hidden="true" />
+                <span>Mencari lirik otomatis...</span>
+              </div>
+              <p className="m-0 max-w-md text-xs text-text-secondary">
+                Searching LRCLIB by title, artist, and duration.
+              </p>
             </div>
           ) : (
             <div className="flex min-h-[320px] flex-col items-center justify-center gap-3 rounded-lg border border-border-subtle bg-bg/40 p-6 text-center">

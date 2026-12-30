@@ -1,8 +1,9 @@
-import { useState, type FormEvent } from 'react';
+import { useEffect, useState, type FormEvent } from 'react';
 import {
   AlertCircle,
   Copy,
   FolderPlus,
+  Globe,
   HardDrive,
   RefreshCw,
   Trash2,
@@ -14,6 +15,7 @@ import { Badge, Button } from '../../../components/ui/index.ts';
 import type { BadgeTone } from '../../../components/ui/Badge.tsx';
 import { useMusicLibraryStore } from '../../../stores/musicLibraryStore.ts';
 import { usePlaybackStore } from '../../../stores/playbackStore.ts';
+import { useYouTubeStore } from '../../../stores/youtubeStore.ts';
 import type { MusicFolder, MusicSourceRecord } from '../../../types/index.ts';
 import { formatBytes, formatPlaybackStateLabel, pluralize } from '../musicHelpers.ts';
 import { ConfirmDialog } from './ConfirmDialog.tsx';
@@ -37,8 +39,8 @@ function sourceNote(source: MusicSourceRecord): string {
   switch (source.sourceType) {
     case 'local':
       return 'Native Rust audio engine (Symphonia + CPAL). Works completely offline without external services.';
-    case 'spotify':
-      return 'Spotify authentication and streaming adapter are not implemented in this milestone. Session state and volume remain isolated.';
+    case 'youtube_music':
+      return 'Unauthenticated InnerTube search + on-demand yt-dlp audio streaming (WebM/Opus). No login or cookies required; stream URLs stay in memory only.';
     case 'windows_media':
       return 'Windows Media Session adapter is not implemented in this milestone. Session state and volume remain isolated.';
     default:
@@ -94,13 +96,38 @@ export function MusicSourcesView() {
   const setSubView = useMusicLibraryStore((s) => s.setSubView);
   const clearError = useMusicLibraryStore((s) => s.clearError);
 
+  const ytdlpStatus = useYouTubeStore((s) => s.ytdlpStatus);
+  const checkingYtdlp = useYouTubeStore((s) => s.checkingStatus);
+  const savingCustomPath = useYouTubeStore((s) => s.savingCustomPath);
+  const streamCacheStats = useYouTubeStore((s) => s.cacheStats);
+  const clearingStreamCache = useYouTubeStore((s) => s.clearingCache);
+  const refreshYtdlpStatus = useYouTubeStore((s) => s.refreshStatus);
+  const saveYtdlpCustomPath = useYouTubeStore((s) => s.saveCustomPath);
+  const refreshStreamCacheStats = useYouTubeStore((s) => s.refreshCacheStats);
+  const clearStreamCache = useYouTubeStore((s) => s.clearCache);
+
   const [folderPath, setFolderPath] = useState('');
   const [folderLabel, setFolderLabel] = useState('');
   const [folderError, setFolderError] = useState<string | null>(null);
   const [removeTarget, setRemoveTarget] = useState<MusicFolder | null>(null);
   const [confirmClearCache, setConfirmClearCache] = useState(false);
+  const [confirmClearStreamCache, setConfirmClearStreamCache] = useState(false);
   const [recoveringArt, setRecoveringArt] = useState(false);
   const [recoverySummary, setRecoverySummary] = useState<string | null>(null);
+  const [customYtdlpDraft, setCustomYtdlpDraft] = useState('');
+
+  useEffect(() => {
+    void refreshYtdlpStatus();
+    void refreshStreamCacheStats();
+  }, [refreshYtdlpStatus, refreshStreamCacheStats]);
+
+  useEffect(() => {
+    if (ytdlpStatus?.customPath !== undefined) {
+      setCustomYtdlpDraft(ytdlpStatus.customPath ?? '');
+    }
+  }, [ytdlpStatus?.customPath]);
+
+  const visibleSources = sources.filter((s) => s.sourceType !== 'spotify');
 
   async function handleRegisterSubmit(event: FormEvent) {
     event.preventDefault();
@@ -133,6 +160,16 @@ export function MusicSourcesView() {
   async function handleConfirmClearCache() {
     setConfirmClearCache(false);
     await clearArtworkCache();
+  }
+
+  async function handleConfirmClearStreamCache() {
+    setConfirmClearStreamCache(false);
+    await clearStreamCache();
+  }
+
+  async function handleSaveCustomYtdlp(event: FormEvent) {
+    event.preventDefault();
+    await saveYtdlpCustomPath(customYtdlpDraft.trim() || null);
   }
 
   const lastCompletedJob = scanJobs[0] ?? null;
@@ -169,9 +206,24 @@ export function MusicSourcesView() {
           Playback sources
         </h3>
         <div className="flex flex-col gap-2.5">
-          {sources.map((source) => {
+          {visibleSources.map((source) => {
             const isActive = source.id === activeSourceId;
+            const isYouTube = source.sourceType === 'youtube_music';
             const effectiveVol = source.muted ? 0 : source.volume;
+            const effectiveBadgeTone: BadgeTone = isYouTube
+              ? ytdlpStatus?.available
+                ? 'ready'
+                : 'warning'
+              : sourceStatusTone(source.status);
+            const effectiveBadgeLabel = isYouTube
+              ? checkingYtdlp
+                ? 'checking'
+                : ytdlpStatus?.available
+                  ? 'ready'
+                  : 'unavailable'
+              : source.status;
+            const SourceIcon = isYouTube ? Globe : HardDrive;
+
             return (
               <div
                 key={source.id}
@@ -180,7 +232,7 @@ export function MusicSourcesView() {
                 <div className="flex flex-wrap items-start justify-between gap-3">
                   <div className="min-w-0 flex-1">
                     <div className="flex flex-wrap items-center gap-2">
-                      <HardDrive
+                      <SourceIcon
                         size={15}
                         strokeWidth={1.85}
                         className={isActive ? 'text-accent' : 'text-text-muted'}
@@ -189,7 +241,7 @@ export function MusicSourcesView() {
                       <span className="text-sm font-semibold text-text-primary">
                         {source.displayName}
                       </span>
-                      <Badge tone={sourceStatusTone(source.status)}>{source.status}</Badge>
+                      <Badge tone={effectiveBadgeTone}>{effectiveBadgeLabel}</Badge>
                       {isActive ? <Badge tone="accent">Active</Badge> : null}
                     </div>
                     <p className="mt-1 mb-0 text-xs text-text-secondary">{sourceNote(source)}</p>
@@ -221,6 +273,85 @@ export function MusicSourcesView() {
                     )}
                   </div>
                 </div>
+
+                {/* yt-dlp detection & optional custom executable path for YouTube Music */}
+                {isYouTube ? (
+                  <div className="flex flex-col gap-2 rounded-md border border-border-subtle bg-surface/60 p-3">
+                    <div className="flex flex-wrap items-center justify-between gap-2 text-xs">
+                      <div className="flex flex-wrap items-center gap-2">
+                        <span className="font-medium text-text-primary">yt-dlp status:</span>
+                        {checkingYtdlp ? (
+                          <span className="text-text-muted">Checking availability...</span>
+                        ) : ytdlpStatus?.available ? (
+                          <span className="text-ready tabular-nums">
+                            Ready{ytdlpStatus.version ? ` (v${ytdlpStatus.version})` : ''} ·{' '}
+                            {ytdlpStatus.source === 'custom' ? 'Custom path' : 'PATH'}
+                          </span>
+                        ) : (
+                          <span className="text-warning">
+                            Unavailable ({ytdlpStatus?.errorCode ?? 'YTDLP_NOT_FOUND'})
+                          </span>
+                        )}
+                      </div>
+                      <Button
+                        variant="ghost"
+                        size="sm"
+                        disabled={checkingYtdlp}
+                        onClick={() => void refreshYtdlpStatus()}
+                      >
+                        <RefreshCw size={12} strokeWidth={2} aria-hidden="true" />
+                        <span>Recheck</span>
+                      </Button>
+                    </div>
+                    {!ytdlpStatus?.available && !checkingYtdlp ? (
+                      <p className="m-0 text-[11px] text-text-secondary">
+                        Install with{' '}
+                        <code className="rounded-sm bg-bg px-1.5 py-0.5 text-text-primary">
+                          winget install yt-dlp.yt-dlp
+                        </code>{' '}
+                        or specify a custom executable path below.
+                      </p>
+                    ) : null}
+                    <form
+                      onSubmit={(e) => void handleSaveCustomYtdlp(e)}
+                      className="flex flex-wrap items-center gap-2"
+                    >
+                      <label htmlFor="ytdlp-custom-path" className="sr-only">
+                        Custom yt-dlp executable path (optional)
+                      </label>
+                      <input
+                        id="ytdlp-custom-path"
+                        type="text"
+                        value={customYtdlpDraft}
+                        onChange={(e) => setCustomYtdlpDraft(e.target.value)}
+                        placeholder="Optional custom yt-dlp path (e.g. C:\tools\yt-dlp.exe)"
+                        className="h-8 min-w-[220px] flex-1 rounded-md border border-border-subtle bg-bg px-2.5 text-xs text-text-primary placeholder:text-text-muted focus-visible:border-accent-border focus-visible:outline-2 focus-visible:outline-offset-0 focus-visible:outline-focus-ring"
+                      />
+                      <Button
+                        type="submit"
+                        variant="secondary"
+                        size="sm"
+                        disabled={savingCustomPath}
+                      >
+                        {savingCustomPath ? 'Checking...' : 'Save & check'}
+                      </Button>
+                      {ytdlpStatus?.customPath ? (
+                        <Button
+                          type="button"
+                          variant="ghost"
+                          size="sm"
+                          disabled={savingCustomPath}
+                          onClick={() => {
+                            setCustomYtdlpDraft('');
+                            void saveYtdlpCustomPath(null);
+                          }}
+                        >
+                          Clear
+                        </Button>
+                      ) : null}
+                    </form>
+                  </div>
+                ) : null}
 
                 {/* Independent per-source volume */}
                 <div className="flex items-center gap-2 border-t border-border-subtle pt-2.5">
@@ -528,8 +659,8 @@ export function MusicSourcesView() {
         )}
       </section>
 
-      {/* Section 4: Audio output device & Artwork cache */}
-      <section className="grid grid-cols-1 gap-4 border-t border-border-subtle pt-5 md:grid-cols-2">
+      {/* Section 4: Audio output device, Artwork cache, and Stream cache */}
+      <section className="grid grid-cols-1 gap-4 border-t border-border-subtle pt-5 md:grid-cols-3">
         <div className="flex flex-col gap-2.5 rounded-lg border border-border-subtle bg-bg/40 p-3.5">
           <div className="flex items-center justify-between gap-2">
             <h3 className="m-0 text-sm font-semibold text-text-primary">Output device</h3>
@@ -605,6 +736,29 @@ export function MusicSourcesView() {
             </p>
           ) : null}
         </div>
+
+        <div className="flex flex-col gap-2.5 rounded-lg border border-border-subtle bg-bg/40 p-3.5">
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <h3 className="m-0 text-sm font-semibold text-text-primary">Stream cache</h3>
+            <Button
+              variant="secondary"
+              size="sm"
+              disabled={clearingStreamCache || (streamCacheStats?.entryCount ?? 0) === 0}
+              onClick={() => setConfirmClearStreamCache(true)}
+            >
+              Clear stream cache
+            </Button>
+          </div>
+          <p className="m-0 text-xs text-text-secondary tabular-nums">
+            {streamCacheStats?.entryCount ?? 0}{' '}
+            {pluralize(streamCacheStats?.entryCount ?? 0, 'entry', 'entries')} ·{' '}
+            {formatBytes(streamCacheStats?.totalBytes)} /{' '}
+            {formatBytes(streamCacheStats?.maxBytes ?? 150 * 1024 * 1024)}
+          </p>
+          <p className="m-0 text-[11px] text-text-muted">
+            Temporary audio files only. Cleaned automatically on exit; stream URLs are never saved to SQLite.
+          </p>
+        </div>
       </section>
 
       <ConfirmDialog
@@ -625,6 +779,16 @@ export function MusicSourcesView() {
         destructive
         onConfirm={() => void handleConfirmClearCache()}
         onCancel={() => setConfirmClearCache(false)}
+      />
+
+      <ConfirmDialog
+        open={confirmClearStreamCache}
+        title="Clear stream cache?"
+        description="Removes temporary downloaded YouTube Music audio files and clears cached stream URLs in memory."
+        confirmLabel="Clear stream cache"
+        destructive
+        onConfirm={() => void handleConfirmClearStreamCache()}
+        onCancel={() => setConfirmClearStreamCache(false)}
       />
     </div>
   );

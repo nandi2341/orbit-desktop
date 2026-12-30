@@ -1,6 +1,6 @@
 import type { EntityId, EntityTimestamps, IsoTimestamp } from './common.ts';
 
-export type MusicSourceType = 'local' | 'spotify' | 'windows_media';
+export type MusicSourceType = 'local' | 'youtube_music' | 'spotify' | 'windows_media';
 
 export type MusicSourceStatus =
   | 'ready'

@@ -813,3 +813,245 @@ pub fn download_https_stream_to_file(
         )
     })
 }
+
+const MAX_THUMBNAIL_BYTES: usize = 5 * 1024 * 1024; // 5 MiB
+const THUMBNAIL_ALLOWED_SUFFIXES: &[&str] = &[".googleusercontent.com", ".ytimg.com", ".ggpht.com"];
+
+/// Upscales Google/YouTube Music square thumbnail URL size suffixes (e.g. `=w60-h60-l90-rj`
+/// or `=w120-h120-l90-rj`) to `=w544-h544` for crisp display in player and lightbox views.
+pub fn upscale_google_thumbnail_url(raw_url: &str) -> String {
+    let trimmed = raw_url.trim();
+    let lower = trimmed.to_ascii_lowercase();
+    if !(lower.contains("googleusercontent.com") || lower.contains("ggpht.com")) {
+        return trimmed.to_string();
+    }
+    if let Some(eq_idx) = trimmed.rfind("=w") {
+        let suffix = &trimmed[eq_idx + 2..];
+        if let Some(h_idx) = suffix.find("-h") {
+            let w_part = &suffix[..h_idx];
+            let after_h = &suffix[h_idx + 2..];
+            let h_digits_len = after_h.bytes().take_while(|b| b.is_ascii_digit()).count();
+            if !w_part.is_empty()
+                && w_part.bytes().all(|b| b.is_ascii_digit())
+                && h_digits_len > 0
+            {
+                let rest = &after_h[h_digits_len..];
+                return format!("{}=w544-h544{}", &trimmed[..eq_idx], rest);
+            }
+        }
+    }
+    trimmed.to_string()
+}
+
+/// Validates a YouTube Music thumbnail URL strictly (`https://`, port 443, official Google/YouTube
+/// image CDN subdomains only, no credentials/whitespace/control chars, rejects private/loopback DNS).
+pub fn validate_youtube_thumbnail_url(
+    raw_url: &str,
+    verify_dns: bool,
+) -> YouTubeResult<ValidatedProviderTarget> {
+    let trimmed = raw_url.trim();
+    if trimmed.is_empty() || trimmed.len() > MAX_STREAM_URL_LEN {
+        return Err(YouTubeError::new(
+            YouTubeErrorCode::SecurityRejected,
+            "Thumbnail URL is empty or exceeds maximum length.",
+        ));
+    }
+    if trimmed.bytes().any(|b| b <= 0x20 || b == 0x7F) {
+        return Err(YouTubeError::new(
+            YouTubeErrorCode::SecurityRejected,
+            "Thumbnail URL must not contain whitespace or control characters.",
+        ));
+    }
+    let Some(rest) = trimmed.strip_prefix("https://").or_else(|| {
+        let prefix = &trimmed[..trimmed.len().min(8)];
+        if prefix.eq_ignore_ascii_case("https://") {
+            Some(&trimmed[8..])
+        } else {
+            None
+        }
+    }) else {
+        return Err(YouTubeError::new(
+            YouTubeErrorCode::SecurityRejected,
+            "Thumbnail URL must use https://.",
+        ));
+    };
+
+    let authority = rest.split(['/', '?', '#']).next().unwrap_or("");
+    if authority.is_empty() || authority.contains('@') {
+        return Err(YouTubeError::new(
+            YouTubeErrorCode::SecurityRejected,
+            "Thumbnail URL host is missing or contains embedded credentials.",
+        ));
+    }
+    let (host_raw, port) = if let Some((h, p_str)) = authority.rsplit_once(':') {
+        let p = p_str.parse::<u16>().map_err(|_| {
+            YouTubeError::new(
+                YouTubeErrorCode::SecurityRejected,
+                "Invalid port in thumbnail URL.",
+            )
+        })?;
+        (h, p)
+    } else {
+        (authority, 443)
+    };
+    if port != 443 {
+        return Err(YouTubeError::new(
+            YouTubeErrorCode::SecurityRejected,
+            "Thumbnail URL must use standard HTTPS port 443.",
+        ));
+    }
+
+    let host = host_raw.to_ascii_lowercase();
+    let allowed = THUMBNAIL_ALLOWED_SUFFIXES
+        .iter()
+        .any(|sfx| host.ends_with(sfx) && host.len() > sfx.len());
+    if !allowed {
+        return Err(YouTubeError::new(
+            YouTubeErrorCode::SecurityRejected,
+            format!("Thumbnail host '{host}' is not an allowed Google/YouTube image host."),
+        ));
+    }
+
+    let pinned_ip = if verify_dns {
+        let addrs = (host.as_str(), port).to_socket_addrs().map_err(|_| {
+            YouTubeError::new(
+                YouTubeErrorCode::Network,
+                "Could not resolve thumbnail CDN host.",
+            )
+        })?;
+        let mut preferred_v4: Option<IpAddr> = None;
+        let mut preferred_v6: Option<IpAddr> = None;
+        for addr in addrs {
+            let ip = addr.ip();
+            if is_disallowed_ip(ip) {
+                return Err(YouTubeError::new(
+                    YouTubeErrorCode::SecurityRejected,
+                    "Thumbnail host resolved to a disallowed private or loopback IP.",
+                ));
+            }
+            match ip {
+                IpAddr::V4(_) if preferred_v4.is_none() => preferred_v4 = Some(ip),
+                IpAddr::V6(_) if preferred_v6.is_none() => preferred_v6 = Some(ip),
+                _ => {}
+            }
+        }
+        Some(preferred_v4.or(preferred_v6).ok_or_else(|| {
+            YouTubeError::new(
+                YouTubeErrorCode::Network,
+                "Thumbnail host resolved to no addresses.",
+            )
+        })?)
+    } else {
+        None
+    };
+
+    Ok(ValidatedProviderTarget {
+        url: trimmed.to_string(),
+        host,
+        port,
+        pinned_ip,
+    })
+}
+
+/// Downloads validated YouTube/Google thumbnail bytes over HTTPS with DNS pinning and a 5 MiB cap.
+pub fn download_youtube_thumbnail_bytes(
+    raw_url: &str,
+    token: &CancellationToken,
+) -> YouTubeResult<Vec<u8>> {
+    if token.is_cancelled() {
+        return Err(YouTubeError::new(
+            YouTubeErrorCode::Cancelled,
+            "Thumbnail download was cancelled.",
+        ));
+    }
+    let upscaled = upscale_google_thumbnail_url(raw_url);
+    let target = validate_youtube_thumbnail_url(&upscaled, true)?;
+
+    let mut cmd = Command::new(curl_executable());
+    apply_no_window(&mut cmd);
+    cmd.args([
+        "--silent",
+        "--show-error",
+        "--fail",
+        "--max-redirs",
+        "0",
+        "--proto",
+        "=https",
+        "--tlsv1.2",
+        "--connect-timeout",
+        "5",
+        "--max-time",
+        "12",
+    ]);
+    if let Some(ip) = target.pinned_ip {
+        let resolve_arg = format_curl_resolve_arg(&target.host, target.port, ip);
+        cmd.args(["--resolve", &resolve_arg]);
+    }
+    cmd.args(["--", &target.url]);
+    cmd.stdin(Stdio::null());
+    cmd.stdout(Stdio::piped());
+    cmd.stderr(Stdio::null());
+
+    let mut child = cmd.spawn().map_err(|_| {
+        YouTubeError::new(
+            YouTubeErrorCode::Network,
+            "Could not start curl for thumbnail download.",
+        )
+    })?;
+    let mut stdout = child.stdout.take().ok_or_else(|| {
+        YouTubeError::new(
+            YouTubeErrorCode::Network,
+            "Could not capture curl stdout for thumbnail download.",
+        )
+    })?;
+
+    let mut bytes = Vec::new();
+    let mut chunk = [0u8; READ_CHUNK_BYTES];
+    loop {
+        if token.is_cancelled() {
+            let _ = child.kill();
+            let _ = child.wait();
+            return Err(YouTubeError::new(
+                YouTubeErrorCode::Cancelled,
+                "Thumbnail download was cancelled.",
+            ));
+        }
+        match stdout.read(&mut chunk) {
+            Ok(0) => break,
+            Ok(n) => {
+                if bytes.len().saturating_add(n) > MAX_THUMBNAIL_BYTES {
+                    let _ = child.kill();
+                    let _ = child.wait();
+                    return Err(YouTubeError::new(
+                        YouTubeErrorCode::StreamTooLarge,
+                        "Thumbnail exceeded 5 MiB limit.",
+                    ));
+                }
+                bytes.extend_from_slice(&chunk[..n]);
+            }
+            Err(err) if err.kind() == std::io::ErrorKind::Interrupted => continue,
+            Err(_) => {
+                let _ = child.kill();
+                let _ = child.wait();
+                return Err(YouTubeError::new(
+                    YouTubeErrorCode::Network,
+                    "Failed reading thumbnail bytes.",
+                ));
+            }
+        }
+    }
+
+    let status = child.wait().map_err(|_| {
+        YouTubeError::new(
+            YouTubeErrorCode::Network,
+            "Could not determine thumbnail download exit status.",
+        )
+    })?;
+    if !status.success() || bytes.is_empty() {
+        return Err(YouTubeError::new(
+            YouTubeErrorCode::Network,
+            "Thumbnail download failed or returned empty data.",
+        ));
+    }
+    Ok(bytes)
+}

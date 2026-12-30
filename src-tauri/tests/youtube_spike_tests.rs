@@ -9,8 +9,10 @@ use orbit_lib::audio::{
 };
 use orbit_lib::lyrics::http::{CancellationToken, HttpResponse};
 use orbit_lib::youtube::{
-    detect_ytdlp_in_paths, extract_expire_unix, parse_duration_ms, parse_search_response,
-    parse_ytdlp_print_output, validate_googlevideo_url, validate_video_id, PostRequest,
+    detect_ytdlp_in_paths, extract_expire_unix, parse_album_browse_response,
+    parse_artist_browse_response, parse_duration_ms, parse_search_response,
+    parse_ytdlp_print_output, upscale_google_thumbnail_url, validate_browse_id,
+    validate_googlevideo_url, validate_video_id, validate_youtube_thumbnail_url, PostRequest,
     PostTransport, ResolvedAudioStream, StreamFileCache, StreamUrlCache, YouTubeErrorCode,
     YouTubeMusicSearchClient, YouTubeResult, YouTubeStreamResolver, DEFAULT_MAX_STREAM_CACHE_BYTES,
     DEFAULT_MAX_TRACK_BYTES,
@@ -467,4 +469,170 @@ fn live_spike_innertube_search_ytdlp_resolve_and_webm_opus_playback() {
     assert!(!audio_path.exists(), "temp stream file must be auto-cleaned on drop");
     let _ = std::fs::remove_dir_all(&cache_dir);
     println!("[SPIKE] Cleanup verified: zero leftover temp files.");
+}
+
+#[test]
+fn thumbnail_upscale_validation_and_browse_parsers_work() {
+    let raw = "https://yt3.googleusercontent.com/abc123=w60-h60-l90-rj";
+    assert_eq!(
+        upscale_google_thumbnail_url(raw),
+        "https://yt3.googleusercontent.com/abc123=w544-h544-l90-rj"
+    );
+    assert!(validate_youtube_thumbnail_url(raw, false).is_ok());
+    assert!(validate_youtube_thumbnail_url("https://i.ytimg.com/vi/lYBUbBu4W08/hqdefault.jpg", false).is_ok());
+    assert!(validate_youtube_thumbnail_url("https://lh3.googleusercontent.com/xyz=w120-h120", false).is_ok());
+    assert_eq!(
+        validate_youtube_thumbnail_url("https://evil.example.com/a.jpg", false)
+            .unwrap_err()
+            .code,
+        YouTubeErrorCode::SecurityRejected
+    );
+    assert_eq!(
+        validate_youtube_thumbnail_url("http://yt3.googleusercontent.com/a.jpg", false)
+            .unwrap_err()
+            .code,
+        YouTubeErrorCode::SecurityRejected
+    );
+
+    assert!(validate_browse_id("MPREb_dcYZhAh5urI").is_ok());
+    assert!(validate_browse_id("UCwZEU0wAwIyZb4x5G_KJp2w").is_ok());
+    assert!(validate_browse_id("../etc").is_err());
+
+    let album_json = serde_json::json!({
+        "contents": {
+            "twoColumnBrowseResultsRenderer": {
+                "tabs": [{
+                    "tabRenderer": {
+                        "content": {
+                            "sectionListRenderer": {
+                                "contents": [{
+                                    "musicResponsiveHeaderRenderer": {
+                                        "title": { "runs": [{ "text": "Whenever You Need Somebody" }] },
+                                        "subtitle": { "runs": [{ "text": "Album" }, { "text": " • " }, { "text": "1987" }] },
+                                        "straplineTextOne": {
+                                            "runs": [{
+                                                "text": "Rick Astley",
+                                                "navigationEndpoint": {
+                                                    "browseEndpoint": {
+                                                        "browseId": "UCwZEU0wAwIyZb4x5G_KJp2w",
+                                                        "browseEndpointContextSupportedConfigs": {
+                                                            "browseEndpointContextMusicConfig": { "pageType": "MUSIC_PAGE_TYPE_ARTIST" }
+                                                        }
+                                                    }
+                                                }
+                                            }]
+                                        },
+                                        "thumbnail": {
+                                            "musicThumbnailRenderer": {
+                                                "thumbnail": {
+                                                    "thumbnails": [{ "url": "https://yt3.googleusercontent.com/alb=w120-h120-l90-rj", "width": 120, "height": 120 }]
+                                                }
+                                            }
+                                        }
+                                    }
+                                }]
+                            }
+                        }
+                    }
+                }],
+                "secondaryContents": {
+                    "sectionListRenderer": {
+                        "contents": [{
+                            "musicShelfRenderer": {
+                                "contents": [{
+                                    "musicResponsiveListItemRenderer": {
+                                        "playlistItemData": { "videoId": "dQw4w9WgXcQ" },
+                                        "flexColumns": [{
+                                            "musicResponsiveListItemFlexColumnRenderer": {
+                                                "text": { "runs": [{ "text": "Never Gonna Give You Up" }] }
+                                            }
+                                        }],
+                                        "fixedColumns": [{
+                                            "musicResponsiveListItemFixedColumnRenderer": {
+                                                "text": { "runs": [{ "text": "3:34" }] }
+                                            }
+                                        }]
+                                    }
+                                }]
+                            }
+                        }]
+                    }
+                }
+            }
+        }
+    })
+    .to_string()
+    .into_bytes();
+
+    let album = parse_album_browse_response("MPREb_dcYZhAh5urI", &album_json).unwrap();
+    assert_eq!(album.title, "Whenever You Need Somebody");
+    assert_eq!(album.artist, "Rick Astley");
+    assert_eq!(album.artist_browse_id.as_deref(), Some("UCwZEU0wAwIyZb4x5G_KJp2w"));
+    assert_eq!(album.year.as_deref(), Some("1987"));
+    assert_eq!(
+        album.thumbnail_url.as_deref(),
+        Some("https://yt3.googleusercontent.com/alb=w544-h544-l90-rj")
+    );
+    assert_eq!(album.tracks.len(), 1);
+    assert_eq!(album.tracks[0].duration_ms, Some(214_000));
+
+    let artist_json = serde_json::json!({
+        "header": {
+            "musicImmersiveHeaderRenderer": {
+                "title": { "runs": [{ "text": "Rick Astley" }] },
+                "thumbnail": {
+                    "musicThumbnailRenderer": {
+                        "thumbnail": {
+                            "thumbnails": [{ "url": "https://yt3.googleusercontent.com/art=w120-h120", "width": 120, "height": 120 }]
+                        }
+                    }
+                }
+            }
+        },
+        "contents": {
+            "singleColumnBrowseResultsRenderer": {
+                "tabs": [{
+                    "tabRenderer": {
+                        "content": {
+                            "sectionListRenderer": {
+                                "contents": [{
+                                    "musicCarouselShelfRenderer": {
+                                        "header": {
+                                            "musicCarouselShelfBasicHeaderRenderer": {
+                                                "title": { "runs": [{ "text": "Albums" }] }
+                                            }
+                                        },
+                                        "contents": [{
+                                            "musicTwoRowItemRenderer": {
+                                                "title": { "runs": [{ "text": "Are We There Yet?" }] },
+                                                "subtitle": { "runs": [{ "text": "2023" }] },
+                                                "navigationEndpoint": {
+                                                    "browseEndpoint": { "browseId": "MPREb_Me5NUhDIBWQ" }
+                                                },
+                                                "thumbnailRenderer": {
+                                                    "musicThumbnailRenderer": {
+                                                        "thumbnail": {
+                                                            "thumbnails": [{ "url": "https://yt3.googleusercontent.com/aw=w120-h120", "width": 120, "height": 120 }]
+                                                        }
+                                                    }
+                                                }
+                                            }
+                                        }]
+                                    }
+                                }]
+                            }
+                        }
+                    }
+                }]
+            }
+        }
+    })
+    .to_string()
+    .into_bytes();
+
+    let artist = parse_artist_browse_response("UCwZEU0wAwIyZb4x5G_KJp2w", &artist_json).unwrap();
+    assert_eq!(artist.name, "Rick Astley");
+    assert_eq!(artist.albums.len(), 1);
+    assert_eq!(artist.albums[0].browse_id, "MPREb_Me5NUhDIBWQ");
+    assert_eq!(artist.albums[0].subtitle.as_deref(), Some("2023"));
 }

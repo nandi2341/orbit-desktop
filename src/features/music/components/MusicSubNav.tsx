@@ -68,10 +68,13 @@ export function MusicSubNav({
             collapsed ? 'justify-center' : 'justify-between',
           )}
         >
-          <div
-            title={activeSourceLabel}
+          <button
+            type="button"
+            onClick={() => onSelect('sources')}
+            title={`${activeSourceLabel} (open Music sources)`}
+            aria-label={`${activeSourceLabel}: open Music sources`}
             className={cn(
-              'flex min-w-0 items-center rounded-md border border-border-subtle bg-surface text-xs font-medium text-text-primary',
+              'flex min-w-0 cursor-pointer items-center rounded-md border border-border-subtle bg-surface text-xs font-medium text-text-primary transition-colors hover:border-accent-border hover:bg-surface-hover focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-focus-ring',
               collapsed ? 'h-8 w-8 justify-center p-0' : 'flex-1 gap-2 px-3 py-2',
             )}
           >
@@ -82,7 +85,7 @@ export function MusicSubNav({
               aria-hidden="true"
             />
             {!collapsed ? <span className="truncate">{activeSourceLabel}</span> : null}
-          </div>
+          </button>
 
           {!collapsed && onToggleCollapse ? (
             <Button

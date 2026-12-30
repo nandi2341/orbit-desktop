@@ -19,13 +19,50 @@ const EXPIRE_SAFETY_MARGIN_SECS: u64 = 60;
 const YTDLP_PRINT_TEMPLATE: &str =
     "%(format_id)s\t%(ext)s\t%(acodec)s\t%(abr)s\t%(filesize)s\t%(duration)s\t%(url)s";
 
-/// Checks whether `yt-dlp` is available in the process `PATH`.
+/// Checks whether `yt-dlp` is available in `PATH`, falling back on Windows to standard
+/// WinGet installation directories (`%LOCALAPPDATA%\Microsoft\WinGet\Links\yt-dlp.exe`
+/// and `%LOCALAPPDATA%\Microsoft\WinGet\Packages\yt-dlp.yt-dlp_*\yt-dlp.exe`).
 /// Returns `YouTubeErrorCode::YtdlpNotFound` (`YTDLP_NOT_FOUND`) when missing.
 pub fn detect_ytdlp_executable() -> YouTubeResult<PathBuf> {
-    let Some(path_var) = std::env::var_os("PATH") else {
-        return Err(YouTubeError::ytdlp_not_found());
+    if let Some(path_var) = std::env::var_os("PATH") {
+        if let Ok(found) = detect_ytdlp_in_paths(std::env::split_paths(&path_var)) {
+            return Ok(found);
+        }
+    }
+
+    #[cfg(target_os = "windows")]
+    {
+        let extra = winget_ytdlp_candidate_dirs();
+        if !extra.is_empty() {
+            if let Ok(found) = detect_ytdlp_in_paths(extra) {
+                return Ok(found);
+            }
+        }
+    }
+
+    Err(YouTubeError::ytdlp_not_found())
+}
+
+#[cfg(target_os = "windows")]
+pub fn winget_ytdlp_candidate_dirs() -> Vec<PathBuf> {
+    let mut dirs = Vec::new();
+    let Some(local_app_data) = std::env::var_os("LOCALAPPDATA").map(PathBuf::from) else {
+        return dirs;
     };
-    detect_ytdlp_in_paths(std::env::split_paths(&path_var))
+    let links_dir = local_app_data.join("Microsoft").join("WinGet").join("Links");
+    if links_dir.is_dir() {
+        dirs.push(links_dir);
+    }
+    let packages_dir = local_app_data.join("Microsoft").join("WinGet").join("Packages");
+    if let Ok(entries) = std::fs::read_dir(packages_dir) {
+        for entry in entries.flatten() {
+            let name = entry.file_name().to_string_lossy().to_ascii_lowercase();
+            if name.starts_with("yt-dlp.yt-dlp_") && entry.path().is_dir() {
+                dirs.push(entry.path());
+            }
+        }
+    }
+    dirs
 }
 
 /// Testable directory scan helper looking for `yt-dlp.exe` (Windows) or `yt-dlp`.
@@ -290,7 +327,18 @@ impl YouTubeStreamResolver {
             }
         } else {
             match detect_ytdlp_executable() {
-                Ok(p) => (Ok(p), Some("path".to_string())),
+                Ok(p) => {
+                    let src = if p
+                        .to_string_lossy()
+                        .to_ascii_lowercase()
+                        .contains("winget")
+                    {
+                        "winget"
+                    } else {
+                        "path"
+                    };
+                    (Ok(p), Some(src.to_string()))
+                }
                 Err(e) => (Err(e), None),
             }
         };

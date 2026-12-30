@@ -371,3 +371,65 @@ pub fn update_external_track_artwork_cache_key(
     .map_err(|err| AppError::from_sqlite(err, ENTITY))?;
     Ok(())
 }
+
+/// Raw row returned for recent played YouTube Music tracks (used to deduplicate Albums/Artists
+/// without requiring any schema migration beyond SQLite v8).
+#[derive(Debug, Clone)]
+pub struct PlayedYouTubeTrackRow {
+    pub track_id: String,
+    pub video_id: String,
+    pub title: String,
+    pub artist: String,
+    pub album: String,
+    pub thumbnail_url: Option<String>,
+    pub artwork_cache_key: Option<String>,
+    pub last_played_at: String,
+}
+
+pub fn list_played_youtube_tracks(
+    conn: &Connection,
+    limit: i64,
+) -> AppResult<Vec<PlayedYouTubeTrackRow>> {
+    let lim = limit.clamp(1, 200);
+    let mut stmt = conn
+        .prepare(
+            r#"
+            SELECT e.track_id, e.external_id, t.title, t.artist_name, t.album_title,
+                   e.thumbnail_url, COALESCE(e.artwork_cache_key, t.artwork_cache_key),
+                   COALESCE(rp.last_played_at, t.updated_at) AS last_played_at
+            FROM music_external_tracks e
+            INNER JOIN music_tracks t ON t.id = e.track_id
+            LEFT JOIN music_recently_played rp
+                ON rp.track_id = t.id AND rp.source_id = 'youtube_music'
+            WHERE e.provider = ?1
+              AND (
+                  rp.track_id IS NOT NULL
+                  OR EXISTS (SELECT 1 FROM music_playback_history h WHERE h.track_id = t.id)
+              )
+            ORDER BY last_played_at DESC, t.id ASC
+            LIMIT ?2
+            "#,
+        )
+        .map_err(|err| AppError::from_sqlite(err, ENTITY))?;
+
+    let rows = stmt
+        .query_map(params![YOUTUBE_MUSIC_SOURCE_ID, lim], |r| {
+            Ok(PlayedYouTubeTrackRow {
+                track_id: r.get(0)?,
+                video_id: r.get(1)?,
+                title: r.get(2)?,
+                artist: r.get(3)?,
+                album: r.get(4)?,
+                thumbnail_url: r.get(5)?,
+                artwork_cache_key: r.get(6)?,
+                last_played_at: r.get(7)?,
+            })
+        })
+        .map_err(|err| AppError::from_sqlite(err, ENTITY))?;
+
+    let mut out = Vec::new();
+    for r in rows {
+        out.push(r.map_err(|err| AppError::from_sqlite(err, ENTITY))?);
+    }
+    Ok(out)
+}

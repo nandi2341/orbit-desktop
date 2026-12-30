@@ -3,6 +3,7 @@ import { clampSeekMs, nextRepeatMode } from '../features/music/musicHelpers.ts';
 import { useAppStore } from '../stores/appStore.ts';
 import { useMusicLibraryStore } from '../stores/musicLibraryStore.ts';
 import { usePlaybackStore } from '../stores/playbackStore.ts';
+import { useYouTubeStore } from '../stores/youtubeStore.ts';
 
 function isEditableElement(target: EventTarget | null): boolean {
   if (!(target instanceof HTMLElement)) return false;
@@ -36,9 +37,18 @@ function hasOpenModalDialog(): boolean {
 export function toggleMusicOverlayView(target: 'lyrics' | 'queue'): void {
   const app = useAppStore.getState();
   const music = useMusicLibraryStore.getState();
-  const isOnLyrics = app.activeRoute === 'music' && music.activeSubView === 'lyrics';
-  const isOnQueue = app.activeRoute === 'music' && music.activeSubView === 'queue';
+  const yt = useYouTubeStore.getState();
+  const hasYouTubeOverlay = yt.browseTarget !== null;
+  const isOnLyrics =
+    app.activeRoute === 'music' && music.activeSubView === 'lyrics' && !hasYouTubeOverlay;
+  const isOnQueue =
+    app.activeRoute === 'music' && music.activeSubView === 'queue' && !hasYouTubeOverlay;
   const isCurrentlyOnTarget = target === 'lyrics' ? isOnLyrics : isOnQueue;
+
+  // Always dismiss any open YouTube Album/Artist detail overlay so Lyrics/Queue displays cleanly.
+  if (hasYouTubeOverlay) {
+    yt.closeBrowse();
+  }
 
   if (isCurrentlyOnTarget) {
     const ret = app.returnRoute;
@@ -61,8 +71,11 @@ export function toggleMusicOverlayView(target: 'lyrics' | 'queue'): void {
     return;
   }
 
-  // Keep existing returnRoute when switching directly between Lyrics and Queue.
-  if (!isOnLyrics && !isOnQueue) {
+  // Keep existing returnRoute when switching between Lyrics and Queue (even over a YouTube detail overlay).
+  const isUnderlyingOverlay =
+    app.activeRoute === 'music' &&
+    (music.activeSubView === 'lyrics' || music.activeSubView === 'queue');
+  if (!isUnderlyingOverlay) {
     app.setReturnRoute({
       route: app.activeRoute,
       musicSubView: app.activeRoute === 'music' ? music.activeSubView : undefined,

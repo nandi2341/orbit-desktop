@@ -95,6 +95,92 @@ pub struct YouTubeTrackMetadata {
     pub album: Option<String>,
     pub duration_ms: Option<u64>,
     pub thumbnail_url: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub album_browse_id: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub artist_browse_id: Option<String>,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
+#[serde(rename_all = "camelCase")]
+pub struct YouTubeTrackBrowseIds {
+    pub video_id: String,
+    pub album_browse_id: Option<String>,
+    pub artist_browse_id: Option<String>,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
+#[serde(rename_all = "camelCase")]
+pub struct YouTubeAlbumDetail {
+    pub browse_id: String,
+    pub title: String,
+    pub artist: String,
+    pub artist_browse_id: Option<String>,
+    pub year: Option<String>,
+    pub thumbnail_url: Option<String>,
+    pub tracks: Vec<YouTubeTrackMetadata>,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
+#[serde(rename_all = "camelCase")]
+pub struct YouTubeArtistReleaseSummary {
+    pub browse_id: String,
+    pub title: String,
+    pub subtitle: Option<String>,
+    pub thumbnail_url: Option<String>,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
+#[serde(rename_all = "camelCase")]
+pub struct YouTubeArtistDetail {
+    pub browse_id: String,
+    pub name: String,
+    pub thumbnail_url: Option<String>,
+    pub top_songs: Vec<YouTubeTrackMetadata>,
+    pub albums: Vec<YouTubeArtistReleaseSummary>,
+    pub singles: Vec<YouTubeArtistReleaseSummary>,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
+#[serde(rename_all = "camelCase")]
+pub struct RecentYouTubeAlbumSummary {
+    pub key: String,
+    pub title: String,
+    pub artist: String,
+    pub browse_id: Option<String>,
+    pub artist_browse_id: Option<String>,
+    pub artwork_cache_key: Option<String>,
+    pub thumbnail_url: Option<String>,
+    pub track_count: usize,
+    pub last_played_at: String,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
+#[serde(rename_all = "camelCase")]
+pub struct RecentYouTubeArtistSummary {
+    pub key: String,
+    pub name: String,
+    pub browse_id: Option<String>,
+    pub artwork_cache_key: Option<String>,
+    pub thumbnail_url: Option<String>,
+    pub track_count: usize,
+    pub last_played_at: String,
+}
+
+/// Validates an InnerTube browse ID (`MPREb_...`, `UC...`, etc.) strictly.
+pub fn validate_browse_id(raw: &str) -> YouTubeResult<String> {
+    let trimmed = raw.trim();
+    if !(6..=64).contains(&trimmed.len())
+        || !trimmed
+            .bytes()
+            .all(|b| b.is_ascii_alphanumeric() || b == b'-' || b == b'_')
+    {
+        return Err(YouTubeError::new(
+            YouTubeErrorCode::InvalidVideoId,
+            "Invalid YouTube Music browse ID.",
+        ));
+    }
+    Ok(trimmed.to_string())
 }
 
 /// Ephemeral resolved audio stream URL + format metadata.

@@ -7,6 +7,11 @@ export {
 } from './musicEvents.ts';
 
 export { createLyricsClient, type LyricsClient } from './lyricsClient.ts';
+export { createYouTubeClient, type YouTubeClient } from './youtubeClient.ts';
+export {
+  createInMemoryYouTubeClient,
+  type InMemoryYouTubeAdapterOptions,
+} from './in-memory/youtubeAdapter.ts';
 
 export {
   ARTWORK_CACHE_MAX_BYTES,

@@ -16,6 +16,8 @@ import {
   type InMemoryAdapterOptions,
 } from './in-memory/index.ts';
 import { createMediaClient, type MediaClient } from './mediaClient.ts';
+import { createYouTubeClient, type YouTubeClient } from './youtubeClient.ts';
+import { createInMemoryYouTubeClient } from './in-memory/youtubeAdapter.ts';
 import {
   createInMemoryMusicEventBus,
   createTauriMusicEventBus,
@@ -63,6 +65,7 @@ export interface ServiceRegistry {
   readonly scanner: ScannerClient;
   readonly media: MediaClient;
   readonly lyrics: LyricsClient;
+  readonly youtube: YouTubeClient;
   readonly musicEvents: MusicEventBus;
   readonly settings: SettingsRepository;
   readonly themes: ThemesRepository;
@@ -84,6 +87,7 @@ export function createInMemoryServiceRegistry(
   const scanner = createInMemoryScannerClient(music, musicEvents, adapterOptions.now);
   const media = createInMemoryMediaClient(music);
   const lyrics = createInMemoryLyricsClient(adapterOptions.now);
+  const youtube = createInMemoryYouTubeClient({ clock: adapterOptions.now });
   return {
     persistenceMode: 'memory',
     notes: createInMemoryNotesRepository(adapterOptions),
@@ -95,6 +99,7 @@ export function createInMemoryServiceRegistry(
     scanner,
     media,
     lyrics,
+    youtube,
     musicEvents,
     settings: createInMemorySettingsRepository(adapterOptions),
     themes: createInMemoryThemesRepository(initialThemes),
@@ -115,6 +120,7 @@ export function createSqliteServiceRegistry(
     scanner: createScannerClient(invoker),
     media: createMediaClient(invoker),
     lyrics: createLyricsClient(invoker),
+    youtube: createYouTubeClient(invoker),
     musicEvents: createTauriMusicEventBus(),
     settings: createSqliteSettingsRepository(invoker),
     themes: createSqliteThemesRepository(invoker),

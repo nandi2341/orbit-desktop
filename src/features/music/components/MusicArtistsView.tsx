@@ -11,13 +11,38 @@ import { Badge, Button } from '../../../components/ui/index.ts';
 import { getServices, isRepositoryError } from '../../../services/index.ts';
 import { DEFAULT_LIBRARY_PAGE_SIZE, useMusicLibraryStore } from '../../../stores/musicLibraryStore.ts';
 import { usePlaybackStore } from '../../../stores/playbackStore.ts';
+import { useYouTubeStore } from '../../../stores/youtubeStore.ts';
 import type {
   MusicAlbumSummary,
   MusicArtistSummary,
   MusicSortDirection,
   MusicTrack,
 } from '../../../types/index.ts';
+import { cn } from '../../../utils/cn.ts';
 import { pluralize } from '../musicHelpers.ts';
+
+type CatalogSourceTab = 'local' | 'youtube_music';
+const ARTISTS_TAB_STORAGE_KEY = 'orbit.music.artistsSourceTab';
+
+function readArtistsSourceTab(): CatalogSourceTab {
+  try {
+    if (typeof window === 'undefined' || !window.localStorage) return 'local';
+    return window.localStorage.getItem(ARTISTS_TAB_STORAGE_KEY) === 'youtube_music'
+      ? 'youtube_music'
+      : 'local';
+  } catch {
+    return 'local';
+  }
+}
+
+function writeArtistsSourceTab(tab: CatalogSourceTab): void {
+  try {
+    if (typeof window === 'undefined' || !window.localStorage) return;
+    window.localStorage.setItem(ARTISTS_TAB_STORAGE_KEY, tab);
+  } catch {
+    // Ignore storage errors.
+  }
+}
 import { ArtistArtworkModal } from './ArtistArtworkModal.tsx';
 import { CollectionMoreMenu } from './MoreActionsMenu.tsx';
 import { MusicArtwork } from './MusicArtwork.tsx';
@@ -109,6 +134,14 @@ export function MusicArtistsView({ onEditMetadata }: MusicArtistsViewProps = {})
   const enqueuePriority = usePlaybackStore((s) => s.enqueuePriority);
   const enqueueRegular = usePlaybackStore((s) => s.enqueueRegular);
 
+  const recentYtArtists = useYouTubeStore((s) => s.recentArtists);
+  const recentYtLoading = useYouTubeStore((s) => s.recentArtistsLoading);
+  const recentYtError = useYouTubeStore((s) => s.recentError);
+  const loadRecentYtArtists = useYouTubeStore((s) => s.loadRecentArtists);
+  const openYouTubeArtist = useYouTubeStore((s) => s.openArtist);
+  const requestYouTubeSearch = useYouTubeStore((s) => s.requestYouTubeSearch);
+
+  const [sourceTab, setSourceTab] = useState<CatalogSourceTab>(() => readArtistsSourceTab());
   const [selectedArtist, setSelectedArtist] = useState<MusicArtistSummary | null>(null);
   const [artistAlbums, setArtistAlbums] = useState<MusicAlbumSummary[]>([]);
   const [artistTracks, setArtistTracks] = useState<MusicTrack[]>([]);
@@ -117,6 +150,20 @@ export function MusicArtistsView({ onEditMetadata }: MusicArtistsViewProps = {})
   const [editingArtwork, setEditingArtwork] = useState(false);
   const [sortPrefs, setSortPrefs] = useState<ArtistDetailSortPrefs>(() => readSortPrefs());
   const reqSeqRef = useRef(0);
+
+  function switchSourceTab(next: CatalogSourceTab) {
+    setSourceTab(next);
+    writeArtistsSourceTab(next);
+    if (next === 'youtube_music') {
+      void loadRecentYtArtists();
+    }
+  }
+
+  useEffect(() => {
+    if (sourceTab === 'youtube_music') {
+      void loadRecentYtArtists();
+    }
+  }, [sourceTab, loadRecentYtArtists]);
 
   function updateSortPrefs(patch: Partial<ArtistDetailSortPrefs>) {
     setSortPrefs((prev) => {
@@ -534,15 +581,143 @@ export function MusicArtistsView({ onEditMetadata }: MusicArtistsViewProps = {})
 
   return (
     <div className="flex flex-col gap-4">
-      <div>
-        <h2 className="m-0 text-xl font-bold tracking-[-0.02em] text-text-primary">Artists</h2>
-        <p className="mt-1 mb-0 text-xs text-text-secondary tabular-nums">
-          {artistsPage.total} {pluralize(artistsPage.total, 'artist')}
-          {artistsPage.items.length < artistsPage.total
-            ? ` (showing ${artistsPage.items.length})`
-            : ''}
-        </p>
+      <div className="flex flex-wrap items-start justify-between gap-3">
+        <div>
+          <h2 className="m-0 text-xl font-bold tracking-[-0.02em] text-text-primary">Artists</h2>
+          <p className="mt-1 mb-0 text-xs text-text-secondary tabular-nums">
+            {sourceTab === 'local' ? (
+              <>
+                {artistsPage.total} {pluralize(artistsPage.total, 'artist')}
+                {artistsPage.items.length < artistsPage.total
+                  ? ` (showing ${artistsPage.items.length})`
+                  : ''}
+              </>
+            ) : (
+              'Recently played on YouTube Music (up to 20)'
+            )}
+          </p>
+        </div>
+
+        <div
+          role="tablist"
+          aria-label="Artists source"
+          className="flex shrink-0 items-center rounded-md border border-border-subtle bg-bg/70 p-0.5"
+        >
+          <button
+            type="button"
+            role="tab"
+            aria-selected={sourceTab === 'local'}
+            onClick={() => switchSourceTab('local')}
+            className={cn(
+              'rounded-sm px-2.5 py-1 text-[11px] font-medium transition-colors focus-visible:outline-2 focus-visible:outline-focus-ring',
+              sourceTab === 'local'
+                ? 'bg-surface-elevated text-text-primary'
+                : 'text-text-muted hover:text-text-primary',
+            )}
+          >
+            Local
+          </button>
+          <button
+            type="button"
+            role="tab"
+            aria-selected={sourceTab === 'youtube_music'}
+            onClick={() => switchSourceTab('youtube_music')}
+            className={cn(
+              'rounded-sm px-2.5 py-1 text-[11px] font-medium whitespace-nowrap transition-colors focus-visible:outline-2 focus-visible:outline-focus-ring',
+              sourceTab === 'youtube_music'
+                ? 'bg-accent-soft text-accent'
+                : 'text-text-muted hover:text-text-primary',
+            )}
+          >
+            YouTube Music
+          </button>
+        </div>
       </div>
+
+      {sourceTab === 'youtube_music' ? (
+        <>
+          {recentYtError ? (
+            <div
+              role="alert"
+              className="flex flex-wrap items-center justify-between gap-2 rounded-lg border border-danger-border bg-danger-soft px-3.5 py-2.5 text-xs text-danger"
+            >
+              <span className="flex items-center gap-2">
+                <AlertCircle size={14} strokeWidth={2} aria-hidden="true" />
+                <span>{recentYtError}</span>
+              </span>
+              <Button variant="secondary" size="sm" onClick={() => void loadRecentYtArtists()}>
+                Retry
+              </Button>
+            </div>
+          ) : null}
+
+          {recentYtLoading && recentYtArtists.length === 0 ? (
+            <div role="status" className="py-12 text-center text-sm text-text-muted">
+              Loading recent YouTube Music artists...
+            </div>
+          ) : null}
+
+          {!recentYtLoading && recentYtArtists.length === 0 && !recentYtError ? (
+            <div className="flex flex-col items-center justify-center gap-2 rounded-lg border border-border-subtle bg-bg/40 px-6 py-12 text-center">
+              <Users size={28} strokeWidth={1.6} className="text-text-muted" aria-hidden="true" />
+              <h3 className="m-0 text-sm font-semibold text-text-primary">
+                No recent YouTube Music artists yet
+              </h3>
+              <p className="m-0 max-w-sm text-xs text-text-secondary">
+                Play songs from the YouTube Music search tab to see their artists here (up to 20).
+              </p>
+              <Button
+                variant="secondary"
+                size="sm"
+                onClick={() => requestYouTubeSearch('Top Songs')}
+              >
+                Search YouTube Music
+              </Button>
+            </div>
+          ) : null}
+
+          {recentYtArtists.length > 0 ? (
+            <div
+              className="grid grid-cols-2 gap-3 sm:grid-cols-3 md:grid-cols-4 lg:grid-cols-5 xl:grid-cols-6"
+              role="list"
+              aria-label="Recent YouTube Music artists"
+            >
+              {recentYtArtists.map((art) => (
+                <button
+                  key={art.key}
+                  type="button"
+                  role="listitem"
+                  onClick={() => {
+                    if (art.browseId) {
+                      void openYouTubeArtist(art.browseId);
+                    } else {
+                      requestYouTubeSearch(art.name);
+                    }
+                  }}
+                  className="flex cursor-pointer flex-col items-center gap-2 rounded-lg border border-transparent p-2.5 text-center transition-colors duration-[var(--duration-fast)] hover:border-border-subtle hover:bg-surface-hover focus-visible:outline-2 focus-visible:outline-focus-ring"
+                >
+                  <MusicArtwork
+                    src={art.thumbnailUrl}
+                    cacheKey={art.artworkCacheKey}
+                    alt={`${art.name} photo`}
+                    size="card"
+                    className="rounded-pill"
+                  />
+                  <div className="w-full min-w-0">
+                    <div className="truncate text-xs font-semibold text-text-primary">
+                      {art.name}
+                    </div>
+                    <div className="truncate text-[11px] text-text-muted tabular-nums">
+                      {art.trackCount} {pluralize(art.trackCount, 'song')} played
+                    </div>
+                  </div>
+                </button>
+              ))}
+            </div>
+          ) : null}
+        </>
+      ) : (
+        <>
 
       {error ? (
         <div
@@ -648,6 +823,8 @@ export function MusicArtistsView({ onEditMetadata }: MusicArtistsViewProps = {})
           </Button>
         </div>
       ) : null}
+        </>
+      )}
     </div>
   );
 }

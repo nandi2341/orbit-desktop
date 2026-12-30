@@ -4,8 +4,33 @@ import { Button } from '../../../components/ui/index.ts';
 import { getServices, isRepositoryError } from '../../../services/index.ts';
 import { DEFAULT_LIBRARY_PAGE_SIZE, useMusicLibraryStore } from '../../../stores/musicLibraryStore.ts';
 import { usePlaybackStore } from '../../../stores/playbackStore.ts';
+import { useYouTubeStore } from '../../../stores/youtubeStore.ts';
 import type { MusicAlbumSummary, MusicTrack } from '../../../types/index.ts';
+import { cn } from '../../../utils/cn.ts';
 import { buildArtworkUrl, pluralize } from '../musicHelpers.ts';
+
+type CatalogSourceTab = 'local' | 'youtube_music';
+const ALBUMS_TAB_STORAGE_KEY = 'orbit.music.albumsSourceTab';
+
+function readAlbumsSourceTab(): CatalogSourceTab {
+  try {
+    if (typeof window === 'undefined' || !window.localStorage) return 'local';
+    return window.localStorage.getItem(ALBUMS_TAB_STORAGE_KEY) === 'youtube_music'
+      ? 'youtube_music'
+      : 'local';
+  } catch {
+    return 'local';
+  }
+}
+
+function writeAlbumsSourceTab(tab: CatalogSourceTab): void {
+  try {
+    if (typeof window === 'undefined' || !window.localStorage) return;
+    window.localStorage.setItem(ALBUMS_TAB_STORAGE_KEY, tab);
+  } catch {
+    // Ignore storage errors.
+  }
+}
 import { ArtworkLightbox } from './ArtworkLightbox.tsx';
 import { CollectionMoreMenu } from './MoreActionsMenu.tsx';
 import { MusicArtwork } from './MusicArtwork.tsx';
@@ -38,12 +63,34 @@ export function MusicAlbumsView({ onEditMetadata }: MusicAlbumsViewProps = {}) {
   const enqueuePriority = usePlaybackStore((s) => s.enqueuePriority);
   const enqueueRegular = usePlaybackStore((s) => s.enqueueRegular);
 
+  const recentYtAlbums = useYouTubeStore((s) => s.recentAlbums);
+  const recentYtLoading = useYouTubeStore((s) => s.recentAlbumsLoading);
+  const recentYtError = useYouTubeStore((s) => s.recentError);
+  const loadRecentYtAlbums = useYouTubeStore((s) => s.loadRecentAlbums);
+  const openYouTubeAlbum = useYouTubeStore((s) => s.openAlbum);
+  const requestYouTubeSearch = useYouTubeStore((s) => s.requestYouTubeSearch);
+
+  const [sourceTab, setSourceTab] = useState<CatalogSourceTab>(() => readAlbumsSourceTab());
   const [selectedAlbum, setSelectedAlbum] = useState<MusicAlbumSummary | null>(null);
   const [albumTracks, setAlbumTracks] = useState<MusicTrack[]>([]);
   const [detailLoading, setDetailLoading] = useState(false);
   const [detailError, setDetailError] = useState<string | null>(null);
   const [lightboxOpen, setLightboxOpen] = useState(false);
   const reqSeqRef = useRef(0);
+
+  function switchSourceTab(next: CatalogSourceTab) {
+    setSourceTab(next);
+    writeAlbumsSourceTab(next);
+    if (next === 'youtube_music') {
+      void loadRecentYtAlbums();
+    }
+  }
+
+  useEffect(() => {
+    if (sourceTab === 'youtube_music') {
+      void loadRecentYtAlbums();
+    }
+  }, [sourceTab, loadRecentYtAlbums]);
 
   async function openAlbum(album: MusicAlbumSummary) {
     const seq = ++reqSeqRef.current;
@@ -245,15 +292,141 @@ export function MusicAlbumsView({ onEditMetadata }: MusicAlbumsViewProps = {}) {
 
   return (
     <div className="flex flex-col gap-4">
-      <div>
-        <h2 className="m-0 text-xl font-bold tracking-[-0.02em] text-text-primary">Albums</h2>
-        <p className="mt-1 mb-0 text-xs text-text-secondary tabular-nums">
-          {albumsPage.total} {pluralize(albumsPage.total, 'album')}
-          {albumsPage.items.length < albumsPage.total
-            ? ` (showing ${albumsPage.items.length})`
-            : ''}
-        </p>
+      <div className="flex flex-wrap items-start justify-between gap-3">
+        <div>
+          <h2 className="m-0 text-xl font-bold tracking-[-0.02em] text-text-primary">Albums</h2>
+          <p className="mt-1 mb-0 text-xs text-text-secondary tabular-nums">
+            {sourceTab === 'local' ? (
+              <>
+                {albumsPage.total} {pluralize(albumsPage.total, 'album')}
+                {albumsPage.items.length < albumsPage.total
+                  ? ` (showing ${albumsPage.items.length})`
+                  : ''}
+              </>
+            ) : (
+              'Recently played on YouTube Music (up to 20)'
+            )}
+          </p>
+        </div>
+
+        <div
+          role="tablist"
+          aria-label="Albums source"
+          className="flex shrink-0 items-center rounded-md border border-border-subtle bg-bg/70 p-0.5"
+        >
+          <button
+            type="button"
+            role="tab"
+            aria-selected={sourceTab === 'local'}
+            onClick={() => switchSourceTab('local')}
+            className={cn(
+              'rounded-sm px-2.5 py-1 text-[11px] font-medium transition-colors focus-visible:outline-2 focus-visible:outline-focus-ring',
+              sourceTab === 'local'
+                ? 'bg-surface-elevated text-text-primary'
+                : 'text-text-muted hover:text-text-primary',
+            )}
+          >
+            Local
+          </button>
+          <button
+            type="button"
+            role="tab"
+            aria-selected={sourceTab === 'youtube_music'}
+            onClick={() => switchSourceTab('youtube_music')}
+            className={cn(
+              'rounded-sm px-2.5 py-1 text-[11px] font-medium whitespace-nowrap transition-colors focus-visible:outline-2 focus-visible:outline-focus-ring',
+              sourceTab === 'youtube_music'
+                ? 'bg-accent-soft text-accent'
+                : 'text-text-muted hover:text-text-primary',
+            )}
+          >
+            YouTube Music
+          </button>
+        </div>
       </div>
+
+      {sourceTab === 'youtube_music' ? (
+        <>
+          {recentYtError ? (
+            <div
+              role="alert"
+              className="flex flex-wrap items-center justify-between gap-2 rounded-lg border border-danger-border bg-danger-soft px-3.5 py-2.5 text-xs text-danger"
+            >
+              <span className="flex items-center gap-2">
+                <AlertCircle size={14} strokeWidth={2} aria-hidden="true" />
+                <span>{recentYtError}</span>
+              </span>
+              <Button variant="secondary" size="sm" onClick={() => void loadRecentYtAlbums()}>
+                Retry
+              </Button>
+            </div>
+          ) : null}
+
+          {recentYtLoading && recentYtAlbums.length === 0 ? (
+            <div role="status" className="py-12 text-center text-sm text-text-muted">
+              Loading recent YouTube Music albums...
+            </div>
+          ) : null}
+
+          {!recentYtLoading && recentYtAlbums.length === 0 && !recentYtError ? (
+            <div className="flex flex-col items-center justify-center gap-2 rounded-lg border border-border-subtle bg-bg/40 px-6 py-12 text-center">
+              <Disc3 size={28} strokeWidth={1.6} className="text-text-muted" aria-hidden="true" />
+              <h3 className="m-0 text-sm font-semibold text-text-primary">
+                No recent YouTube Music albums yet
+              </h3>
+              <p className="m-0 max-w-sm text-xs text-text-secondary">
+                Play songs from the YouTube Music search tab to see their albums here (up to 20).
+              </p>
+              <Button
+                variant="secondary"
+                size="sm"
+                onClick={() => requestYouTubeSearch('Top Songs')}
+              >
+                Search YouTube Music
+              </Button>
+            </div>
+          ) : null}
+
+          {recentYtAlbums.length > 0 ? (
+            <div
+              className="grid grid-cols-2 gap-3 sm:grid-cols-3 md:grid-cols-4 lg:grid-cols-5 xl:grid-cols-6"
+              role="list"
+              aria-label="Recent YouTube Music albums"
+            >
+              {recentYtAlbums.map((alb) => (
+                <button
+                  key={alb.key}
+                  type="button"
+                  role="listitem"
+                  onClick={() => {
+                    if (alb.browseId) {
+                      void openYouTubeAlbum(alb.browseId);
+                    } else {
+                      requestYouTubeSearch(`${alb.title} ${alb.artist}`);
+                    }
+                  }}
+                  className="flex cursor-pointer flex-col gap-2 rounded-lg border border-transparent p-2 text-left transition-colors duration-[var(--duration-fast)] hover:border-border-subtle hover:bg-surface-hover focus-visible:outline-2 focus-visible:outline-focus-ring"
+                >
+                  <MusicArtwork
+                    src={alb.thumbnailUrl}
+                    cacheKey={alb.artworkCacheKey}
+                    alt={`${alb.title} cover`}
+                    size="card"
+                    variant="album"
+                  />
+                  <div className="min-w-0">
+                    <div className="truncate text-xs font-semibold text-text-primary">
+                      {alb.title}
+                    </div>
+                    <div className="truncate text-[11px] text-text-muted">{alb.artist}</div>
+                  </div>
+                </button>
+              ))}
+            </div>
+          ) : null}
+        </>
+      ) : (
+        <>
 
       {error ? (
         <div
@@ -362,6 +535,8 @@ export function MusicAlbumsView({ onEditMetadata }: MusicAlbumsViewProps = {}) {
           </Button>
         </div>
       ) : null}
+        </>
+      )}
     </div>
   );
 }

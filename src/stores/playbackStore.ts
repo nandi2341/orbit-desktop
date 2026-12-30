@@ -6,9 +6,10 @@ import {
   readVolumePrefs,
   writeVolumePrefs,
 } from '../utils/volumePrefs.ts';
-import type {
-  AudioDeviceInfo,
-  AudioEngineSnapshot,
+import {
+  isYouTubeTrackId,
+  type AudioDeviceInfo,
+  type AudioEngineSnapshot,
   EntityId,
   MusicSourceRecord,
   NavigationHistoryEntry,
@@ -618,6 +619,54 @@ export const usePlaybackStore = create<PlaybackState>((set, get) => ({
     if (!trackId) {
       set({ currentTrackArtwork: null });
       return;
+    }
+    if (isYouTubeTrackId(trackId)) {
+      try {
+        const services = getServices();
+        // Prefer local artwork_cache custom protocol (crisp 544x544, zero CSP/offline issues).
+        const resolved = await services.media.resolveTrackArtwork(trackId).catch(() => null);
+        if (reqId !== artworkSeq) return;
+        if (resolved && !resolved.isPlaceholder && resolved.protocolUrl) {
+          set({ currentTrackArtwork: resolved });
+          return;
+        }
+        // If not yet cached locally, ask Rust backend to fetch & cache it now.
+        const cachedKey = await services.youtube.ensureArtwork(trackId).catch(() => null);
+        if (reqId !== artworkSeq) return;
+        if (cachedKey) {
+          const reResolved = await services.media.resolveTrackArtwork(trackId).catch(() => null);
+          if (reqId !== artworkSeq) return;
+          if (reResolved && !reResolved.isPlaceholder && reResolved.protocolUrl) {
+            set({ currentTrackArtwork: reResolved });
+            return;
+          }
+        }
+        // Fallback to direct HTTPS thumbnail URL allowed by strict CSP img-src.
+        const ext = await services.youtube.getExternalTrack(trackId);
+        if (reqId !== artworkSeq) return;
+        if (ext?.thumbnailUrl) {
+          set({
+            currentTrackArtwork: {
+              trackId,
+              origin: 'track',
+              cacheKey: ext.artworkCacheKey,
+              protocolUrl: ext.thumbnailUrl,
+              mimeType: null,
+              byteSize: null,
+              widthPx: null,
+              heightPx: null,
+              isPlaceholder: false,
+            },
+          });
+          return;
+        }
+        set({ currentTrackArtwork: null });
+        return;
+      } catch {
+        if (reqId !== artworkSeq) return;
+        set({ currentTrackArtwork: null });
+        return;
+      }
     }
     try {
       const resolved = await getServices().media.resolveTrackArtwork(trackId);

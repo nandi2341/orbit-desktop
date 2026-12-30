@@ -8,6 +8,7 @@ import {
 } from 'react';
 import { createPortal } from 'react-dom';
 import {
+  Disc3,
   Heart,
   ListEnd,
   ListPlus,
@@ -15,12 +16,17 @@ import {
   MoreVertical,
   Play,
   SlidersHorizontal,
+  UserRound,
 } from 'lucide-react';
 import { useMusicLibraryStore } from '../../../stores/musicLibraryStore.ts';
 import { usePlaybackStore } from '../../../stores/playbackStore.ts';
-import type { MusicTrack } from '../../../types/index.ts';
+import { isYouTubeTrackId, type MusicTrack } from '../../../types/index.ts';
 import { cn } from '../../../utils/cn.ts';
 import { MUSIC_FILE_STATUS_META } from '../musicHelpers.ts';
+import {
+  navigateToTrackAlbumById,
+  navigateToTrackArtistById,
+} from '../navigationHelpers.ts';
 import { AddToPlaylistMenu } from './AddToPlaylistMenu.tsx';
 
 function computePortalCoords(
@@ -189,7 +195,8 @@ export function TrackMoreMenu({
   preferredPlacement = 'bottom',
   className,
 }: {
-  track: Pick<MusicTrack, 'id' | 'title' | 'isFavorite' | 'fileStatus'>;
+  track: Pick<MusicTrack, 'id' | 'title' | 'isFavorite' | 'fileStatus'> &
+    Partial<Pick<MusicTrack, 'albumId' | 'artistId' | 'albumTitle' | 'artistName'>>;
   onEditMetadata?: (trackId: string) => void;
   onFavoriteToggled?: (trackId: string, nextFav: boolean) => void;
   preferredPlacement?: 'bottom' | 'top';
@@ -203,6 +210,9 @@ export function TrackMoreMenu({
   const enqueuePriority = usePlaybackStore((s) => s.enqueuePriority);
   const enqueueRegular = usePlaybackStore((s) => s.enqueueRegular);
   const playable = MUSIC_FILE_STATUS_META[track.fileStatus].playable;
+  const isYt = isYouTubeTrackId(track.id);
+  const canGoToAlbum = isYt || Boolean(track.albumId);
+  const canGoToArtist = isYt || Boolean(track.artistId);
 
   function close() {
     setOpen(false);
@@ -304,18 +314,66 @@ export function TrackMoreMenu({
             <button
               type="button"
               role="menuitem"
-              onClick={() => setMode('playlist')}
+              onClick={(e) => {
+                e.stopPropagation();
+                setMode('playlist');
+              }}
               className="flex w-full items-center gap-2 rounded-md px-2.5 py-1.5 text-left hover:bg-surface-hover"
             >
               <ListPlus size={13} strokeWidth={1.9} className="text-text-muted" aria-hidden="true" />
               <span>Add to playlist</span>
             </button>
 
+            {canGoToArtist || canGoToAlbum ? (
+              <div className="my-0.5 h-px bg-border-subtle" role="separator" />
+            ) : null}
+
+            {canGoToArtist ? (
+              <button
+                type="button"
+                role="menuitem"
+                onClick={(e) => {
+                  e.stopPropagation();
+                  close();
+                  void navigateToTrackArtistById(track.id, {
+                    artistId: track.artistId,
+                    title: track.title,
+                    artist: track.artistName,
+                  });
+                }}
+                className="flex w-full items-center gap-2 rounded-md px-2.5 py-1.5 text-left hover:bg-surface-hover"
+              >
+                <UserRound size={13} strokeWidth={1.9} className="text-text-muted" aria-hidden="true" />
+                <span>Go to artist</span>
+              </button>
+            ) : null}
+
+            {canGoToAlbum ? (
+              <button
+                type="button"
+                role="menuitem"
+                onClick={(e) => {
+                  e.stopPropagation();
+                  close();
+                  void navigateToTrackAlbumById(track.id, {
+                    albumId: track.albumId,
+                    title: track.title,
+                    artist: track.artistName,
+                  });
+                }}
+                className="flex w-full items-center gap-2 rounded-md px-2.5 py-1.5 text-left hover:bg-surface-hover"
+              >
+                <Disc3 size={13} strokeWidth={1.9} className="text-text-muted" aria-hidden="true" />
+                <span>Go to album</span>
+              </button>
+            ) : null}
+
             {onEditMetadata ? (
               <button
                 type="button"
                 role="menuitem"
-                onClick={() => {
+                onClick={(e) => {
+                  e.stopPropagation();
                   onEditMetadata(track.id);
                   close();
                 }}

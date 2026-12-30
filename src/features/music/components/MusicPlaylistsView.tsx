@@ -17,6 +17,7 @@ import { Badge, Button } from '../../../components/ui/index.ts';
 import { usePointerReorder } from '../../../hooks/usePointerReorder.ts';
 import { useMusicLibraryStore } from '../../../stores/musicLibraryStore.ts';
 import { usePlaybackStore } from '../../../stores/playbackStore.ts';
+import { isYouTubeTrackId } from '../../../types/index.ts';
 import { cn } from '../../../utils/cn.ts';
 import { formatDurationMs, moveItem, pluralize } from '../musicHelpers.ts';
 import { ConfirmDialog } from './ConfirmDialog.tsx';
@@ -372,6 +373,9 @@ export function MusicPlaylistsView() {
                         >
                           {entry.snapshotTitle}
                         </span>
+                        {isYouTubeTrackId(entry.trackId) ? (
+                          <Badge tone="accent">YouTube Music</Badge>
+                        ) : null}
                         {entry.availability !== 'ready' ? (
                           <Badge tone={entry.availability === 'missing' ? 'danger' : 'warning'}>
                             {entry.availability === 'missing' ? 'Missing' : 'Unavailable'}

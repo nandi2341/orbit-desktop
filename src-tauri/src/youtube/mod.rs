@@ -6,19 +6,23 @@ pub mod stream_cache;
 pub mod ytdlp;
 
 pub use http::{
-    download_https_stream_to_file, execute_stream_download_policy,
-    resolve_and_validate_stream_redirect, validate_googlevideo_url, CurlPostTransport,
-    PostRequest, PostTransport, StreamAttemptOutcome, DEFAULT_CONNECT_TIMEOUT_SECS,
-    DEFAULT_SEARCH_MAX_BYTES, DEFAULT_SEARCH_TIMEOUT_SECS, MAX_STREAM_REDIRECTS,
-    MAX_TRANSIENT_RETRIES,
+    download_https_stream_to_file, download_youtube_thumbnail_bytes,
+    execute_stream_download_policy, resolve_and_validate_stream_redirect,
+    upscale_google_thumbnail_url, validate_googlevideo_url, validate_youtube_thumbnail_url,
+    CurlPostTransport, PostRequest, PostTransport, StreamAttemptOutcome,
+    DEFAULT_CONNECT_TIMEOUT_SECS, DEFAULT_SEARCH_MAX_BYTES, DEFAULT_SEARCH_TIMEOUT_SECS,
+    MAX_STREAM_REDIRECTS, MAX_TRANSIENT_RETRIES,
 };
 pub use innertube::{
-    parse_duration_ms, parse_search_response, YouTubeMusicSearchClient, INNERTUBE_SEARCH_URL,
+    parse_album_browse_response, parse_artist_browse_response, parse_duration_ms,
+    parse_search_response, YouTubeMusicSearchClient, INNERTUBE_BROWSE_URL, INNERTUBE_SEARCH_URL,
     SONGS_FILTER_PARAMS, YOUTUBE_MUSIC_ALLOWED_HOSTS, YOUTUBE_MUSIC_ORIGIN,
 };
 pub use models::{
-    validate_video_id, ResolvedAudioStream, StreamCacheStats, YouTubeError, YouTubeErrorCode,
-    YouTubeResult, YouTubeTrackMetadata, YtdlpStatus,
+    validate_browse_id, validate_video_id, RecentYouTubeAlbumSummary,
+    RecentYouTubeArtistSummary, ResolvedAudioStream, StreamCacheStats, YouTubeAlbumDetail,
+    YouTubeArtistDetail, YouTubeArtistReleaseSummary, YouTubeError, YouTubeErrorCode,
+    YouTubeResult, YouTubeTrackBrowseIds, YouTubeTrackMetadata, YtdlpStatus,
 };
 pub use service::{PreparedYouTubeStream, YouTubeMusicService};
 pub use stream_cache::{
