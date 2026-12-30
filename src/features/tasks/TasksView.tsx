@@ -277,12 +277,9 @@ export function TasksView() {
         defaultProjectId={selectedProjectId}
         defaultDueIso={defaultDueIso}
         onClose={() => setModalOpen(false)}
-        onCreate={async (input) => {
-          await createTask(input);
-        }}
-        onUpdate={async (id, input) => {
-          await updateTask(id, input);
-        }}
+        onCreate={async (input) => Boolean(await createTask(input))}
+        onUpdate={async (id, input) => Boolean(await updateTask(id, input))}
+        getLatestError={() => useTasksStore.getState().error}
         onAddSubtask={async (taskId, title) => {
           await addSubtask(taskId, title);
         }}

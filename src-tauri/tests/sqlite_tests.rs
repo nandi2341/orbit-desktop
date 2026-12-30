@@ -66,9 +66,9 @@ fn schema_migrations_are_versioned_idempotent_and_enforce_wal_and_fks() {
         let migration_count: i64 = conn
             .query_row("SELECT COUNT(*) FROM schema_migrations;", [], |r| r.get(0))
             .unwrap();
-        assert_eq!(migration_count, 1);
+        assert_eq!(migration_count, migrations::LATEST_SCHEMA_VERSION);
 
-        // Ensure no premature Phase 6 / deferred module tables exist yet.
+        // Ensure no premature deferred module tables (e.g. Phase 8 Productivity Suite) exist yet.
         let premature_count: i64 = conn
             .query_row(
                 "SELECT COUNT(*) FROM sqlite_master WHERE type = 'table' AND name IN ('focus_sessions', 'habits', 'habit_logs', 'widget_settings');",

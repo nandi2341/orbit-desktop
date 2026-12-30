@@ -20,7 +20,7 @@ import { TodayTasksPanel } from './components/TodayTasksPanel.tsx';
  * Task summaries, Today's Tasks, Quick Notes, Calendar panel, and Upcoming Events
  * derive live from `useTasksStore`, `useNotesStore`, and `useCalendarStore`
  * (SQLite IPC on desktop via Phase 5; in-memory preview adapters in browser/tests).
- * Focus and Habits panels remain preview shells until Phase 6; Music until Phase 7.
+ * Music panel remains a preview shell until Phase 6; Focus and Habits until Phase 8.
  */
 export function DashboardView() {
   const loadTasks = useTasksStore((state) => state.load);

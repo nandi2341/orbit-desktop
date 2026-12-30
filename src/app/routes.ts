@@ -69,8 +69,9 @@ export const ORBIT_ROUTES: readonly OrbitModuleMeta[] = [
     path: '#/music',
     status: 'planned',
     group: 'planned',
-    phase: 'Phase 7',
+    phase: 'Phase 6',
     description: 'Playback workspace synchronized with Orbit Bar and Dashboard.',
+    referenceNote: 'design/reference/06-music/',
   },
   {
     id: 'focus',
@@ -78,7 +79,7 @@ export const ORBIT_ROUTES: readonly OrbitModuleMeta[] = [
     path: '#/focus',
     status: 'planned',
     group: 'planned',
-    phase: 'Phase 6',
+    phase: 'Phase 8',
     description: 'Focus session workspace and timers reflected across Dashboard and Orbit Bar.',
   },
   {
@@ -96,7 +97,7 @@ export const ORBIT_ROUTES: readonly OrbitModuleMeta[] = [
     path: '#/habits',
     status: 'planned',
     group: 'planned',
-    phase: 'Phase 6',
+    phase: 'Phase 8',
     description: 'Habit definitions, logs, and progress tracking persisted locally in SQLite.',
   },
   {

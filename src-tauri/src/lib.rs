@@ -1,30 +1,123 @@
+pub mod audio;
+pub mod audio_commands;
 pub mod commands;
 pub mod db;
 pub mod error;
+pub mod media;
+pub mod media_commands;
 pub mod models;
+pub mod music_commands;
+pub mod music_models;
+pub mod playback_commands;
+pub mod playback_coordinator;
+pub mod playback_models;
+pub mod scanner;
+pub mod scanner_commands;
 pub mod validation;
 
-use tauri::Manager;
+use std::sync::Arc;
+use tauri::{Emitter, Manager, RunEvent};
 
-use crate::db::{AppDatabaseState, Database, DATABASE_FILENAME};
+use crate::audio::{AudioEngine, CpalOutputBackend};
+use crate::db::{music, scanner as scanner_db, AppDatabaseState, Database, DATABASE_FILENAME};
 use crate::error::AppError;
+use crate::media::{validate_artwork_cache_key, MediaMetadataService, ARTWORK_PROTOCOL_SCHEME};
+use crate::playback_coordinator::{PlaybackCoordinator, DEFAULT_SOURCE_ID};
+use crate::scanner::{LibraryScannerService, LibraryWatcherService, StabilityConfig};
+
+pub const AUDIO_STATE_EVENT: &str = "orbit://audio-state";
+pub const SCAN_PROGRESS_EVENT: &str = "orbit://scan-progress";
+pub const ARTWORK_CACHE_DIRNAME: &str = "artwork_cache";
 
 pub fn run() {
-    tauri::Builder::default()
+    let app = tauri::Builder::default()
+        .register_uri_scheme_protocol(ARTWORK_PROTOCOL_SCHEME, |ctx, request| {
+            let key = request.uri().path().trim_matches('/');
+            if validate_artwork_cache_key(key).is_err() {
+                return tauri::http::Response::builder()
+                    .status(400)
+                    .header("X-Content-Type-Options", "nosniff")
+                    .body(Vec::new())
+                    .expect("valid 400 response");
+            }
+            if let Some(media) = ctx.app_handle().try_state::<MediaMetadataService>() {
+                if let Ok(Some((entry, bytes))) = media.cache().read_entry(key) {
+                    return tauri::http::Response::builder()
+                        .status(200)
+                        .header("Content-Type", entry.mime_type.as_str())
+                        .header("X-Content-Type-Options", "nosniff")
+                        .header("Cache-Control", "private, max-age=86400")
+                        .body(bytes)
+                        .expect("valid 200 artwork response");
+                }
+            }
+            tauri::http::Response::builder()
+                .status(404)
+                .header("X-Content-Type-Options", "nosniff")
+                .body(Vec::new())
+                .expect("valid 404 response")
+        })
         .setup(|app| {
-            let db_state = match app.path().app_data_dir() {
+            let (db_state, artwork_dir) = match app.path().app_data_dir() {
                 Ok(app_dir) => {
                     let db_path = app_dir.join(DATABASE_FILENAME);
-                    match Database::open_at(&db_path) {
+                    let cache_dir = app_dir.join(ARTWORK_CACHE_DIRNAME);
+                    let db = match Database::open_at(&db_path) {
                         Ok(db) => AppDatabaseState::ready(db),
                         Err(err) => AppDatabaseState::failed(err),
-                    }
+                    };
+                    (db, cache_dir)
                 }
-                Err(_) => AppDatabaseState::failed(AppError::storage(
-                    "Could not resolve the per-user application data directory.",
-                )),
+                Err(_) => (
+                    AppDatabaseState::failed(AppError::storage(
+                        "Could not resolve the per-user application data directory.",
+                    )),
+                    std::env::temp_dir().join("orbit_artwork_fallback"),
+                ),
             };
-            app.manage(db_state);
+            app.manage(db_state.clone());
+            app.manage(MediaMetadataService::new(db_state.clone(), artwork_dir));
+
+            let emitter = app.handle().clone();
+            let audio_engine = AudioEngine::spawn(
+                CpalOutputBackend::new,
+                Some(Arc::new(move |snapshot| {
+                    let _ = emitter.emit(AUDIO_STATE_EVENT, snapshot);
+                })),
+            );
+            let coordinator = PlaybackCoordinator::new(db_state.clone(), Arc::new(audio_engine.clone()));
+
+            // Recover any leftover 'queued'/'running' scan jobs from an abnormal exit.
+            let watcher_enabled = if let Ok(db) = db_state.database() {
+                let _ = db.with_conn_mut(scanner_db::recover_interrupted_scan_jobs);
+                db.with_conn(music::get_music_settings)
+                    .map(|s| s.watcher_enabled)
+                    .unwrap_or(false)
+            } else {
+                false
+            };
+
+            let scan_emitter = app.handle().clone();
+            let scanner_service = LibraryScannerService::new(
+                db_state.clone(),
+                Some(Arc::new(move |snapshot| {
+                    let _ = scan_emitter.emit(SCAN_PROGRESS_EVENT, snapshot);
+                })),
+                StabilityConfig::default(),
+            );
+            let watcher_service = LibraryWatcherService::new(
+                db_state,
+                scanner_service.clone(),
+                std::time::Duration::from_millis(600),
+            );
+            if watcher_enabled {
+                let _ = watcher_service.set_enabled(true);
+            }
+
+            app.manage(audio_engine);
+            app.manage(coordinator);
+            app.manage(scanner_service);
+            app.manage(watcher_service);
             Ok(())
         })
         .invoke_handler(tauri::generate_handler![
@@ -61,7 +154,97 @@ pub fn run() {
             commands::themes_get,
             commands::themes_save,
             commands::themes_delete,
+            music_commands::music_sources_list,
+            music_commands::music_source_update_preference,
+            music_commands::music_settings_get,
+            music_commands::music_settings_update,
+            music_commands::music_view_preferences_list,
+            music_commands::music_view_preference_upsert,
+            music_commands::music_folders_list,
+            music_commands::music_folder_register,
+            music_commands::music_folder_update,
+            music_commands::music_folder_remove,
+            music_commands::music_artists_list,
+            music_commands::music_albums_list,
+            music_commands::music_tracks_list,
+            music_commands::music_track_get,
+            music_commands::music_track_create,
+            music_commands::music_track_update,
+            music_commands::music_track_delete,
+            music_commands::music_track_set_favorite,
+            music_commands::music_search,
+            music_commands::music_playlists_list,
+            music_commands::music_playlist_get,
+            music_commands::music_playlist_create,
+            music_commands::music_playlist_update,
+            music_commands::music_playlist_delete,
+            music_commands::music_playlist_add_entry,
+            music_commands::music_playlist_remove_entry,
+            music_commands::music_playlist_reorder_entries,
+            music_commands::music_artwork_cache_get,
+            music_commands::music_artwork_cache_upsert,
+            music_commands::music_artwork_cache_touch,
+            audio_commands::audio_load,
+            audio_commands::audio_play,
+            audio_commands::audio_pause,
+            audio_commands::audio_resume,
+            audio_commands::audio_stop,
+            audio_commands::audio_seek,
+            audio_commands::audio_set_volume,
+            audio_commands::audio_get_state,
+            audio_commands::audio_list_devices,
+            audio_commands::audio_set_device,
+            playback_commands::playback_get_queue,
+            playback_commands::playback_enqueue_regular,
+            playback_commands::playback_enqueue_priority,
+            playback_commands::playback_remove_queue_item,
+            playback_commands::playback_reorder_queue,
+            playback_commands::playback_clear_queue,
+            playback_commands::playback_set_shuffle,
+            playback_commands::playback_set_repeat,
+            playback_commands::playback_get_navigation_history,
+            playback_commands::playback_get_history,
+            playback_commands::playback_get_recently_played,
+            playback_commands::playback_get_track_stats,
+            playback_commands::playback_restore_session,
+            playback_commands::playback_next,
+            playback_commands::playback_previous,
+            scanner_commands::scanner_scan_folder,
+            scanner_commands::scanner_scan_all_folders,
+            scanner_commands::scanner_cancel_job,
+            scanner_commands::scanner_get_job,
+            scanner_commands::scanner_list_jobs,
+            scanner_commands::scanner_detect_duplicates,
+            scanner_commands::scanner_list_duplicate_groups,
+            scanner_commands::scanner_list_file_availability,
+            scanner_commands::scanner_refresh_availability,
+            scanner_commands::scanner_set_watcher_enabled,
+            scanner_commands::scanner_get_watcher_status,
+            media_commands::media_get_track_metadata,
+            media_commands::media_extract_track_metadata,
+            media_commands::media_update_track_metadata,
+            media_commands::media_resolve_track_artwork,
+            media_commands::media_refresh_track_artwork,
+            media_commands::media_get_artwork_cache_stats,
+            media_commands::media_clear_artwork_cache,
         ])
-        .run(tauri::generate_context!())
-        .expect("error while running ORBIT desktop application");
+        .build(tauri::generate_context!())
+        .expect("error while building ORBIT desktop application");
+
+    app.run(|app_handle, event| {
+        if matches!(event, RunEvent::Exit) {
+            if let Some(watcher) = app_handle.try_state::<LibraryWatcherService>() {
+                watcher.shutdown();
+            }
+            if let Some(scanner) = app_handle.try_state::<LibraryScannerService>() {
+                scanner.cancel_all();
+            }
+            if let Some(coordinator) = app_handle.try_state::<PlaybackCoordinator>() {
+                coordinator.shutdown_checkpoint(DEFAULT_SOURCE_ID);
+            }
+            if let Some(engine) = app_handle.try_state::<AudioEngine>() {
+                engine.shutdown();
+            }
+        }
+    });
 }

@@ -10,6 +10,7 @@ import {
   filterCalendarEvents,
   validateCalendarEventDraft,
 } from '../src/features/calendar/index.ts';
+import { runCalendarEventSave } from '../src/features/calendar/calendarHelpers.ts';
 import { TASKS_PREVIEW_SEED } from '../src/features/tasks/tasksPreviewData.ts';
 import {
   createInMemoryServiceRegistry,
@@ -261,5 +262,45 @@ describe('Phase 4 Calendar helpers and store', () => {
     expect(summary.totalUpcomingCount).toBe(summary.eventCount + summary.taskDeadlineCount);
     expect(summary.dailyBars).toHaveLength(6);
     expect(summary.nextTimeLabel).toBe('09:30');
+  });
+
+  it('closes CalendarEventModal only when save succeeds and preserves error message on failure (FE-C3)', async () => {
+    setServices(createInMemoryServiceRegistry());
+
+    const successOutcome = await runCalendarEventSave(
+      async () =>
+        Boolean(
+          await useCalendarStore.getState().createEvent({
+            title: 'Valid Event',
+            startAt: new Date(2026, 11, 27, 9, 0, 0, 0).toISOString(),
+            endAt: new Date(2026, 11, 27, 10, 0, 0, 0).toISOString(),
+          }),
+        ),
+      () => useCalendarStore.getState().error,
+    );
+    expect(successOutcome).toEqual({ shouldClose: true, errorMessage: null });
+
+    const failureOutcome = await runCalendarEventSave(
+      async () =>
+        Boolean(
+          await useCalendarStore.getState().createEvent({
+            title: 'Invalid Range Event',
+            startAt: new Date(2026, 11, 27, 15, 0, 0, 0).toISOString(),
+            endAt: new Date(2026, 11, 27, 14, 0, 0, 0).toISOString(),
+          }),
+        ),
+      () => useCalendarStore.getState().error,
+    );
+    expect(failureOutcome.shouldClose).toBe(false);
+    expect(failureOutcome.errorMessage).toBe(useCalendarStore.getState().error);
+    expect(failureOutcome.errorMessage).toBeTruthy();
+
+    const thrownOutcome = await runCalendarEventSave(async () => {
+      throw new Error('Storage temporarily locked.');
+    });
+    expect(thrownOutcome).toEqual({
+      shouldClose: false,
+      errorMessage: 'Storage temporarily locked.',
+    });
   });
 });

@@ -28,7 +28,7 @@ export function FocusTimerPanel() {
           iconOnly
           onClick={() => navigate('focus')}
           aria-label="Open Focus workspace"
-          title="Open Focus (Phase 6)"
+          title="Open Focus (Phase 8)"
           className="h-7 w-7"
         >
           <ArrowUpRight size={15} strokeWidth={1.9} aria-hidden="true" />

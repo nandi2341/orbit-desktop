@@ -21,9 +21,9 @@ ORBIT follows a **12-phase development roadmap** (Phases 1–12), preceded by **
 - Calendar
 
 ### Planned modules (not started)
-- Focus & Habit Tracker *(Phase 6 — Productivity Suite)*
-- Music Workspace *(Phase 7)*
-- Lyrics & Music Editor *(Phase 8)*
+- Music Workspace *(Phase 6 — approved architecture v1.2, implementation not started)*
+- Lyrics & Music Editor *(Phase 7)*
+- Focus & Habit Tracker *(Phase 8 — Productivity Suite)*
 - Theme Studio / Settings *(Phase 9)*
 - Cursor Studio & ORBIT Singularity *(Phase 10 — Desktop Customization)*
 - System Monitor & Floating Widgets *(placeholder routes preserved; phase placement pending confirmation)*
@@ -55,4 +55,4 @@ See [docs/development-roadmap.md](docs/development-roadmap.md) for the complete 
 ## Design reference
 [Figma Make — ORBIT Productivity Desktop App](https://www.figma.com/make/cggQflLYQzCIMZxF5yhzbd/ORBIT-Productivity-Desktop-App)
 
-Local verified references live under `design/reference/` (`01-dashboard/` through `05-calendar/`). See [docs/design-reference.md](docs/design-reference.md) for exact paths and Phase 6–10 gating.
+Local verified references live under `design/reference/` (`01-dashboard/` through `05-calendar/`, plus `06-music/` for Phase 6 Music Workspace and Phase 7 Lyrics & Editor visual direction). See [docs/design-reference.md](docs/design-reference.md) for exact paths and Phase 8–10 gating.

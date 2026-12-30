@@ -461,7 +461,7 @@ pub struct ThemeDefinition {
 
 /// Distinguishes between a JSON field being omitted (`None`) vs explicitly `null` (`Some(None)`).
 /// Essential for partial update patches (`folderId: null`, `dueAt: null`, `recurrence: null`).
-fn deserialize_double_option<'de, T, D>(deserializer: D) -> Result<Option<Option<T>>, D::Error>
+pub(crate) fn deserialize_double_option<'de, T, D>(deserializer: D) -> Result<Option<Option<T>>, D::Error>
 where
     T: Deserialize<'de>,
     D: serde::Deserializer<'de>,

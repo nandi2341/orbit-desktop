@@ -60,4 +60,4 @@ Tracked by both `schema_migrations` (`version`, `name`, `applied_at`) and `PRAGM
 - `delete_folder`, `delete_tag` (`src-tauri/src/db/notes.rs`), and `delete_project` (`src-tauri/src/db/tasks.rs`) exist as internal Rust helpers without registered `#[tauri::command]` handlers.
 
 ## Deferred tables (Phase 6+)
-`focus_sessions`, `habits`, and `habit_logs` (Phase 6 — Productivity Suite), any music/lyrics metadata tables (Phases 7–8), desktop customization tables (Phase 10), and `widget_settings` (Floating Widgets, phase placement pending) are intentionally deferred to future versioned migrations when their approved modules are implemented.
+Music workspace tables (Phase 6 — schema DDL pending M.2), lyrics metadata tables (Phase 7), `focus_sessions`, `habits`, and `habit_logs` (Phase 8 — Productivity Suite), desktop customization tables (Phase 10), and `widget_settings` (Floating Widgets, phase placement pending) are intentionally deferred to future versioned migrations when their approved modules are implemented.

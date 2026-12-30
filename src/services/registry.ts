@@ -1,6 +1,7 @@
 import type { ThemeDefinition } from '../types/index.ts';
 import {
   createInMemoryCalendarRepository,
+  createInMemoryMusicRepository,
   createInMemoryNotesRepository,
   createInMemorySettingsRepository,
   createInMemoryTasksRepository,
@@ -9,6 +10,7 @@ import {
 } from './in-memory/index.ts';
 import type {
   CalendarRepository,
+  MusicRepository,
   NotesRepository,
   SettingsRepository,
   TasksRepository,
@@ -17,6 +19,7 @@ import type {
 import {
   createDatabaseClient,
   createSqliteCalendarRepository,
+  createSqliteMusicRepository,
   createSqliteNotesRepository,
   createSqliteSettingsRepository,
   createSqliteTasksRepository,
@@ -39,6 +42,7 @@ export interface ServiceRegistry {
   readonly notes: NotesRepository;
   readonly tasks: TasksRepository;
   readonly calendar: CalendarRepository;
+  readonly music: MusicRepository;
   readonly settings: SettingsRepository;
   readonly themes: ThemesRepository;
   readonly database?: DatabaseClient;
@@ -57,6 +61,7 @@ export function createInMemoryServiceRegistry(
     notes: createInMemoryNotesRepository(adapterOptions),
     tasks: createInMemoryTasksRepository(adapterOptions),
     calendar: createInMemoryCalendarRepository(adapterOptions),
+    music: createInMemoryMusicRepository(adapterOptions),
     settings: createInMemorySettingsRepository(adapterOptions),
     themes: createInMemoryThemesRepository(initialThemes),
   };
@@ -70,6 +75,7 @@ export function createSqliteServiceRegistry(
     notes: createSqliteNotesRepository(invoker),
     tasks: createSqliteTasksRepository(invoker),
     calendar: createSqliteCalendarRepository(invoker),
+    music: createSqliteMusicRepository(invoker),
     settings: createSqliteSettingsRepository(invoker),
     themes: createSqliteThemesRepository(invoker),
     database: createDatabaseClient(invoker),

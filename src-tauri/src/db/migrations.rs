@@ -5,7 +5,7 @@ use std::collections::HashSet;
 use crate::error::{AppError, AppResult};
 use crate::validation::now_utc_iso;
 
-pub const LATEST_SCHEMA_VERSION: i64 = 1;
+pub const LATEST_SCHEMA_VERSION: i64 = 5;
 
 struct Migration {
     version: i64,
@@ -13,9 +13,10 @@ struct Migration {
     sql: &'static str,
 }
 
-const MIGRATIONS: &[Migration] = &[Migration {
-    version: 1,
-    name: "001_initial_schema",
+const MIGRATIONS: &[Migration] = &[
+    Migration {
+        version: 1,
+        name: "001_initial_schema",
     sql: r#"
 CREATE TABLE IF NOT EXISTS note_folders (
     id TEXT PRIMARY KEY NOT NULL,
@@ -167,7 +168,516 @@ CREATE TABLE IF NOT EXISTS themes (
     updated_at TEXT NOT NULL
 ) STRICT;
 "#,
-}];
+    },
+    Migration {
+        version: 2,
+        name: "002_music_workspace_schema",
+        sql: r#"
+CREATE TABLE IF NOT EXISTS music_sources (
+    id TEXT PRIMARY KEY NOT NULL CHECK (length(trim(id)) > 0),
+    source_type TEXT NOT NULL CHECK (source_type IN ('local', 'spotify', 'windows_media')),
+    display_name TEXT NOT NULL CHECK (length(trim(display_name)) > 0),
+    enabled INTEGER NOT NULL DEFAULT 0 CHECK (enabled IN (0, 1)),
+    status TEXT NOT NULL DEFAULT 'disconnected'
+        CHECK (status IN ('ready', 'connected', 'disconnected', 'unavailable', 'error')),
+    last_error TEXT NULL,
+    created_at TEXT NOT NULL,
+    updated_at TEXT NOT NULL
+) STRICT;
+
+CREATE UNIQUE INDEX IF NOT EXISTS idx_music_sources_type
+    ON music_sources (source_type);
+
+CREATE TABLE IF NOT EXISTS music_settings (
+    id INTEGER PRIMARY KEY NOT NULL CHECK (id = 1),
+    active_source_id TEXT NOT NULL DEFAULT 'local'
+        REFERENCES music_sources(id) ON DELETE RESTRICT,
+    eco_mode TEXT NOT NULL DEFAULT 'auto'
+        CHECK (eco_mode IN ('auto', 'manual_on', 'manual_off')),
+    crossfade_enabled INTEGER NOT NULL DEFAULT 0 CHECK (crossfade_enabled IN (0, 1)),
+    crossfade_duration_ms INTEGER NOT NULL DEFAULT 0
+        CHECK (crossfade_duration_ms >= 0 AND crossfade_duration_ms <= 12000),
+    watcher_enabled INTEGER NOT NULL DEFAULT 1 CHECK (watcher_enabled IN (0, 1)),
+    windows_media_enabled INTEGER NOT NULL DEFAULT 0 CHECK (windows_media_enabled IN (0, 1)),
+    output_device_id TEXT NULL,
+    library_view_mode TEXT NOT NULL DEFAULT 'list'
+        CHECK (library_view_mode IN ('list', 'grid')),
+    updated_at TEXT NOT NULL
+) STRICT;
+
+CREATE TABLE IF NOT EXISTS music_source_preferences (
+    source_id TEXT PRIMARY KEY NOT NULL
+        REFERENCES music_sources(id) ON DELETE CASCADE,
+    volume INTEGER NOT NULL DEFAULT 100 CHECK (volume >= 0 AND volume <= 100),
+    muted INTEGER NOT NULL DEFAULT 0 CHECK (muted IN (0, 1)),
+    updated_at TEXT NOT NULL
+) STRICT;
+
+CREATE TABLE IF NOT EXISTS music_source_credentials_metadata (
+    source_id TEXT PRIMARY KEY NOT NULL
+        REFERENCES music_sources(id) ON DELETE CASCADE,
+    connected_account_label TEXT NULL,
+    scopes_granted_json TEXT NOT NULL DEFAULT '[]',
+    expires_at TEXT NULL,
+    last_refreshed_at TEXT NULL,
+    updated_at TEXT NOT NULL
+) STRICT;
+
+CREATE TABLE IF NOT EXISTS music_folders (
+    id TEXT PRIMARY KEY NOT NULL CHECK (length(trim(id)) > 0),
+    path TEXT NOT NULL CHECK (length(trim(path)) > 0),
+    normalized_path TEXT NOT NULL CHECK (length(trim(normalized_path)) > 0),
+    label TEXT NOT NULL CHECK (length(trim(label)) > 0),
+    enabled INTEGER NOT NULL DEFAULT 1 CHECK (enabled IN (0, 1)),
+    availability TEXT NOT NULL DEFAULT 'ready'
+        CHECK (availability IN ('ready', 'unavailable', 'missing')),
+    last_scanned_at TEXT NULL,
+    created_at TEXT NOT NULL,
+    updated_at TEXT NOT NULL
+) STRICT;
+
+CREATE UNIQUE INDEX IF NOT EXISTS idx_music_folders_normalized_path
+    ON music_folders (normalized_path);
+
+CREATE TABLE IF NOT EXISTS music_artists (
+    id TEXT PRIMARY KEY NOT NULL CHECK (length(trim(id)) > 0),
+    name TEXT NOT NULL CHECK (length(trim(name)) > 0),
+    normalized_name TEXT NOT NULL CHECK (length(trim(normalized_name)) > 0),
+    artwork_cache_key TEXT NULL,
+    created_at TEXT NOT NULL,
+    updated_at TEXT NOT NULL
+) STRICT;
+
+CREATE UNIQUE INDEX IF NOT EXISTS idx_music_artists_normalized_name
+    ON music_artists (normalized_name);
+
+CREATE TABLE IF NOT EXISTS music_albums (
+    id TEXT PRIMARY KEY NOT NULL CHECK (length(trim(id)) > 0),
+    title TEXT NOT NULL CHECK (length(trim(title)) > 0),
+    normalized_title TEXT NOT NULL CHECK (length(trim(normalized_title)) > 0),
+    artist_id TEXT NULL REFERENCES music_artists(id) ON DELETE SET NULL,
+    album_artist TEXT NULL,
+    year INTEGER NULL CHECK (year IS NULL OR (year >= 1000 AND year <= 9999)),
+    grouping_source TEXT NOT NULL DEFAULT 'metadata'
+        CHECK (grouping_source IN ('metadata', 'folder')),
+    folder_key TEXT NULL,
+    artwork_cache_key TEXT NULL,
+    created_at TEXT NOT NULL,
+    updated_at TEXT NOT NULL
+) STRICT;
+
+CREATE INDEX IF NOT EXISTS idx_music_albums_title
+    ON music_albums (normalized_title ASC, id ASC);
+CREATE INDEX IF NOT EXISTS idx_music_albums_artist_id
+    ON music_albums (artist_id);
+CREATE INDEX IF NOT EXISTS idx_music_albums_folder_key
+    ON music_albums (folder_key) WHERE folder_key IS NOT NULL;
+
+-- Canonical track table MUST keep implicit integer rowid (no WITHOUT ROWID)
+-- so the external-content FTS5 virtual table (`music_tracks_fts`) stays compatible.
+CREATE TABLE IF NOT EXISTS music_tracks (
+    id TEXT PRIMARY KEY NOT NULL CHECK (length(trim(id)) > 0),
+    source_id TEXT NOT NULL REFERENCES music_sources(id) ON DELETE RESTRICT,
+    folder_id TEXT NULL REFERENCES music_folders(id) ON DELETE SET NULL,
+    title TEXT NOT NULL CHECK (length(trim(title)) > 0),
+    artist_id TEXT NULL REFERENCES music_artists(id) ON DELETE SET NULL,
+    artist_name TEXT NOT NULL DEFAULT '',
+    album_id TEXT NULL REFERENCES music_albums(id) ON DELETE SET NULL,
+    album_title TEXT NOT NULL DEFAULT '',
+    album_artist TEXT NULL,
+    genre TEXT NULL,
+    track_number INTEGER NULL CHECK (track_number IS NULL OR track_number >= 0),
+    disc_number INTEGER NULL CHECK (disc_number IS NULL OR disc_number >= 0),
+    year INTEGER NULL CHECK (year IS NULL OR (year >= 1000 AND year <= 9999)),
+    duration_ms INTEGER NULL CHECK (duration_ms IS NULL OR duration_ms >= 0),
+    format_container TEXT NULL,
+    codec TEXT NULL,
+    format_status TEXT NOT NULL DEFAULT 'supported'
+        CHECK (format_status IN ('supported', 'unsupported')),
+    file_status TEXT NOT NULL DEFAULT 'ready'
+        CHECK (file_status IN ('ready', 'scanning', 'unsupported', 'missing', 'unavailable', 'corrupted')),
+    in_library INTEGER NOT NULL DEFAULT 1 CHECK (in_library IN (0, 1)),
+    artwork_cache_key TEXT NULL,
+    last_error TEXT NULL,
+    created_at TEXT NOT NULL,
+    updated_at TEXT NOT NULL
+) STRICT;
+
+CREATE INDEX IF NOT EXISTS idx_music_tracks_title_sort
+    ON music_tracks (title COLLATE NOCASE ASC, id ASC);
+CREATE INDEX IF NOT EXISTS idx_music_tracks_source_library
+    ON music_tracks (source_id, in_library);
+CREATE INDEX IF NOT EXISTS idx_music_tracks_folder_id
+    ON music_tracks (folder_id);
+CREATE INDEX IF NOT EXISTS idx_music_tracks_artist_id
+    ON music_tracks (artist_id);
+CREATE INDEX IF NOT EXISTS idx_music_tracks_album_id
+    ON music_tracks (album_id);
+CREATE INDEX IF NOT EXISTS idx_music_tracks_file_status
+    ON music_tracks (file_status);
+CREATE INDEX IF NOT EXISTS idx_music_tracks_created_at
+    ON music_tracks (created_at DESC, id ASC);
+
+CREATE TABLE IF NOT EXISTS music_track_metadata_fields (
+    track_id TEXT NOT NULL REFERENCES music_tracks(id) ON DELETE CASCADE,
+    field_name TEXT NOT NULL CHECK (length(trim(field_name)) > 0),
+    source TEXT NOT NULL CHECK (source IN ('embedded', 'manual', 'external')),
+    value_text TEXT NULL,
+    synced INTEGER NOT NULL DEFAULT 1 CHECK (synced IN (0, 1)),
+    updated_at TEXT NOT NULL,
+    PRIMARY KEY (track_id, field_name)
+) STRICT;
+
+CREATE INDEX IF NOT EXISTS idx_music_track_meta_unsynced
+    ON music_track_metadata_fields (synced) WHERE synced = 0;
+
+CREATE TABLE IF NOT EXISTS music_file_assets (
+    id TEXT PRIMARY KEY NOT NULL CHECK (length(trim(id)) > 0),
+    track_id TEXT NOT NULL REFERENCES music_tracks(id) ON DELETE CASCADE,
+    folder_id TEXT NULL REFERENCES music_folders(id) ON DELETE SET NULL,
+    file_path TEXT NOT NULL CHECK (length(trim(file_path)) > 0),
+    normalized_path TEXT NOT NULL CHECK (length(trim(normalized_path)) > 0),
+    file_size_bytes INTEGER NOT NULL DEFAULT 0 CHECK (file_size_bytes >= 0),
+    modified_at_ms INTEGER NULL,
+    content_hash_sha256 TEXT NULL,
+    format_container TEXT NULL,
+    codec TEXT NULL,
+    bitrate_kbps INTEGER NULL CHECK (bitrate_kbps IS NULL OR bitrate_kbps >= 0),
+    sample_rate_hz INTEGER NULL CHECK (sample_rate_hz IS NULL OR sample_rate_hz > 0),
+    channels INTEGER NULL CHECK (channels IS NULL OR channels > 0),
+    is_primary INTEGER NOT NULL DEFAULT 1 CHECK (is_primary IN (0, 1)),
+    status TEXT NOT NULL DEFAULT 'ready'
+        CHECK (status IN ('ready', 'scanning', 'unsupported', 'missing', 'unavailable', 'corrupted')),
+    last_verified_at TEXT NULL,
+    created_at TEXT NOT NULL,
+    updated_at TEXT NOT NULL
+) STRICT;
+
+CREATE UNIQUE INDEX IF NOT EXISTS idx_music_file_assets_normalized_path
+    ON music_file_assets (normalized_path);
+CREATE UNIQUE INDEX IF NOT EXISTS idx_music_file_assets_one_primary
+    ON music_file_assets (track_id) WHERE is_primary = 1;
+CREATE INDEX IF NOT EXISTS idx_music_file_assets_track_id
+    ON music_file_assets (track_id);
+CREATE INDEX IF NOT EXISTS idx_music_file_assets_folder_id
+    ON music_file_assets (folder_id);
+CREATE INDEX IF NOT EXISTS idx_music_file_assets_sha256
+    ON music_file_assets (content_hash_sha256) WHERE content_hash_sha256 IS NOT NULL;
+
+CREATE TABLE IF NOT EXISTS music_playlists (
+    id TEXT PRIMARY KEY NOT NULL CHECK (length(trim(id)) > 0),
+    name TEXT NOT NULL CHECK (length(trim(name)) > 0),
+    description TEXT NOT NULL DEFAULT '',
+    custom_artwork_cache_key TEXT NULL,
+    created_at TEXT NOT NULL,
+    updated_at TEXT NOT NULL
+) STRICT;
+
+CREATE INDEX IF NOT EXISTS idx_music_playlists_name
+    ON music_playlists (name COLLATE NOCASE ASC, id ASC);
+
+CREATE TABLE IF NOT EXISTS music_playlist_entries (
+    id TEXT PRIMARY KEY NOT NULL CHECK (length(trim(id)) > 0),
+    playlist_id TEXT NOT NULL REFERENCES music_playlists(id) ON DELETE CASCADE,
+    track_id TEXT NULL REFERENCES music_tracks(id) ON DELETE SET NULL,
+    position INTEGER NOT NULL CHECK (position >= 0),
+    snapshot_title TEXT NOT NULL CHECK (length(trim(snapshot_title)) > 0),
+    snapshot_artist TEXT NOT NULL DEFAULT '',
+    snapshot_duration_ms INTEGER NULL CHECK (snapshot_duration_ms IS NULL OR snapshot_duration_ms >= 0),
+    availability TEXT NOT NULL DEFAULT 'ready'
+        CHECK (availability IN ('ready', 'unavailable', 'missing')),
+    added_at TEXT NOT NULL
+) STRICT;
+
+CREATE INDEX IF NOT EXISTS idx_music_playlist_entries_order
+    ON music_playlist_entries (playlist_id, position ASC, id ASC);
+CREATE INDEX IF NOT EXISTS idx_music_playlist_entries_track_id
+    ON music_playlist_entries (track_id);
+
+CREATE TABLE IF NOT EXISTS music_favorites (
+    track_id TEXT PRIMARY KEY NOT NULL REFERENCES music_tracks(id) ON DELETE CASCADE,
+    created_at TEXT NOT NULL
+) STRICT;
+
+CREATE TABLE IF NOT EXISTS music_view_preferences (
+    view_key TEXT PRIMARY KEY NOT NULL
+        CHECK (view_key IN ('home', 'library', 'albums', 'artists', 'playlists', 'queue', 'sources')),
+    sort_by TEXT NOT NULL CHECK (length(trim(sort_by)) > 0),
+    sort_dir TEXT NOT NULL DEFAULT 'asc' CHECK (sort_dir IN ('asc', 'desc')),
+    layout_mode TEXT NOT NULL DEFAULT 'list' CHECK (layout_mode IN ('list', 'grid')),
+    updated_at TEXT NOT NULL
+) STRICT;
+
+CREATE TABLE IF NOT EXISTS music_artwork_cache (
+    cache_key TEXT PRIMARY KEY NOT NULL CHECK (length(trim(cache_key)) > 0),
+    relative_path TEXT NOT NULL UNIQUE CHECK (length(trim(relative_path)) > 0),
+    mime_type TEXT NOT NULL CHECK (mime_type IN ('image/jpeg', 'image/png', 'image/webp')),
+    byte_size INTEGER NOT NULL CHECK (byte_size >= 0),
+    width_px INTEGER NULL CHECK (width_px IS NULL OR width_px > 0),
+    height_px INTEGER NULL CHECK (height_px IS NULL OR height_px > 0),
+    source_kind TEXT NOT NULL CHECK (source_kind IN ('track', 'album', 'source', 'playlist')),
+    last_accessed_at TEXT NOT NULL,
+    created_at TEXT NOT NULL
+) STRICT;
+
+CREATE INDEX IF NOT EXISTS idx_music_artwork_cache_lru
+    ON music_artwork_cache (last_accessed_at ASC);
+
+-- External-content FTS5 virtual table synced transactionally with `music_tracks`.
+CREATE VIRTUAL TABLE IF NOT EXISTS music_tracks_fts USING fts5(
+    title,
+    artist_name,
+    album_title,
+    album_artist,
+    genre,
+    content='music_tracks',
+    content_rowid='rowid',
+    tokenize='unicode61 remove_diacritics 2'
+);
+
+CREATE TRIGGER IF NOT EXISTS trg_music_tracks_fts_ai
+AFTER INSERT ON music_tracks BEGIN
+    INSERT INTO music_tracks_fts(rowid, title, artist_name, album_title, album_artist, genre)
+    VALUES (
+        new.rowid,
+        new.title,
+        new.artist_name,
+        new.album_title,
+        COALESCE(new.album_artist, ''),
+        COALESCE(new.genre, '')
+    );
+END;
+
+CREATE TRIGGER IF NOT EXISTS trg_music_tracks_fts_ad
+AFTER DELETE ON music_tracks BEGIN
+    INSERT INTO music_tracks_fts(music_tracks_fts, rowid, title, artist_name, album_title, album_artist, genre)
+    VALUES (
+        'delete',
+        old.rowid,
+        old.title,
+        old.artist_name,
+        old.album_title,
+        COALESCE(old.album_artist, ''),
+        COALESCE(old.genre, '')
+    );
+END;
+
+CREATE TRIGGER IF NOT EXISTS trg_music_tracks_fts_au
+AFTER UPDATE OF title, artist_name, album_title, album_artist, genre ON music_tracks BEGIN
+    INSERT INTO music_tracks_fts(music_tracks_fts, rowid, title, artist_name, album_title, album_artist, genre)
+    VALUES (
+        'delete',
+        old.rowid,
+        old.title,
+        old.artist_name,
+        old.album_title,
+        COALESCE(old.album_artist, ''),
+        COALESCE(old.genre, '')
+    );
+    INSERT INTO music_tracks_fts(rowid, title, artist_name, album_title, album_artist, genre)
+    VALUES (
+        new.rowid,
+        new.title,
+        new.artist_name,
+        new.album_title,
+        COALESCE(new.album_artist, ''),
+        COALESCE(new.genre, '')
+    );
+END;
+
+-- Initial index rebuild for any pre-existing records in `music_tracks`.
+INSERT INTO music_tracks_fts(music_tracks_fts) VALUES('rebuild');
+"#,
+    },
+    Migration {
+        version: 3,
+        name: "003_music_playback_schema",
+        sql: r#"
+CREATE TABLE IF NOT EXISTS music_queue_sessions (
+    source_id TEXT PRIMARY KEY NOT NULL
+        REFERENCES music_sources(id) ON DELETE CASCADE,
+    current_queue_item_id TEXT NULL,
+    current_track_id TEXT NULL
+        REFERENCES music_tracks(id) ON DELETE SET NULL,
+    current_snapshot_title TEXT NULL,
+    current_snapshot_artist TEXT NOT NULL DEFAULT '',
+    current_snapshot_duration_ms INTEGER NULL
+        CHECK (current_snapshot_duration_ms IS NULL OR current_snapshot_duration_ms >= 0),
+    position_ms INTEGER NOT NULL DEFAULT 0 CHECK (position_ms >= 0),
+    shuffle_enabled INTEGER NOT NULL DEFAULT 0 CHECK (shuffle_enabled IN (0, 1)),
+    repeat_mode TEXT NOT NULL DEFAULT 'off' CHECK (repeat_mode IN ('off', 'one', 'all')),
+    cycle_generation INTEGER NOT NULL DEFAULT 0 CHECK (cycle_generation >= 0),
+    history_pointer_id TEXT NULL,
+    updated_at TEXT NOT NULL
+) STRICT;
+
+CREATE TABLE IF NOT EXISTS music_queue_items (
+    id TEXT PRIMARY KEY NOT NULL CHECK (length(trim(id)) > 0),
+    source_id TEXT NOT NULL REFERENCES music_sources(id) ON DELETE CASCADE,
+    lane TEXT NOT NULL CHECK (lane IN ('priority', 'regular')),
+    track_id TEXT NULL REFERENCES music_tracks(id) ON DELETE SET NULL,
+    original_position INTEGER NOT NULL CHECK (original_position >= 0),
+    shuffle_position INTEGER NULL CHECK (shuffle_position IS NULL OR shuffle_position >= 0),
+    cycle_generation INTEGER NOT NULL DEFAULT 0 CHECK (cycle_generation >= 0),
+    played_in_cycle INTEGER NOT NULL DEFAULT 0 CHECK (played_in_cycle IN (0, 1)),
+    snapshot_title TEXT NOT NULL CHECK (length(trim(snapshot_title)) > 0),
+    snapshot_artist TEXT NOT NULL DEFAULT '',
+    snapshot_duration_ms INTEGER NULL
+        CHECK (snapshot_duration_ms IS NULL OR snapshot_duration_ms >= 0),
+    file_path_snapshot TEXT NULL,
+    availability TEXT NOT NULL DEFAULT 'ready'
+        CHECK (availability IN ('ready', 'unavailable', 'missing', 'unsupported', 'corrupted')),
+    added_at TEXT NOT NULL
+) STRICT;
+
+CREATE INDEX IF NOT EXISTS idx_music_queue_items_original
+    ON music_queue_items (source_id, lane, original_position ASC, id ASC);
+CREATE INDEX IF NOT EXISTS idx_music_queue_items_shuffle
+    ON music_queue_items (source_id, lane, shuffle_position ASC, id ASC);
+CREATE INDEX IF NOT EXISTS idx_music_queue_items_track_id
+    ON music_queue_items (track_id);
+
+-- Navigation History (strictly separate from Playback History & Recently Played).
+-- Fixed cap of 100 entries enforced transactionally via FIFO trimming.
+CREATE TABLE IF NOT EXISTS music_navigation_history (
+    id TEXT PRIMARY KEY NOT NULL CHECK (length(trim(id)) > 0),
+    source_id TEXT NOT NULL REFERENCES music_sources(id) ON DELETE CASCADE,
+    seq INTEGER NOT NULL,
+    track_id TEXT NULL REFERENCES music_tracks(id) ON DELETE SET NULL,
+    queue_item_id TEXT NULL,
+    snapshot_title TEXT NOT NULL CHECK (length(trim(snapshot_title)) > 0),
+    snapshot_artist TEXT NOT NULL DEFAULT '',
+    snapshot_duration_ms INTEGER NULL
+        CHECK (snapshot_duration_ms IS NULL OR snapshot_duration_ms >= 0),
+    file_path_snapshot TEXT NULL,
+    availability TEXT NOT NULL DEFAULT 'ready'
+        CHECK (availability IN ('ready', 'unavailable', 'missing', 'unsupported', 'corrupted')),
+    recorded_at TEXT NOT NULL
+) STRICT;
+
+CREATE UNIQUE INDEX IF NOT EXISTS idx_music_nav_history_source_seq
+    ON music_navigation_history (source_id, seq ASC);
+CREATE INDEX IF NOT EXISTS idx_music_nav_history_track_id
+    ON music_navigation_history (track_id);
+
+-- Playback History records actual playback sessions/instances.
+-- `playback_instance_id` UNIQUE prevents duplicate Play Count or history entries on event races.
+CREATE TABLE IF NOT EXISTS music_playback_history (
+    id TEXT PRIMARY KEY NOT NULL CHECK (length(trim(id)) > 0),
+    source_id TEXT NOT NULL REFERENCES music_sources(id) ON DELETE CASCADE,
+    playback_instance_id TEXT NOT NULL UNIQUE CHECK (length(trim(playback_instance_id)) > 0),
+    track_id TEXT NULL REFERENCES music_tracks(id) ON DELETE SET NULL,
+    snapshot_title TEXT NOT NULL CHECK (length(trim(snapshot_title)) > 0),
+    snapshot_artist TEXT NOT NULL DEFAULT '',
+    snapshot_duration_ms INTEGER NULL
+        CHECK (snapshot_duration_ms IS NULL OR snapshot_duration_ms >= 0),
+    started_at TEXT NOT NULL,
+    played_ms INTEGER NOT NULL DEFAULT 0 CHECK (played_ms >= 0),
+    counted_play INTEGER NOT NULL DEFAULT 0 CHECK (counted_play IN (0, 1)),
+    ended_reason TEXT NULL
+        CHECK (ended_reason IS NULL OR ended_reason IN ('natural', 'skipped', 'stopped', 'switched', 'error'))
+) STRICT;
+
+CREATE INDEX IF NOT EXISTS idx_music_playback_history_recent
+    ON music_playback_history (source_id, started_at DESC, id DESC);
+CREATE INDEX IF NOT EXISTS idx_music_playback_history_track_id
+    ON music_playback_history (track_id);
+
+-- Recently Played: one entry per logical track per source, capped at 100 entries FIFO.
+CREATE TABLE IF NOT EXISTS music_recently_played (
+    source_id TEXT NOT NULL REFERENCES music_sources(id) ON DELETE CASCADE,
+    track_id TEXT NOT NULL REFERENCES music_tracks(id) ON DELETE CASCADE,
+    snapshot_title TEXT NOT NULL CHECK (length(trim(snapshot_title)) > 0),
+    snapshot_artist TEXT NOT NULL DEFAULT '',
+    snapshot_duration_ms INTEGER NULL
+        CHECK (snapshot_duration_ms IS NULL OR snapshot_duration_ms >= 0),
+    last_played_at TEXT NOT NULL,
+    seq INTEGER NOT NULL,
+    PRIMARY KEY (source_id, track_id)
+) STRICT;
+
+CREATE INDEX IF NOT EXISTS idx_music_recently_played_order
+    ON music_recently_played (source_id, seq DESC);
+
+-- Play Count statistics per logical Track ID (incremented only after 30s actual playback).
+CREATE TABLE IF NOT EXISTS music_play_statistics (
+    track_id TEXT PRIMARY KEY NOT NULL REFERENCES music_tracks(id) ON DELETE CASCADE,
+    play_count INTEGER NOT NULL DEFAULT 0 CHECK (play_count >= 0),
+    total_played_ms INTEGER NOT NULL DEFAULT 0 CHECK (total_played_ms >= 0),
+    last_counted_at TEXT NULL,
+    updated_at TEXT NOT NULL
+) STRICT;
+"#,
+    },
+    Migration {
+        version: 4,
+        name: "004_music_library_scan_schema",
+        sql: r#"
+CREATE TABLE IF NOT EXISTS music_scan_jobs (
+    id TEXT PRIMARY KEY NOT NULL CHECK (length(trim(id)) > 0),
+    folder_id TEXT NULL REFERENCES music_folders(id) ON DELETE SET NULL,
+    scan_mode TEXT NOT NULL CHECK (scan_mode IN ('initial', 'incremental', 'full')),
+    status TEXT NOT NULL
+        CHECK (status IN ('queued', 'running', 'completed', 'cancelled', 'failed', 'interrupted')),
+    discovered_count INTEGER NOT NULL DEFAULT 0 CHECK (discovered_count >= 0),
+    indexed_count INTEGER NOT NULL DEFAULT 0 CHECK (indexed_count >= 0),
+    skipped_count INTEGER NOT NULL DEFAULT 0 CHECK (skipped_count >= 0),
+    failed_count INTEGER NOT NULL DEFAULT 0 CHECK (failed_count >= 0),
+    current_path TEXT NULL,
+    error_summary_json TEXT NOT NULL DEFAULT '[]',
+    started_at TEXT NOT NULL,
+    finished_at TEXT NULL,
+    updated_at TEXT NOT NULL
+) STRICT;
+
+CREATE INDEX IF NOT EXISTS idx_music_scan_jobs_folder_status
+    ON music_scan_jobs (folder_id, status);
+CREATE INDEX IF NOT EXISTS idx_music_scan_jobs_started_at
+    ON music_scan_jobs (started_at DESC, id DESC);
+
+CREATE TABLE IF NOT EXISTS music_duplicate_groups (
+    id TEXT PRIMARY KEY NOT NULL CHECK (length(trim(id)) > 0),
+    match_kind TEXT NOT NULL CHECK (match_kind IN ('exact_bytes', 'metadata_candidate')),
+    group_key TEXT NOT NULL CHECK (length(trim(group_key)) > 0),
+    primary_asset_id TEXT NULL REFERENCES music_file_assets(id) ON DELETE SET NULL,
+    created_at TEXT NOT NULL,
+    updated_at TEXT NOT NULL
+) STRICT;
+
+CREATE UNIQUE INDEX IF NOT EXISTS idx_music_dup_groups_kind_key
+    ON music_duplicate_groups (match_kind, group_key);
+
+CREATE TABLE IF NOT EXISTS music_duplicate_group_assets (
+    group_id TEXT NOT NULL REFERENCES music_duplicate_groups(id) ON DELETE CASCADE,
+    asset_id TEXT NOT NULL REFERENCES music_file_assets(id) ON DELETE CASCADE,
+    PRIMARY KEY (group_id, asset_id)
+) STRICT;
+
+CREATE INDEX IF NOT EXISTS idx_music_dup_group_assets_asset_id
+    ON music_duplicate_group_assets (asset_id);
+"#,
+    },
+    Migration {
+        version: 5,
+        name: "005_music_metadata_artwork_schema",
+        sql: r#"
+ALTER TABLE music_sources
+    ADD COLUMN artwork_cache_key TEXT NULL;
+
+ALTER TABLE music_artwork_cache
+    ADD COLUMN content_sha256 TEXT NULL;
+
+ALTER TABLE music_artwork_cache
+    ADD COLUMN access_seq INTEGER NOT NULL DEFAULT 0 CHECK (access_seq >= 0);
+
+CREATE INDEX IF NOT EXISTS idx_music_artwork_cache_sha256
+    ON music_artwork_cache (content_sha256) WHERE content_sha256 IS NOT NULL;
+
+CREATE INDEX IF NOT EXISTS idx_music_artwork_cache_lru_seq
+    ON music_artwork_cache (access_seq ASC, last_accessed_at ASC);
+"#,
+    },
+];
 
 pub fn ensure_migrations_table(conn: &Connection) -> AppResult<()> {
     conn.execute_batch(
@@ -272,7 +782,91 @@ fn seed_baseline_config_rows(tx: &Transaction<'_>, timestamp: &str) -> AppResult
     Ok(())
 }
 
-/// Checks whether the database schema version is compatible with this app binary
+fn seed_music_baseline_rows(tx: &Transaction<'_>, timestamp: &str) -> AppResult<()> {
+    let sources = [
+        ("local", "local", "ORBIT Local Audio Library", 1_i64, "ready"),
+        ("spotify", "spotify", "Spotify", 0_i64, "disconnected"),
+        (
+            "windows_media",
+            "windows_media",
+            "Windows Media Session",
+            0_i64,
+            "unavailable",
+        ),
+    ];
+
+    for (id, source_type, display_name, enabled, status) in sources {
+        tx.execute(
+            r#"
+            INSERT OR IGNORE INTO music_sources
+                (id, source_type, display_name, enabled, status, last_error, created_at, updated_at)
+            VALUES (?1, ?2, ?3, ?4, ?5, NULL, ?6, ?7)
+            "#,
+            params![id, source_type, display_name, enabled, status, timestamp, timestamp],
+        )
+        .map_err(|err| AppError::from_sqlite(err, "music_sources seed"))?;
+
+        tx.execute(
+            r#"
+            INSERT OR IGNORE INTO music_source_preferences (source_id, volume, muted, updated_at)
+            VALUES (?1, 100, 0, ?2)
+            "#,
+            params![id, timestamp],
+        )
+        .map_err(|err| AppError::from_sqlite(err, "music_source_preferences seed"))?;
+    }
+
+    tx.execute(
+        r#"
+        INSERT OR IGNORE INTO music_settings
+            (id, active_source_id, eco_mode, crossfade_enabled, crossfade_duration_ms,
+             watcher_enabled, windows_media_enabled, output_device_id, library_view_mode, updated_at)
+        VALUES (1, 'local', 'auto', 0, 0, 1, 0, NULL, 'list', ?1)
+        "#,
+        params![timestamp],
+    )
+    .map_err(|err| AppError::from_sqlite(err, "music_settings seed"))?;
+
+    let view_defaults = [
+        ("home", "recent", "desc", "grid"),
+        ("library", "title", "asc", "list"),
+        ("albums", "title", "asc", "grid"),
+        ("artists", "name", "asc", "grid"),
+        ("playlists", "name", "asc", "grid"),
+        ("queue", "position", "asc", "list"),
+        ("sources", "name", "asc", "list"),
+    ];
+
+    for (view_key, sort_by, sort_dir, layout_mode) in view_defaults {
+        tx.execute(
+            r#"
+            INSERT OR IGNORE INTO music_view_preferences (view_key, sort_by, sort_dir, layout_mode, updated_at)
+            VALUES (?1, ?2, ?3, ?4, ?5)
+            "#,
+            params![view_key, sort_by, sort_dir, layout_mode, timestamp],
+        )
+        .map_err(|err| AppError::from_sqlite(err, "music_view_preferences seed"))?;
+    }
+
+    Ok(())
+}
+
+fn seed_music_playback_baseline_rows(tx: &Transaction<'_>, timestamp: &str) -> AppResult<()> {
+    for source_id in ["local", "spotify", "windows_media"] {
+        tx.execute(
+            r#"
+            INSERT OR IGNORE INTO music_queue_sessions
+                (source_id, current_queue_item_id, current_track_id, current_snapshot_title,
+                 current_snapshot_artist, current_snapshot_duration_ms, position_ms,
+                 shuffle_enabled, repeat_mode, cycle_generation, history_pointer_id, updated_at)
+            VALUES (?1, NULL, NULL, NULL, '', NULL, 0, 0, 'off', 0, NULL, ?2)
+            "#,
+            params![source_id, timestamp],
+        )
+        .map_err(|err| AppError::from_sqlite(err, "music_queue_sessions seed"))?;
+    }
+    Ok(())
+}
 /// and returns `(current_version, needs_migration)`.
 pub fn inspect_schema_compatibility(conn: &Connection) -> AppResult<(i64, bool)> {
     let version = current_schema_version(conn)?;
@@ -294,7 +888,10 @@ pub fn run_migrations(conn: &mut Connection) -> AppResult<i64> {
         let tx = conn
             .transaction()
             .map_err(|err| AppError::from_sqlite(err, "migration transaction"))?;
-        seed_baseline_config_rows(&tx, &now_utc_iso())?;
+        let timestamp = now_utc_iso();
+        seed_baseline_config_rows(&tx, &timestamp)?;
+        seed_music_baseline_rows(&tx, &timestamp)?;
+        seed_music_playback_baseline_rows(&tx, &timestamp)?;
         tx.commit()
             .map_err(|err| AppError::from_sqlite(err, "migration commit"))?;
         return Ok(version);
@@ -318,6 +915,12 @@ pub fn run_migrations(conn: &mut Connection) -> AppResult<i64> {
         let timestamp = now_utc_iso();
         if migration.version == 1 {
             seed_baseline_config_rows(&tx, &timestamp)?;
+        }
+        if migration.version == 2 {
+            seed_music_baseline_rows(&tx, &timestamp)?;
+        }
+        if migration.version == 3 {
+            seed_music_playback_baseline_rows(&tx, &timestamp)?;
         }
 
         tx.execute(

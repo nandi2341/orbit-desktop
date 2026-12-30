@@ -1,4 +1,5 @@
-import { afterEach, describe, expect, it } from 'vitest';
+import { afterEach, describe, expect, it, vi } from 'vitest';
+import { createNoteAutosaveController } from '../src/features/notes/noteAutosave.ts';
 import {
   applyTextFormat,
   computeLibraryCounts,
@@ -291,5 +292,113 @@ describe('notes repository extensions and store lifecycle', () => {
     const deleted = await useNotesStore.getState().deleteNotePermanently(created!.id);
     expect(deleted).toBe(true);
     expect(useNotesStore.getState().notes.some((n) => n.id === created!.id)).toBe(false);
+  });
+});
+
+describe('FE-C2 note autosave controller', () => {
+  afterEach(() => {
+    vi.useRealTimers();
+    resetNotesState();
+  });
+
+  it('flushes pending draft to the original noteId on switch/unmount without losing edits', async () => {
+    vi.useFakeTimers();
+    const saved: Array<{ id: string; title?: string; content?: string }> = [];
+    const autosave = createNoteAutosaveController({
+      delayMs: 260,
+      onSave: (id, input) => {
+        saved.push({ id, title: input.title, content: input.content });
+      },
+    });
+
+    autosave.schedule('note-a', 'Draft A', 'Unsaved body A');
+    expect(autosave.hasPending('note-a')).toBe(true);
+
+    // Simulates switching note or unmounting before the 260ms debounce elapses.
+    autosave.flush();
+    await vi.runAllTicks();
+    expect(saved).toEqual([{ id: 'note-a', title: 'Draft A', content: 'Unsaved body A' }]);
+    expect(autosave.hasPending()).toBe(false);
+
+    // Simulates scheduling edits on note-b immediately after note-a had a pending draft.
+    autosave.schedule('note-a', '   ', 'Blank title note A');
+    autosave.schedule('note-b', 'Draft B', 'Body B');
+    await vi.runAllTicks();
+    expect(saved).toEqual([
+      { id: 'note-a', title: 'Draft A', content: 'Unsaved body A' },
+      { id: 'note-a', title: 'Untitled note', content: 'Blank title note A' },
+    ]);
+
+    await vi.advanceTimersByTimeAsync(260);
+    expect(saved).toHaveLength(3);
+    expect(saved[2]).toEqual({ id: 'note-b', title: 'Draft B', content: 'Body B' });
+  });
+
+  it('serializes per-note saves so an older request cannot overwrite newer edits', async () => {
+    const order: Array<{ id: string; content?: string }> = [];
+    let resolveFirst!: () => void;
+    let callCount = 0;
+
+    const autosave = createNoteAutosaveController({
+      delayMs: 260,
+      onSave: (id, input) => {
+        callCount += 1;
+        order.push({ id, content: input.content });
+        if (callCount === 1) {
+          return new Promise((resolve) => {
+            resolveFirst = () => resolve(null);
+          });
+        }
+        return Promise.resolve(null);
+      },
+    });
+
+    autosave.schedule('note-a', 'Title', 'v1');
+    autosave.flush();
+    await Promise.resolve();
+    expect(order).toEqual([{ id: 'note-a', content: 'v1' }]);
+
+    // While v1 is still in flight, v2 and v3 are flushed; only latest (v3) should follow v1.
+    autosave.schedule('note-a', 'Title', 'v2');
+    autosave.flush();
+    autosave.schedule('note-a', 'Title', 'v3');
+    autosave.flush();
+    await Promise.resolve();
+    expect(order).toEqual([{ id: 'note-a', content: 'v1' }]);
+
+    resolveFirst();
+    await new Promise((resolve) => setTimeout(resolve, 0));
+    await Promise.resolve();
+    expect(order).toEqual([
+      { id: 'note-a', content: 'v1' },
+      { id: 'note-a', content: 'v3' },
+    ]);
+  });
+
+  it('skips redundant flushDraft when unchanged and cancels only the targeted note on delete', async () => {
+    vi.useFakeTimers();
+    const saved: Array<{ id: string; content?: string }> = [];
+    const autosave = createNoteAutosaveController({
+      delayMs: 260,
+      onSave: (id, input) => {
+        saved.push({ id, content: input.content });
+      },
+    });
+
+    autosave.flushDraft('note-a', 'Same', 'Body', 'Same', 'Body');
+    await Promise.resolve();
+    expect(saved).toHaveLength(0);
+
+    autosave.schedule('note-a', 'Same', 'Deleted draft');
+    autosave.cancel('note-a');
+    vi.advanceTimersByTime(300);
+    await Promise.resolve();
+    expect(saved).toHaveLength(0);
+
+    // flushDraft for note-b must flush an unrelated pending draft for note-a first.
+    autosave.schedule('note-a', 'A', 'Pending A');
+    autosave.flushDraft('note-b', 'B', 'Same B', 'B', 'Same B');
+    await Promise.resolve();
+    expect(saved).toEqual([{ id: 'note-a', content: 'Pending A' }]);
   });
 });

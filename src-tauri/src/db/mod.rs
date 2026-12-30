@@ -1,6 +1,10 @@
 pub mod calendar;
+pub mod media;
 pub mod migrations;
+pub mod music;
 pub mod notes;
+pub mod playback;
+pub mod scanner;
 pub mod settings;
 pub mod tasks;
 pub mod themes;
@@ -9,7 +13,7 @@ use rusqlite::backup::Backup;
 use rusqlite::Connection;
 use std::fs;
 use std::path::{Path, PathBuf};
-use std::sync::Mutex;
+use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
 use crate::error::{AppError, AppResult};
@@ -30,28 +34,35 @@ pub struct Database {
 /// Managed Tauri state holding either the initialized database or a sanitized
 /// startup error so the desktop window can report recovery information instead
 /// of panicking, deleting, or silently overwriting a damaged database file.
+/// Uses `Arc` so async IPC commands can offload blocking SQLite calls safely
+/// via `tauri::async_runtime::spawn_blocking`.
+#[derive(Clone)]
 pub struct AppDatabaseState {
-    inner: Result<Database, AppError>,
+    inner: Arc<Result<Database, AppError>>,
 }
 
 impl AppDatabaseState {
     pub fn ready(db: Database) -> Self {
-        Self { inner: Ok(db) }
+        Self {
+            inner: Arc::new(Ok(db)),
+        }
     }
 
     pub fn failed(err: AppError) -> Self {
-        Self { inner: Err(err) }
+        Self {
+            inner: Arc::new(Err(err)),
+        }
     }
 
     pub fn database(&self) -> AppResult<&Database> {
-        match &self.inner {
+        match self.inner.as_ref() {
             Ok(db) => Ok(db),
             Err(err) => Err(err.clone()),
         }
     }
 
     pub fn health(&self) -> DatabaseHealth {
-        match &self.inner {
+        match self.inner.as_ref() {
             Ok(db) => db.health(),
             Err(err) => DatabaseHealth {
                 ready: false,

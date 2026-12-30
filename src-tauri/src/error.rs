@@ -9,6 +9,10 @@ pub enum ErrorCode {
     ValidationError,
     Conflict,
     StorageError,
+    UnsupportedFormat,
+    FileUnavailable,
+    AudioDeviceError,
+    AudioDecodeError,
 }
 
 impl ErrorCode {
@@ -18,6 +22,10 @@ impl ErrorCode {
             Self::ValidationError => "VALIDATION_ERROR",
             Self::Conflict => "CONFLICT",
             Self::StorageError => "STORAGE_ERROR",
+            Self::UnsupportedFormat => "UNSUPPORTED_FORMAT",
+            Self::FileUnavailable => "FILE_UNAVAILABLE",
+            Self::AudioDeviceError => "AUDIO_DEVICE_ERROR",
+            Self::AudioDecodeError => "AUDIO_DECODE_ERROR",
         }
     }
 }
@@ -72,6 +80,46 @@ impl AppError {
             code: ErrorCode::StorageError,
             message: message.into(),
             entity: None,
+            field: None,
+            details: None,
+        }
+    }
+
+    pub fn unsupported_format(entity: &str, message: impl Into<String>) -> Self {
+        Self {
+            code: ErrorCode::UnsupportedFormat,
+            message: message.into(),
+            entity: Some(entity.to_string()),
+            field: None,
+            details: None,
+        }
+    }
+
+    pub fn file_unavailable(entity: &str, message: impl Into<String>) -> Self {
+        Self {
+            code: ErrorCode::FileUnavailable,
+            message: message.into(),
+            entity: Some(entity.to_string()),
+            field: None,
+            details: None,
+        }
+    }
+
+    pub fn audio_device(message: impl Into<String>) -> Self {
+        Self {
+            code: ErrorCode::AudioDeviceError,
+            message: message.into(),
+            entity: Some("AudioDevice".to_string()),
+            field: None,
+            details: None,
+        }
+    }
+
+    pub fn audio_decode(message: impl Into<String>) -> Self {
+        Self {
+            code: ErrorCode::AudioDecodeError,
+            message: message.into(),
+            entity: Some("AudioDecoder".to_string()),
             field: None,
             details: None,
         }

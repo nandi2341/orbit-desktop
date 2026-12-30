@@ -50,6 +50,7 @@ import type {
   UpdateNoteInput,
 } from '../../../types/index.ts';
 import { cn } from '../../../utils/cn.ts';
+import { createNoteAutosaveController } from '../noteAutosave.ts';
 import {
   applyTextFormat,
   formatRelativeNoteTime,
@@ -179,21 +180,33 @@ export function NotesEditorPane({
   const tagMenuRef = useRef<HTMLDivElement>(null);
   const styleMenuRef = useRef<HTMLDivElement>(null);
   const moreMenuRef = useRef<HTMLDivElement>(null);
-  const saveTimerRef = useRef<number | null>(null);
   const lastNoteIdRef = useRef<EntityId | null>(note?.id ?? null);
+  const onUpdateNoteRef = useRef(onUpdateNote);
+  onUpdateNoteRef.current = onUpdateNote;
 
-  // Sync draft state only when the active note changes.
+  const autosaveRef = useRef<ReturnType<typeof createNoteAutosaveController> | null>(null);
+  if (autosaveRef.current === null) {
+    autosaveRef.current = createNoteAutosaveController({
+      delayMs: 260,
+      onSave: (id, input) => onUpdateNoteRef.current(id, input),
+    });
+  }
+
+  const activeNoteId = note?.id ?? null;
+  const activeNoteRef = useRef<Note | null>(note);
+  activeNoteRef.current = note;
+
+  // Sync draft state only when the active note ID changes.
+  // Flush any pending draft for the previous note instead of dropping edits.
+  // Metadata updates (pin, favorite, folder, tag) on the same note leave pending edits intact.
   useEffect(() => {
-    if (saveTimerRef.current !== null) {
-      window.clearTimeout(saveTimerRef.current);
-      saveTimerRef.current = null;
-    }
+    if (activeNoteId !== lastNoteIdRef.current) {
+      autosaveRef.current?.flush();
+      lastNoteIdRef.current = activeNoteId;
 
-    const nextId = note?.id ?? null;
-    if (nextId !== lastNoteIdRef.current) {
-      lastNoteIdRef.current = nextId;
-      setDraftTitle(note?.title ?? '');
-      setDraftContent(note?.content ?? '');
+      const currentNote = activeNoteRef.current;
+      setDraftTitle(currentNote?.title ?? '');
+      setDraftContent(currentNote?.content ?? '');
       setHistoryPast([]);
       setHistoryFuture([]);
       setFolderMenuOpen(false);
@@ -203,7 +216,7 @@ export function NotesEditorPane({
       setConfirmDeleteOpen(false);
       setNewTagDraft('');
 
-      if (startInEditMode && note) {
+      if (startInEditMode && currentNote) {
         setEditMode('write');
         onConsumeStartInEditMode();
         window.requestAnimationFrame(() => {
@@ -214,13 +227,12 @@ export function NotesEditorPane({
         setEditMode('preview');
       }
     }
-  }, [note, startInEditMode, onConsumeStartInEditMode]);
+  }, [activeNoteId, startInEditMode, onConsumeStartInEditMode]);
 
   useEffect(() => {
+    const autosave = autosaveRef.current;
     return () => {
-      if (saveTimerRef.current !== null) {
-        window.clearTimeout(saveTimerRef.current);
-      }
+      autosave?.flush();
     };
   }, []);
 
@@ -265,25 +277,18 @@ export function NotesEditorPane({
   const parsedBlocks = useMemo(() => parseMarkdownBlocks(draftContent), [draftContent]);
 
   function scheduleSave(noteId: EntityId, nextTitle: string, nextContent: string) {
-    if (saveTimerRef.current !== null) {
-      window.clearTimeout(saveTimerRef.current);
-    }
-    saveTimerRef.current = window.setTimeout(() => {
-      saveTimerRef.current = null;
-      const safeTitle = nextTitle.trim() || 'Untitled note';
-      void onUpdateNote(noteId, { title: safeTitle, content: nextContent });
-    }, 260);
+    autosaveRef.current?.schedule(noteId, nextTitle, nextContent);
   }
 
   function flushSave(noteId: EntityId, nextTitle: string, nextContent: string) {
-    if (saveTimerRef.current !== null) {
-      window.clearTimeout(saveTimerRef.current);
-      saveTimerRef.current = null;
-    }
-    const safeTitle = nextTitle.trim() || 'Untitled note';
-    if (note && (safeTitle !== note.title || nextContent !== note.content)) {
-      void onUpdateNote(noteId, { title: safeTitle, content: nextContent });
-    }
+    const currentNote = activeNoteRef.current;
+    autosaveRef.current?.flushDraft(
+      noteId,
+      nextTitle,
+      nextContent,
+      currentNote?.id === noteId ? currentNote.title : '',
+      currentNote?.id === noteId ? currentNote.content : '',
+    );
   }
 
   function updateContentWithHistory(nextContent: string) {
@@ -1190,6 +1195,7 @@ export function NotesEditorPane({
                 variant="danger"
                 size="sm"
                 onClick={async () => {
+                  autosaveRef.current?.cancel(note.id);
                   await onDeletePermanently(note.id);
                   setConfirmDeleteOpen(false);
                 }}

@@ -12,15 +12,20 @@ import type {
 } from '../../../types/index.ts';
 import { cn } from '../../../utils/cn.ts';
 import { toLocalDateTimeParts } from '../../tasks/tasksHelpers.ts';
-import { CALENDAR_CATEGORIES, validateCalendarEventDraft } from '../calendarHelpers.ts';
+import {
+  CALENDAR_CATEGORIES,
+  runCalendarEventSave,
+  validateCalendarEventDraft,
+} from '../calendarHelpers.ts';
 
 interface CalendarEventModalProps {
   open: boolean;
   editingEvent: CalendarEvent | null;
   defaultDateKey: string;
   onClose: () => void;
-  onCreate: (input: CreateCalendarEventInput) => Promise<void>;
-  onUpdate: (id: EntityId, input: UpdateCalendarEventInput) => Promise<void>;
+  onCreate: (input: CreateCalendarEventInput) => Promise<boolean>;
+  onUpdate: (id: EntityId, input: UpdateCalendarEventInput) => Promise<boolean>;
+  getLatestError?: () => string | null;
   onRequestDelete: (event: CalendarEvent) => void;
 }
 
@@ -31,6 +36,7 @@ export function CalendarEventModal({
   onClose,
   onCreate,
   onUpdate,
+  getLatestError,
   onRequestDelete,
 }: CalendarEventModalProps) {
   const [title, setTitle] = useState('');
@@ -48,11 +54,13 @@ export function CalendarEventModal({
   );
   const [recurrenceInterval, setRecurrenceInterval] = useState('1');
   const [fieldErrors, setFieldErrors] = useState<Record<string, string | undefined>>({});
+  const [submitError, setSubmitError] = useState<string | null>(null);
   const [submitting, setSubmitting] = useState(false);
 
   useEffect(() => {
     if (!open) return;
     setFieldErrors({});
+    setSubmitError(null);
     setSubmitting(false);
 
     if (editingEvent) {
@@ -137,14 +145,18 @@ export function CalendarEventModal({
       recurrence,
     };
 
+    setSubmitError(null);
     setSubmitting(true);
     try {
-      if (editingEvent) {
-        await onUpdate(editingEvent.id, payload);
+      const outcome = await runCalendarEventSave(
+        () => (editingEvent ? onUpdate(editingEvent.id, payload) : onCreate(payload)),
+        getLatestError,
+      );
+      if (outcome.shouldClose) {
+        onClose();
       } else {
-        await onCreate(payload);
+        setSubmitError(outcome.errorMessage);
       }
-      onClose();
     } finally {
       setSubmitting(false);
     }
@@ -173,6 +185,15 @@ export function CalendarEventModal({
         </div>
 
         <form onSubmit={handleSubmit} className="flex flex-1 flex-col gap-4 overflow-y-auto px-5 py-4">
+          {submitError ? (
+            <p
+              role="alert"
+              className="m-0 rounded-md border border-danger-border bg-danger-soft px-3 py-2 text-xs text-danger"
+            >
+              {submitError}
+            </p>
+          ) : null}
+
           {/* Title */}
           <div className="space-y-1.5">
             <label htmlFor="event-title-input" className="text-xs font-medium text-text-secondary">

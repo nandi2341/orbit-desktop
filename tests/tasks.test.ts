@@ -6,6 +6,7 @@ import {
   formatTaskDueLabel,
   fromLocalDateTimeParts,
   reorderListByIds,
+  runTaskEditorSave,
   toLocalDateTimeParts,
 } from '../src/features/tasks/tasksHelpers.ts';
 import { TASKS_PREVIEW_SEED } from '../src/features/tasks/tasksPreviewData.ts';
@@ -230,5 +231,32 @@ describe('tasks repository extensions and store lifecycle', () => {
     const removed = await useTasksStore.getState().deleteTask(created!.id);
     expect(removed).toBe(true);
     expect(useTasksStore.getState().tasks.some((t) => t.id === created!.id)).toBe(false);
+  });
+
+  it('closes TaskEditorModal only when save succeeds and preserves error message on failure (FE-C3)', async () => {
+    setServices(createInMemoryServiceRegistry());
+
+    const successOutcome = await runTaskEditorSave(
+      async () => Boolean(await useTasksStore.getState().createTask({ title: 'Valid Task' })),
+      () => useTasksStore.getState().error,
+    );
+    expect(successOutcome).toEqual({ shouldClose: true, errorMessage: null });
+
+    const failureOutcome = await runTaskEditorSave(
+      async () =>
+        Boolean(await useTasksStore.getState().updateTask('missing-task-id', { title: 'Updated' })),
+      () => useTasksStore.getState().error,
+    );
+    expect(failureOutcome.shouldClose).toBe(false);
+    expect(failureOutcome.errorMessage).toBe(useTasksStore.getState().error);
+    expect(failureOutcome.errorMessage).toContain('missing-task-id');
+
+    const thrownOutcome = await runTaskEditorSave(async () => {
+      throw new Error('Disk write failed.');
+    });
+    expect(thrownOutcome).toEqual({
+      shouldClose: false,
+      errorMessage: 'Disk write failed.',
+    });
   });
 });

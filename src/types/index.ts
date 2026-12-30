@@ -1,4 +1,13 @@
 export type {
+  AudioDeviceInfo,
+  AudioEngineErrorPayload,
+  AudioEngineSnapshot,
+  AudioFormatKind,
+  AudioPlaybackState,
+  AudioTrackInfo,
+} from './audio.ts';
+
+export type {
   ModuleGroup,
   ModuleStatus,
   OrbitModuleMeta,
@@ -17,6 +26,98 @@ export type {
 } from './calendar.ts';
 
 export type { EntityId, EntityTimestamps, IsoTimestamp } from './common.ts';
+
+export type {
+  AddMusicPlaylistEntryInput,
+  CreateMusicFileAssetInput,
+  CreateMusicPlaylistInput,
+  CreateMusicTrackInput,
+  MusicAlbumGroupingSource,
+  MusicAlbumSummary,
+  MusicArtistSummary,
+  MusicArtworkCacheEntry,
+  MusicArtworkMimeType,
+  MusicArtworkSourceKind,
+  MusicBrowseQuery,
+  MusicEcoMode,
+  MusicFileAsset,
+  MusicFileStatus,
+  MusicFolder,
+  MusicFolderAvailability,
+  MusicFormatStatus,
+  MusicLayoutMode,
+  MusicMetadataFieldInput,
+  MusicMetadataSource,
+  MusicPage,
+  MusicPlaylistDetail,
+  MusicPlaylistEntry,
+  MusicPlaylistEntryAvailability,
+  MusicPlaylistSummary,
+  MusicSearchResults,
+  MusicSettings,
+  MusicSortDirection,
+  MusicSourceRecord,
+  MusicSourceStatus,
+  MusicSourceType,
+  MusicTrack,
+  MusicTrackDetail,
+  MusicTrackFilter,
+  MusicTrackMetadataField,
+  MusicTrackSortBy,
+  MusicViewKey,
+  MusicViewPreference,
+  RegisterMusicFolderInput,
+  RemoveMusicFolderSummary,
+  UpdateMusicFolderInput,
+  UpdateMusicPlaylistInput,
+  UpdateMusicSettingsInput,
+  UpdateMusicSourcePreferenceInput,
+  UpdateMusicTrackInput,
+  UpsertMusicArtworkCacheInput,
+  UpsertMusicViewPreferenceInput,
+} from './music.ts';
+
+export type {
+  EnqueueTrackInput,
+  NavigationHistoryEntry,
+  PlaybackCoordinatorSnapshot,
+  PlaybackEndedReason,
+  PlaybackHistoryEntry,
+  PlaybackItemAvailability,
+  PlaybackTransitionResult,
+  QueueItem,
+  QueueLane,
+  QueueSessionSnapshot,
+  RecentlyPlayedEntry,
+  RepeatMode,
+  TrackPlayStatistics,
+} from './playback.ts';
+
+export type {
+  ArtworkCacheStats,
+  ArtworkClearResult,
+  ArtworkOrigin,
+  ExtractedTrackMetadata,
+  MetadataEditMode,
+  ResolvedArtwork,
+  TrackMetadataEditResult,
+  TrackMetadataPatch,
+  TrackMetadataView,
+  UpdateTrackMetadataInput,
+} from './media.ts';
+
+export type {
+  AvailabilityRefreshSummary,
+  DuplicateGroup,
+  DuplicateGroupAsset,
+  DuplicateMatchKind,
+  FileAvailabilityInfo,
+  ScanErrorEntry,
+  ScanJobSnapshot,
+  ScanJobStatus,
+  ScanMode,
+  WatcherStatus,
+} from './scanner.ts';
 
 export type {
   CreateNoteFolderInput,

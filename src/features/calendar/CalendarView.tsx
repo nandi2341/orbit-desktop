@@ -301,12 +301,9 @@ export function CalendarView() {
         editingEvent={editingEvent}
         defaultDateKey={selectedDateKey}
         onClose={() => setModalOpen(false)}
-        onCreate={async (input) => {
-          await createEvent(input);
-        }}
-        onUpdate={async (id, input) => {
-          await updateEvent(id, input);
-        }}
+        onCreate={async (input) => Boolean(await createEvent(input))}
+        onUpdate={async (id, input) => Boolean(await updateEvent(id, input))}
+        getLatestError={() => useCalendarStore.getState().error}
         onRequestDelete={requestDelete}
       />
 

@@ -212,3 +212,96 @@ pub fn escape_like_pattern(raw: &str) -> String {
     escaped.push('%');
     escaped
 }
+
+/// Normalizes a filesystem path into a case-insensitive key for Windows deduplication.
+/// Preserves display paths separately; never mutates disk files.
+pub fn normalize_folder_or_file_path(entity: &str, field: &str, raw: &str) -> AppResult<(String, String)> {
+    let trimmed = raw.trim();
+    if trimmed.is_empty() {
+        return Err(AppError::validation(
+            entity,
+            field,
+            format!("{entity} {field} must not be empty."),
+        ));
+    }
+    if trimmed.contains('\0') {
+        return Err(AppError::validation(
+            entity,
+            field,
+            format!("{entity} {field} contains invalid characters."),
+        ));
+    }
+    if trimmed.chars().count() > 2_048 {
+        return Err(AppError::validation(
+            entity,
+            field,
+            format!("{entity} {field} is too long."),
+        ));
+    }
+    let display = trimmed.trim_end_matches(['\\', '/']).to_string();
+    let display = if display.is_empty() {
+        trimmed.to_string()
+    } else {
+        display
+    };
+    let normalized = display.replace('/', "\\").to_lowercase();
+    Ok((display, normalized))
+}
+
+/// Validates a relative artwork cache path (rejects absolute paths, drive prefixes, and `..`).
+pub fn validate_relative_cache_path(entity: &str, field: &str, raw: &str) -> AppResult<String> {
+    let trimmed = raw.trim();
+    if trimmed.is_empty() || trimmed.contains('\0') {
+        return Err(AppError::validation(
+            entity,
+            field,
+            format!("{entity} {field} must be a valid relative path."),
+        ));
+    }
+    let normalized = trimmed.replace('\\', "/");
+    if normalized.starts_with('/')
+        || normalized.contains(':')
+        || normalized.split('/').any(|seg| seg.is_empty() || seg == "." || seg == "..")
+    {
+        return Err(AppError::validation(
+            entity,
+            field,
+            format!("{entity} {field} must stay inside the artwork cache directory."),
+        ));
+    }
+    if normalized.chars().count() > MAX_SHORT_TEXT_CHARS {
+        return Err(AppError::validation(
+            entity,
+            field,
+            format!("{entity} {field} must be at most {MAX_SHORT_TEXT_CHARS} characters."),
+        ));
+    }
+    Ok(normalized)
+}
+
+/// Converts arbitrary user search text into a safe FTS5 MATCH prefix expression
+/// (quoted tokens joined by implicit AND, never letting operators or syntax break queries).
+pub fn build_fts5_prefix_query(raw: &str) -> Option<String> {
+    let tokens: Vec<String> = raw
+        .split(|ch: char| !ch.is_alphanumeric() && ch != '\'')
+        .map(str::trim)
+        .filter(|tok| !tok.is_empty())
+        .take(12)
+        .map(|tok| {
+            let escaped = tok.replace('"', "\"\"");
+            format!("\"{escaped}\"*")
+        })
+        .collect();
+    if tokens.is_empty() {
+        None
+    } else {
+        Some(tokens.join(" "))
+    }
+}
+
+/// Clamps pagination parameters to safe bounded IPC payload sizes.
+pub fn normalize_pagination(limit: Option<i64>, offset: Option<i64>) -> (i64, i64) {
+    let safe_limit = limit.unwrap_or(50).clamp(1, 200);
+    let safe_offset = offset.unwrap_or(0).max(0);
+    (safe_limit, safe_offset)
+}

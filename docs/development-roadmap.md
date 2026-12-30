@@ -17,9 +17,9 @@ Status reflects what is **implemented and statically verified**, **pending live 
 | Phase 3 | Notes & Tasks | Static/integration gates **PASS**; live runtime & visual exit check **PENDING / BLOCKED** (low free RAM) | Phase 2 + Phase 3 references |
 | Phase 4 | Calendar | Static/integration gates **PASS**; live runtime & visual exit check **PENDING / BLOCKED** (low free RAM) | Phase 3 + Phase 4 references |
 | Phase 5 | SQLite Persistence | Backend/schema v1/IPC/adapters **PASS** static/unit/integration gates; settings/themes/backup UI wiring & live desktop restart check **PENDING** | Phases 1–4 + finalized database schema |
-| Phase 6 | Productivity Suite (Focus and Habits) | Planned (not started; gated on approved references) | Phases 1 & 5 + approved Focus/Habits references |
-| Phase 7 | Music Workspace | Planned (not started; gated on approved references) | Phases 1 & 5 + approved Music references |
-| Phase 8 | Lyrics & Music Editor | Planned (not started; gated on approved references) | Phase 7 + approved Lyrics & Music Editor references |
+| Phase 6 | Music Workspace | Planned (not started; architecture v1.2 approved, references supplied under `design/reference/06-music/`, pending M.1 spikes & authorization) | Phases 1 & 5 + approved Music references + M.1 technical spikes |
+| Phase 7 | Lyrics & Music Editor | Planned (not started; gated on Phase 6 & approved references) | Phase 6 + approved Lyrics & Music Editor references |
+| Phase 8 | Productivity Suite (Focus and Habits) | Planned (not started; gated on approved references) | Phases 1 & 5 + approved Focus/Habits references |
 | Phase 9 | Theme Studio | Planned (not started; backend `themes` table/IPC ready in Phase 5, UI/hydration/editing pending) | Phases 1 & 5 + approved Theme Studio references |
 | Phase 10 | Desktop Customization (Cursor Studio and ORBIT Singularity) | Planned (not started; gated on approved references) | Phases 1, 2 & 5 + approved customization references |
 | Phase 11 | Windows Integration | Planned (not started) | Phase 2 (shell/Orbit Bar), Phase 5 (persisted state), relevant Phases 6–10 integrations |
@@ -35,7 +35,7 @@ The following existing placeholder routes are preserved in `src/app/routes.ts` a
 ## Design Reference Workflow
 - Approved screenshots and relevant design specifications must be added to `design/reference/` **before implementing each corresponding UI module**.
 - Phases 2–4 currently use verified local `.jpg` references in numbered subfolders (`design/reference/01-dashboard/` through `05-calendar/`).
-- Phase 6–10 references are **not** yet supplied and remain per-module entry gates.
+- Phase 6 Music references are now supplied in `design/reference/06-music/` (8 `.jpg` screenshots, including the Phase 7 Lyrics & Editor visual reference). Phases 8–10 references remain unsupplied per-module entry gates.
 - If an important visual or interaction detail is missing from supplied references, clarify it instead of guessing.
 
 ---
@@ -84,7 +84,7 @@ The following existing placeholder routes are preserved in `src/app/routes.ts` a
 
 **Pending exit gates**:
 - Live side-by-side visual alignment against the three `.jpg` references above.
-- Shared Focus/Habits (Phase 6) and Music (Phase 7) state wiring once those phases land.
+- Shared Music (Phase 6) and Focus/Habits (Phase 8) state wiring once those phases land.
 
 ---
 
@@ -145,7 +145,29 @@ The following existing placeholder routes are preserved in `src/app/routes.ts` a
 
 ---
 
-## Phase 6 — Productivity Suite (Focus and Habits)
+## Phase 6 — Music Workspace
+**Status**: Planned (not started; **Phase 6.1 Architecture Specification v1.2 approved; implementation not authorized**).
+
+**Dependencies**: Phases 1 & 5 + supplied Music references in `design/reference/06-music/` + M.1 technical validation spikes.
+
+**Planned scope**: Local-first multi-source music workspace backed by a Rust native audio engine, library scanner/watcher, queue/shuffle/repeat/history, playlists/albums/artists, metadata/artwork cache (250 MB LRU, custom URI protocol), optional Windows Media Session and optional Spotify adapters, adaptive Persistent Player, and compact Orbit Bar controls.
+
+**Exit gates**: Local playback, format detection, non-blocking scanning, queue/history/shuffle/repeat invariants, paused session restore, metadata/artwork safety, resource limits/Eco Mode, source isolation, automated & targeted manual tests, and documented limitations.
+
+---
+
+## Phase 7 — Lyrics & Music Editor
+**Status**: Planned (not started; **gated on Phase 6 and explicit user authorization**).
+
+**Dependencies**: Phase 6 + approved Lyrics & Music Editor references (`music-lyrics_editor.jpg` provides initial visual direction).
+
+**Planned scope**: Synchronized lyrics view and music metadata/editor capabilities per approved design, building on Phase 6's playback foundation.
+
+**Exit gates**: Visual alignment against approved references, verified local-first storage/editing behavior, tests/typecheck/build passing.
+
+---
+
+## Phase 8 — Productivity Suite (Focus and Habits)
 **Status**: Planned (not started; **gated on explicit authorization and approved design references**).
 
 **Dependencies**: Phases 1 & 5 + approved Focus and Habit Tracker references in `design/reference/`.
@@ -155,28 +177,6 @@ The following existing placeholder routes are preserved in `src/app/routes.ts` a
 - **Habits**: habit definitions, logs, and streak/progress views persisted in SQLite (`habits`, `habit_logs` migration).
 
 **Exit gates**: Visual alignment against approved references, shared Dashboard/Orbit Bar state consistency, verified restart persistence, tests/typecheck/build passing.
-
----
-
-## Phase 7 — Music Workspace
-**Status**: Planned (not started; **gated on explicit user authorization and approved design references**).
-
-**Dependencies**: Phases 1 & 5 + approved Music references in `design/reference/`.
-
-**Planned scope**: Playback workspace, library/queue controls per approved design, and shared playback state reflected in Orbit Bar and Dashboard.
-
-**Exit gates**: Visual alignment against approved references, shared playback state across Dashboard/Orbit Bar/Music, low idle CPU/RAM impact, tests/typecheck/build passing.
-
----
-
-## Phase 8 — Lyrics & Music Editor
-**Status**: Planned (not started; **gated on explicit user authorization and approved design references**).
-
-**Dependencies**: Phase 7 + approved Lyrics & Music Editor references in `design/reference/`.
-
-**Planned scope**: Synchronized lyrics view and music metadata/editor capabilities per approved design, building on Phase 7's playback foundation.
-
-**Exit gates**: Visual alignment against approved references, verified local-first storage/editing behavior, tests/typecheck/build passing.
 
 ---
 

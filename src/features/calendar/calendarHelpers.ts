@@ -540,3 +540,31 @@ export function computeDashboardUpcomingSummary(
     dailyBars,
   };
 }
+
+export interface CalendarModalSaveOutcome {
+  shouldClose: boolean;
+  errorMessage: string | null;
+}
+
+export async function runCalendarEventSave(
+  action: () => Promise<boolean>,
+  getLatestError?: () => string | null,
+): Promise<CalendarModalSaveOutcome> {
+  try {
+    const succeeded = await action();
+    if (succeeded) {
+      return { shouldClose: true, errorMessage: null };
+    }
+    const latestError = getLatestError?.() ?? null;
+    return {
+      shouldClose: false,
+      errorMessage: latestError?.trim() || 'Could not save event. Please try again.',
+    };
+  } catch (err) {
+    const message = err instanceof Error && err.message.trim().length > 0 ? err.message : null;
+    return {
+      shouldClose: false,
+      errorMessage: message ?? 'Could not save event. Please try again.',
+    };
+  }
+}

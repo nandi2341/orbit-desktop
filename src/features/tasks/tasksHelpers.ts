@@ -325,3 +325,31 @@ export function reorderListByIds(
   next.splice(toIndex, 0, moved);
   return next;
 }
+
+export interface TaskModalSaveOutcome {
+  shouldClose: boolean;
+  errorMessage: string | null;
+}
+
+export async function runTaskEditorSave(
+  action: () => Promise<boolean>,
+  getLatestError?: () => string | null,
+): Promise<TaskModalSaveOutcome> {
+  try {
+    const succeeded = await action();
+    if (succeeded) {
+      return { shouldClose: true, errorMessage: null };
+    }
+    const latestError = getLatestError?.() ?? null;
+    return {
+      shouldClose: false,
+      errorMessage: latestError?.trim() || 'Could not save task. Please try again.',
+    };
+  } catch (err) {
+    const message = err instanceof Error && err.message.trim().length > 0 ? err.message : null;
+    return {
+      shouldClose: false,
+      errorMessage: message ?? 'Could not save task. Please try again.',
+    };
+  }
+}

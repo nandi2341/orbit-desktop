@@ -15,10 +15,10 @@ Approved design prototypes:
 5. Calendar
 
 Planned modules (aligned with the 12-phase roadmap in `docs/development-roadmap.md`):
-6. Focus *(Phase 6 — Productivity Suite)*
-7. Habit Tracker *(Phase 6 — Productivity Suite)*
-8. Music Workspace *(Phase 7)*
-9. Lyrics & Music Editor *(Phase 8)*
+6. Music Workspace *(Phase 6 — approved architecture v1.2, implementation not started)*
+7. Lyrics & Music Editor *(Phase 7)*
+8. Focus *(Phase 8 — Productivity Suite)*
+9. Habit Tracker *(Phase 8 — Productivity Suite)*
 10. Settings & Theme Studio *(Phase 9)*
 11. Cursor Studio & ORBIT Singularity *(Phase 10 — Desktop Customization)*
 12. System Monitor *(Planned — TBD)*

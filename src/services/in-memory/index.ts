@@ -6,6 +6,7 @@ export {
   type IdGenerator,
   type InMemoryAdapterOptions,
 } from './helpers.ts';
+export { createInMemoryMusicRepository } from './musicRepository.ts';
 export { createInMemoryNotesRepository } from './notesRepository.ts';
 export {
   createDefaultAppSettings,

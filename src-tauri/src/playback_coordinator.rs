@@ -1,0 +1,992 @@
+use std::collections::HashSet;
+use std::path::PathBuf;
+use std::sync::{Arc, Mutex};
+
+use crate::audio::{AudioEngine, AudioEngineSnapshot, AudioPlaybackState};
+use crate::db::{playback, AppDatabaseState};
+use crate::error::{AppError, AppResult};
+use crate::playback_models::{
+    PlaybackCoordinatorSnapshot, PlaybackEndedReason, PlaybackTransitionResult, QueueLane,
+    RepeatMode,
+};
+use crate::validation::new_id;
+
+pub const DEFAULT_SOURCE_ID: &str = "local";
+pub const CHECKPOINT_INTERVAL_MS: u64 = 5_000;
+
+/// Minimal port abstracting M.3 `AudioEngine` so M.4 Coordinator logic can be
+/// tested deterministically without real audio hardware.
+pub trait PlaybackAudioPort: Send + Sync {
+    fn load_track(&self, path: &str) -> AppResult<AudioEngineSnapshot>;
+    fn play(&self) -> AppResult<AudioEngineSnapshot>;
+    fn pause(&self) -> AppResult<AudioEngineSnapshot>;
+    fn stop(&self) -> AppResult<AudioEngineSnapshot>;
+    fn seek(&self, position_ms: u64) -> AppResult<AudioEngineSnapshot>;
+    fn get_state(&self) -> AppResult<AudioEngineSnapshot>;
+}
+
+impl PlaybackAudioPort for AudioEngine {
+    fn load_track(&self, path: &str) -> AppResult<AudioEngineSnapshot> {
+        self.load(PathBuf::from(path))
+    }
+
+    fn play(&self) -> AppResult<AudioEngineSnapshot> {
+        self.play()
+    }
+
+    fn pause(&self) -> AppResult<AudioEngineSnapshot> {
+        self.pause()
+    }
+
+    fn stop(&self) -> AppResult<AudioEngineSnapshot> {
+        self.stop()
+    }
+
+    fn seek(&self, position_ms: u64) -> AppResult<AudioEngineSnapshot> {
+        self.seek(position_ms)
+    }
+
+    fn get_state(&self) -> AppResult<AudioEngineSnapshot> {
+        self.get_state()
+    }
+}
+
+struct RuntimeState {
+    source_id: String,
+    active_instance_id: Option<String>,
+    handled_end_instance_id: Option<String>,
+    current_track_id: Option<String>,
+    current_file_path: Option<String>,
+    is_playing: bool,
+    position_ms: u64,
+    accumulated_play_ms: u64,
+    checkpoint_elapsed_ms: u64,
+    play_counted_for_instance: bool,
+    restored_paused: bool,
+}
+
+impl Default for RuntimeState {
+    fn default() -> Self {
+        Self {
+            source_id: DEFAULT_SOURCE_ID.to_string(),
+            active_instance_id: None,
+            handled_end_instance_id: None,
+            current_track_id: None,
+            current_file_path: None,
+            is_playing: false,
+            position_ms: 0,
+            accumulated_play_ms: 0,
+            checkpoint_elapsed_ms: 0,
+            play_counted_for_instance: false,
+            restored_paused: false,
+        }
+    }
+}
+
+#[derive(Clone)]
+pub struct PlaybackCoordinator {
+    db: AppDatabaseState,
+    audio: Arc<dyn PlaybackAudioPort>,
+    runtime: Arc<Mutex<RuntimeState>>,
+}
+
+impl PlaybackCoordinator {
+    pub fn new(db: AppDatabaseState, audio: Arc<dyn PlaybackAudioPort>) -> Self {
+        Self {
+            db,
+            audio,
+            runtime: Arc::new(Mutex::new(RuntimeState::default())),
+        }
+    }
+
+    fn begin_new_instance(rt: &mut RuntimeState, track_id: String) -> String {
+        let inst = new_id("pbi");
+        rt.active_instance_id = Some(inst.clone());
+        rt.handled_end_instance_id = None;
+        rt.current_track_id = Some(track_id);
+        rt.accumulated_play_ms = 0;
+        rt.checkpoint_elapsed_ms = 0;
+        rt.play_counted_for_instance = false;
+        rt.restored_paused = false;
+        inst
+    }
+
+    fn flush_instance_progress(
+        &self,
+        instance_id: Option<&str>,
+        played_ms: u64,
+        ended_reason: Option<PlaybackEndedReason>,
+    ) {
+        if let Some(inst) = instance_id {
+            let _ = self.db.database().and_then(|db| {
+                db.with_conn_mut(|conn| {
+                    playback::update_playback_progress_and_count(
+                        conn,
+                        inst,
+                        played_ms,
+                        ended_reason,
+                    )
+                })
+            });
+        }
+    }
+
+    /// Restores saved session state from SQLite in PAUSED state — NEVER autoplays.
+    pub fn restore_session(&self, source_id: &str) -> AppResult<PlaybackCoordinatorSnapshot> {
+        let queue = self
+            .db
+            .database()?
+            .with_conn(|conn| playback::get_queue_snapshot(conn, source_id))?;
+
+        let mut audio_snap = self
+            .audio
+            .get_state()
+            .unwrap_or_else(|_| AudioEngineSnapshot::default());
+
+        let mut loaded_path: Option<String> = None;
+        if let Some(track_id) = queue.current_track_id.as_deref() {
+            // Try locating file path from queue or history snapshot.
+            let candidate_path = queue
+                .priority_items
+                .iter()
+                .chain(queue.regular_items.iter())
+                .find(|i| i.track_id.as_deref() == Some(track_id))
+                .and_then(|i| i.file_path_snapshot.clone())
+                .or_else(|| {
+                    self.db
+                        .database()
+                        .ok()
+                        .and_then(|db| {
+                            db.with_conn(|conn| playback::list_navigation_history(conn, source_id))
+                                .ok()
+                        })
+                        .and_then(|hist| {
+                            hist.into_iter()
+                                .rev()
+                                .find(|h| h.track_id.as_deref() == Some(track_id))
+                                .and_then(|h| h.file_path_snapshot)
+                        })
+                });
+
+            if let Some(path) = candidate_path {
+                if let Ok(loaded) = self.audio.load_track(&path) {
+                    loaded_path = Some(path);
+                    audio_snap = if queue.position_ms > 0 {
+                        self.audio.seek(queue.position_ms as u64).unwrap_or(loaded)
+                    } else {
+                        loaded
+                    };
+                    // Guarantee paused state on restore (never autoplay!).
+                    if audio_snap.state == AudioPlaybackState::Playing {
+                        audio_snap = self.audio.pause().unwrap_or(audio_snap);
+                    }
+                }
+            }
+        }
+
+        let mut rt = self
+            .runtime
+            .lock()
+            .map_err(|_| AppError::storage("Playback coordinator lock unavailable."))?;
+        rt.source_id = source_id.to_string();
+        rt.current_track_id = queue.current_track_id.clone();
+        rt.current_file_path = loaded_path;
+        rt.is_playing = false;
+        rt.position_ms = queue.position_ms.max(0) as u64;
+        rt.accumulated_play_ms = 0;
+        rt.checkpoint_elapsed_ms = 0;
+        rt.play_counted_for_instance = false;
+        rt.active_instance_id = None;
+        rt.handled_end_instance_id = None;
+        rt.restored_paused = true;
+
+        Ok(PlaybackCoordinatorSnapshot {
+            queue,
+            audio: audio_snap,
+            playback_instance_id: None,
+            accumulated_play_ms: 0,
+            play_counted_for_instance: false,
+            restored_paused: true,
+        })
+    }
+
+    pub fn snapshot(&self, source_id: &str) -> AppResult<PlaybackCoordinatorSnapshot> {
+        let queue = self
+            .db
+            .database()?
+            .with_conn(|conn| playback::get_queue_snapshot(conn, source_id))?;
+        let audio = self
+            .audio
+            .get_state()
+            .unwrap_or_else(|_| AudioEngineSnapshot::default());
+        let rt = self
+            .runtime
+            .lock()
+            .map_err(|_| AppError::storage("Playback coordinator lock unavailable."))?;
+        Ok(PlaybackCoordinatorSnapshot {
+            queue,
+            audio,
+            playback_instance_id: rt.active_instance_id.clone(),
+            accumulated_play_ms: rt.accumulated_play_ms,
+            play_counted_for_instance: rt.play_counted_for_instance,
+            restored_paused: rt.restored_paused,
+        })
+    }
+
+    /// Directly selects and loads a track.
+    /// - Records Navigation History ONLY after successful load (even when paused).
+    /// - Truncates forward Navigation History on direct selection.
+    /// - Failed/unavailable tracks are never recorded in Navigation History.
+    /// - Does NOT record Recently Played or Play Count unless `start_playing == true`.
+    pub fn select_track_directly(
+        &self,
+        source_id: &str,
+        track_id: &str,
+        queue_item_id: Option<&str>,
+        file_path: &str,
+        start_playing: bool,
+    ) -> AppResult<PlaybackTransitionResult> {
+        // Flush previous instance progress before switching.
+        let (prev_inst, prev_played) = {
+            let rt = self
+                .runtime
+                .lock()
+                .map_err(|_| AppError::storage("Playback coordinator lock unavailable."))?;
+            (rt.active_instance_id.clone(), rt.accumulated_play_ms)
+        };
+        self.flush_instance_progress(
+            prev_inst.as_deref(),
+            prev_played,
+            Some(PlaybackEndedReason::Switched),
+        );
+
+        // Attempt audio load first — if it fails, do NOT record Navigation History!
+        let mut audio_snap = self.audio.load_track(file_path)?;
+        if start_playing {
+            audio_snap = self.audio.play()?;
+        }
+
+        let new_inst = {
+            let mut rt = self
+                .runtime
+                .lock()
+                .map_err(|_| AppError::storage("Playback coordinator lock unavailable."))?;
+            rt.source_id = source_id.to_string();
+            rt.current_file_path = Some(file_path.to_string());
+            rt.position_ms = 0;
+            rt.is_playing = start_playing;
+            Self::begin_new_instance(&mut rt, track_id.to_string())
+        };
+
+        let queue = self.db.database()?.with_conn_mut(|conn| {
+            let nav = playback::record_navigation_entry(
+                conn,
+                source_id,
+                track_id,
+                queue_item_id,
+                true, // direct selection truncates forward history
+            )?;
+            playback::set_current_session_track(
+                conn,
+                source_id,
+                queue_item_id,
+                Some(track_id),
+                Some(&nav.snapshot_title),
+                &nav.snapshot_artist,
+                nav.snapshot_duration_ms,
+                0,
+            )?;
+            if start_playing {
+                playback::record_playback_start(conn, source_id, &new_inst, track_id)?;
+            }
+            playback::get_queue_snapshot(conn, source_id)
+        })?;
+
+        Ok(PlaybackTransitionResult {
+            action: "direct_select".to_string(),
+            queue,
+            audio: Some(audio_snap),
+            skipped_unavailable_count: 0,
+            notification: None,
+        })
+    }
+
+    pub fn play_current(&self, source_id: &str) -> AppResult<PlaybackCoordinatorSnapshot> {
+        let (inst_id, track_id, already_active) = {
+            let mut rt = self
+                .runtime
+                .lock()
+                .map_err(|_| AppError::storage("Playback coordinator lock unavailable."))?;
+            let Some(tid) = rt.current_track_id.clone() else {
+                return Err(AppError::validation(
+                    "PlaybackCoordinator",
+                    "track",
+                    "No track is currently selected for playback.",
+                ));
+            };
+            let existing = rt.active_instance_id.clone();
+            let inst = existing
+                .clone()
+                .unwrap_or_else(|| Self::begin_new_instance(&mut rt, tid.clone()));
+            rt.is_playing = true;
+            rt.restored_paused = false;
+            (inst, tid, existing.is_some())
+        };
+
+        let audio_snap = self.audio.play()?;
+        let _ = already_active;
+        // Idempotent by unique `playback_instance_id`: creates the Playback History & Recently Played
+        // row the first time a paused selection actually starts playing, and is a no-op on resume.
+        self.db.database()?.with_conn_mut(|conn| {
+            playback::record_playback_start(conn, source_id, &inst_id, &track_id)?;
+            Ok(())
+        })?;
+
+        let _ = audio_snap;
+        self.snapshot(source_id)
+    }
+
+    pub fn pause_current(&self, source_id: &str) -> AppResult<PlaybackCoordinatorSnapshot> {
+        let audio_snap = self.audio.pause()?;
+        let (inst, played_ms, pos_ms) = {
+            let mut rt = self
+                .runtime
+                .lock()
+                .map_err(|_| AppError::storage("Playback coordinator lock unavailable."))?;
+            rt.is_playing = false;
+            rt.position_ms = audio_snap.position_ms;
+            rt.checkpoint_elapsed_ms = 0;
+            (
+                rt.active_instance_id.clone(),
+                rt.accumulated_play_ms,
+                rt.position_ms,
+            )
+        };
+
+        self.flush_instance_progress(inst.as_deref(), played_ms, None);
+        self.db
+            .database()?
+            .with_conn_mut(|conn| playback::checkpoint_session_position(conn, source_id, pos_ms))?;
+        self.snapshot(source_id)
+    }
+
+    /// Accumulates **actual playing** delta (ignoring paused time!).
+    /// Triggers Play Count at 30,000 ms (once per `playback_instance_id`)
+    /// and SQLite position checkpoint every 5,000 ms.
+    pub fn record_play_tick(
+        &self,
+        source_id: &str,
+        delta_ms: u64,
+        position_ms: u64,
+    ) -> AppResult<bool> {
+        let (inst, total_played, should_checkpoint, is_playing) = {
+            let mut rt = self
+                .runtime
+                .lock()
+                .map_err(|_| AppError::storage("Playback coordinator lock unavailable."))?;
+            if !rt.is_playing {
+                return Ok(false);
+            }
+            rt.position_ms = position_ms;
+            rt.accumulated_play_ms = rt.accumulated_play_ms.saturating_add(delta_ms);
+            rt.checkpoint_elapsed_ms = rt.checkpoint_elapsed_ms.saturating_add(delta_ms);
+            let do_cp = rt.checkpoint_elapsed_ms >= CHECKPOINT_INTERVAL_MS;
+            if do_cp {
+                rt.checkpoint_elapsed_ms = 0;
+            }
+            (
+                rt.active_instance_id.clone(),
+                rt.accumulated_play_ms,
+                do_cp,
+                rt.is_playing,
+            )
+        };
+
+        if !is_playing {
+            return Ok(false);
+        }
+
+        let mut counted_now = false;
+        if let Some(inst_id) = inst.as_deref() {
+            if total_played >= playback::PLAY_COUNT_THRESHOLD_MS || should_checkpoint {
+                counted_now = self.db.database()?.with_conn_mut(|conn| {
+                    let counted = playback::update_playback_progress_and_count(
+                        conn,
+                        inst_id,
+                        total_played,
+                        None,
+                    )?;
+                    if should_checkpoint {
+                        playback::checkpoint_session_position(conn, source_id, position_ms)?;
+                    }
+                    Ok(counted)
+                })?;
+                if counted_now {
+                    if let Ok(mut rt) = self.runtime.lock() {
+                        rt.play_counted_for_instance = true;
+                    }
+                }
+            }
+        }
+        Ok(counted_now)
+    }
+
+    pub fn shutdown_checkpoint(&self, source_id: &str) {
+        let (inst, played_ms, pos_ms) = {
+            let Ok(mut rt) = self.runtime.lock() else {
+                return;
+            };
+            rt.is_playing = false;
+            (
+                rt.active_instance_id.clone(),
+                rt.accumulated_play_ms,
+                rt.position_ms,
+            )
+        };
+        self.flush_instance_progress(
+            inst.as_deref(),
+            played_ms,
+            Some(PlaybackEndedReason::Stopped),
+        );
+        let _ = self.db.database().and_then(|db| {
+            db.with_conn_mut(|conn| playback::checkpoint_session_position(conn, source_id, pos_ms))
+        });
+    }
+
+    /// Exact Decision 2A natural track-end transition:
+    /// Repeat One -> Forward Navigation History -> Priority Queue (FIFO) ->
+    /// Regular Queue (active order) -> Repeat All cycle (draining Priority first) -> Stop.
+    pub fn handle_natural_end(
+        &self,
+        source_id: &str,
+        completed_instance_id: &str,
+    ) -> AppResult<PlaybackTransitionResult> {
+        // Duplicate natural-end event guard.
+        {
+            let mut rt = self
+                .runtime
+                .lock()
+                .map_err(|_| AppError::storage("Playback coordinator lock unavailable."))?;
+            if rt.handled_end_instance_id.as_deref() == Some(completed_instance_id) {
+                let queue = self
+                    .db
+                    .database()?
+                    .with_conn(|conn| playback::get_queue_snapshot(conn, source_id))?;
+                return Ok(PlaybackTransitionResult {
+                    action: "duplicate_end_ignored".to_string(),
+                    queue,
+                    audio: self.audio.get_state().ok(),
+                    skipped_unavailable_count: 0,
+                    notification: None,
+                });
+            }
+            if let Some(active) = rt.active_instance_id.as_deref() {
+                if active != completed_instance_id {
+                    let queue = self
+                        .db
+                        .database()?
+                        .with_conn(|conn| playback::get_queue_snapshot(conn, source_id))?;
+                    return Ok(PlaybackTransitionResult {
+                        action: "stale_end_ignored".to_string(),
+                        queue,
+                        audio: self.audio.get_state().ok(),
+                        skipped_unavailable_count: 0,
+                        notification: None,
+                    });
+                }
+            }
+            rt.handled_end_instance_id = Some(completed_instance_id.to_string());
+        }
+
+        let (prev_played, prev_track_id, prev_path) = {
+            let rt = self
+                .runtime
+                .lock()
+                .map_err(|_| AppError::storage("Playback coordinator lock unavailable."))?;
+            (
+                rt.accumulated_play_ms,
+                rt.current_track_id.clone(),
+                rt.current_file_path.clone(),
+            )
+        };
+        self.flush_instance_progress(
+            Some(completed_instance_id),
+            prev_played,
+            Some(PlaybackEndedReason::Natural),
+        );
+
+        let queue = self
+            .db
+            .database()?
+            .with_conn(|conn| playback::get_queue_snapshot(conn, source_id))?;
+
+        // Priority 1: Repeat One takes precedence over Forward History and Priority Queue.
+        if queue.repeat_mode == RepeatMode::One {
+            if let (Some(tid), Some(path)) = (prev_track_id, prev_path) {
+                if let Ok(loaded) = self.audio.load_track(&path) {
+                    let audio_snap = self.audio.play().unwrap_or(loaded);
+                    let new_inst = {
+                        let mut rt = self.runtime.lock().map_err(|_| {
+                            AppError::storage("Playback coordinator lock unavailable.")
+                        })?;
+                        rt.position_ms = 0;
+                        rt.is_playing = true;
+                        Self::begin_new_instance(&mut rt, tid.clone())
+                    };
+                    let updated_q = self.db.database()?.with_conn_mut(|conn| {
+                        // Each Repeat One cycle is a separate playback session (Decision #39).
+                        playback::record_playback_start(conn, source_id, &new_inst, &tid)?;
+                        playback::checkpoint_session_position(conn, source_id, 0)?;
+                        playback::get_queue_snapshot(conn, source_id)
+                    })?;
+                    return Ok(PlaybackTransitionResult {
+                        action: "repeat_one".to_string(),
+                        queue: updated_q,
+                        audio: Some(audio_snap),
+                        skipped_unavailable_count: 0,
+                        notification: None,
+                    });
+                }
+            }
+        }
+
+        self.advance_forward(source_id, true, "natural_end")
+    }
+
+    /// Manual Next: Forward History -> Priority Queue -> Regular Queue -> Repeat All cycle -> Stop.
+    /// Never blocked by Repeat One; Repeat One remains enabled.
+    pub fn next_track(&self, source_id: &str) -> AppResult<PlaybackTransitionResult> {
+        let (was_playing, prev_inst, prev_played) = {
+            let rt = self
+                .runtime
+                .lock()
+                .map_err(|_| AppError::storage("Playback coordinator lock unavailable."))?;
+            (
+                rt.is_playing,
+                rt.active_instance_id.clone(),
+                rt.accumulated_play_ms,
+            )
+        };
+        self.flush_instance_progress(
+            prev_inst.as_deref(),
+            prev_played,
+            Some(PlaybackEndedReason::Skipped),
+        );
+        self.advance_forward(source_id, was_playing, "manual_next")
+    }
+
+    /// Manual Previous:
+    /// - position > 3,000 ms -> restart current track to 0 ms (no new history entry, pointer unchanged).
+    /// - position <= 3,000 ms -> step back in Navigation History; at first entry, restart without moving pointer.
+    pub fn previous_track(
+        &self,
+        source_id: &str,
+        current_position_ms: u64,
+    ) -> AppResult<PlaybackTransitionResult> {
+        let was_playing = self
+            .runtime
+            .lock()
+            .map_err(|_| AppError::storage("Playback coordinator lock unavailable."))?
+            .is_playing;
+
+        if current_position_ms > playback::PREVIOUS_RESTART_THRESHOLD_MS {
+            let audio_snap = self.audio.seek(0)?;
+            if let Ok(mut rt) = self.runtime.lock() {
+                rt.position_ms = 0;
+            }
+            let queue = self.db.database()?.with_conn_mut(|conn| {
+                playback::checkpoint_session_position(conn, source_id, 0)?;
+                playback::get_queue_snapshot(conn, source_id)
+            })?;
+            return Ok(PlaybackTransitionResult {
+                action: "restart_current".to_string(),
+                queue,
+                audio: Some(audio_snap),
+                skipped_unavailable_count: 0,
+                notification: None,
+            });
+        }
+
+        let (history, pointer_id) = self.db.database()?.with_conn(|conn| {
+            let q = playback::get_queue_snapshot(conn, source_id)?;
+            let h = playback::list_navigation_history(conn, source_id)?;
+            Ok((h, q.history_pointer_id))
+        })?;
+
+        let ptr_idx = pointer_id
+            .as_deref()
+            .and_then(|pid| history.iter().position(|h| h.id == pid));
+
+        let Some(idx) = ptr_idx else {
+            let audio_snap = self.audio.seek(0).ok();
+            let queue = self
+                .db
+                .database()?
+                .with_conn(|conn| playback::get_queue_snapshot(conn, source_id))?;
+            return Ok(PlaybackTransitionResult {
+                action: "restart_no_history".to_string(),
+                queue,
+                audio: audio_snap,
+                skipped_unavailable_count: 0,
+                notification: None,
+            });
+        };
+
+        if idx == 0 {
+            // At first history entry: restart current track, keep pointer unchanged.
+            let audio_snap = self.audio.seek(0).ok();
+            if let Ok(mut rt) = self.runtime.lock() {
+                rt.position_ms = 0;
+            }
+            let queue = self.db.database()?.with_conn_mut(|conn| {
+                playback::checkpoint_session_position(conn, source_id, 0)?;
+                playback::get_queue_snapshot(conn, source_id)
+            })?;
+            return Ok(PlaybackTransitionResult {
+                action: "restart_at_history_start".to_string(),
+                queue,
+                audio: audio_snap,
+                skipped_unavailable_count: 0,
+                notification: None,
+            });
+        }
+
+        let mut skipped = 0u32;
+        for cand_idx in (0..idx).rev() {
+            let entry = &history[cand_idx];
+            let Some(path) = entry.file_path_snapshot.as_deref() else {
+                skipped += 1;
+                continue;
+            };
+            if !entry.availability.is_playable() {
+                skipped += 1;
+                continue;
+            }
+            if let Ok(mut loaded) = self.audio.load_track(path) {
+                if was_playing {
+                    loaded = self.audio.play().unwrap_or(loaded);
+                }
+                let new_inst = {
+                    let mut rt = self
+                        .runtime
+                        .lock()
+                        .map_err(|_| AppError::storage("Playback coordinator lock unavailable."))?;
+                    rt.current_file_path = Some(path.to_string());
+                    rt.position_ms = 0;
+                    rt.is_playing = was_playing;
+                    entry
+                        .track_id
+                        .clone()
+                        .map(|tid| Self::begin_new_instance(&mut rt, tid))
+                };
+                let queue = self.db.database()?.with_conn_mut(|conn| {
+                    playback::set_navigation_pointer(conn, source_id, &entry.id)?;
+                    playback::set_current_session_track(
+                        conn,
+                        source_id,
+                        entry.queue_item_id.as_deref(),
+                        entry.track_id.as_deref(),
+                        Some(&entry.snapshot_title),
+                        &entry.snapshot_artist,
+                        entry.snapshot_duration_ms,
+                        0,
+                    )?;
+                    if was_playing {
+                        if let (Some(inst), Some(tid)) =
+                            (new_inst.as_deref(), entry.track_id.as_deref())
+                        {
+                            playback::record_playback_start(conn, source_id, inst, tid)?;
+                        }
+                    }
+                    playback::get_queue_snapshot(conn, source_id)
+                })?;
+                let note =
+                    (skipped > 0).then(|| format!("Skipped {skipped} unavailable track(s)."));
+                return Ok(PlaybackTransitionResult {
+                    action: "history_previous".to_string(),
+                    queue,
+                    audio: Some(loaded),
+                    skipped_unavailable_count: skipped,
+                    notification: note,
+                });
+            }
+            skipped += 1;
+        }
+
+        let _ = self.audio.stop();
+        if let Ok(mut rt) = self.runtime.lock() {
+            rt.is_playing = false;
+        }
+        let queue = self
+            .db
+            .database()?
+            .with_conn(|conn| playback::get_queue_snapshot(conn, source_id))?;
+        Ok(PlaybackTransitionResult {
+            action: "stopped_no_playable".to_string(),
+            queue,
+            audio: self.audio.get_state().ok(),
+            skipped_unavailable_count: skipped,
+            notification: Some("No playable previous track is available.".to_string()),
+        })
+    }
+
+    fn advance_forward(
+        &self,
+        source_id: &str,
+        should_play: bool,
+        reason_label: &str,
+    ) -> AppResult<PlaybackTransitionResult> {
+        let mut skipped = 0u32;
+        let mut checked_ids: HashSet<String> = HashSet::new();
+
+        // Step A: Forward Navigation History.
+        let (history, pointer_id) = self.db.database()?.with_conn(|conn| {
+            let q = playback::get_queue_snapshot(conn, source_id)?;
+            let h = playback::list_navigation_history(conn, source_id)?;
+            Ok((h, q.history_pointer_id))
+        })?;
+        if let Some(pid) = pointer_id.as_deref() {
+            if let Some(idx) = history.iter().position(|h| h.id == pid) {
+                for entry in history.iter().skip(idx + 1) {
+                    if !checked_ids.insert(format!("nav:{}", entry.id)) {
+                        continue;
+                    }
+                    if !entry.availability.is_playable() {
+                        skipped += 1;
+                        continue;
+                    }
+                    let Some(path) = entry.file_path_snapshot.as_deref() else {
+                        skipped += 1;
+                        continue;
+                    };
+                    if let Ok(mut loaded) = self.audio.load_track(path) {
+                        if should_play {
+                            loaded = self.audio.play().unwrap_or(loaded);
+                        }
+                        let new_inst = {
+                            let mut rt = self.runtime.lock().map_err(|_| {
+                                AppError::storage("Playback coordinator lock unavailable.")
+                            })?;
+                            rt.current_file_path = Some(path.to_string());
+                            rt.position_ms = 0;
+                            rt.is_playing = should_play;
+                            entry
+                                .track_id
+                                .clone()
+                                .map(|tid| Self::begin_new_instance(&mut rt, tid))
+                        };
+                        let queue = self.db.database()?.with_conn_mut(|conn| {
+                            playback::set_navigation_pointer(conn, source_id, &entry.id)?;
+                            playback::set_current_session_track(
+                                conn,
+                                source_id,
+                                entry.queue_item_id.as_deref(),
+                                entry.track_id.as_deref(),
+                                Some(&entry.snapshot_title),
+                                &entry.snapshot_artist,
+                                entry.snapshot_duration_ms,
+                                0,
+                            )?;
+                            if should_play {
+                                if let (Some(inst), Some(tid)) =
+                                    (new_inst.as_deref(), entry.track_id.as_deref())
+                                {
+                                    playback::record_playback_start(conn, source_id, inst, tid)?;
+                                }
+                            }
+                            playback::get_queue_snapshot(conn, source_id)
+                        })?;
+                        let note = (skipped > 0)
+                            .then(|| format!("Skipped {skipped} unavailable track(s)."));
+                        return Ok(PlaybackTransitionResult {
+                            action: format!("{reason_label}:history_forward"),
+                            queue,
+                            audio: Some(loaded),
+                            skipped_unavailable_count: skipped,
+                            notification: note,
+                        });
+                    }
+                    skipped += 1;
+                }
+            }
+        }
+
+        // Step B: Priority Queue (FIFO, unaffected by Shuffle).
+        loop {
+            let queue = self
+                .db
+                .database()?
+                .with_conn(|conn| playback::get_queue_snapshot(conn, source_id))?;
+            let Some(item) = queue
+                .priority_items
+                .iter()
+                .find(|i| !checked_ids.contains(&format!("q:{}", i.id)))
+                .cloned()
+            else {
+                break;
+            };
+            checked_ids.insert(format!("q:{}", item.id));
+            // Pop Priority item once attempted (FIFO queue does not repeat).
+            let _ = self
+                .db
+                .database()?
+                .with_conn_mut(|conn| playback::pop_priority_item(conn, &item.id));
+
+            if let Some(res) =
+                self.try_activate_queue_item(source_id, &item, QueueLane::Priority, should_play)?
+            {
+                let note =
+                    (skipped > 0).then(|| format!("Skipped {skipped} unavailable track(s)."));
+                return Ok(PlaybackTransitionResult {
+                    action: format!("{reason_label}:priority_queue"),
+                    queue: res.0,
+                    audio: Some(res.1),
+                    skipped_unavailable_count: skipped,
+                    notification: note,
+                });
+            }
+            skipped += 1;
+        }
+
+        // Step C: Regular Queue (active order) + optional Repeat All cycle (once).
+        for cycle_attempt in 0..=1 {
+            let queue = self
+                .db
+                .database()?
+                .with_conn(|conn| playback::get_queue_snapshot(conn, source_id))?;
+
+            let next_regular = queue
+                .regular_items
+                .iter()
+                .find(|i| !i.played_in_cycle && !checked_ids.contains(&format!("q:{}", i.id)))
+                .cloned();
+
+            if let Some(item) = next_regular {
+                checked_ids.insert(format!("q:{}", item.id));
+                let _ = self
+                    .db
+                    .database()?
+                    .with_conn_mut(|conn| playback::mark_queue_item_played(conn, &item.id));
+
+                if let Some(res) =
+                    self.try_activate_queue_item(source_id, &item, QueueLane::Regular, should_play)?
+                {
+                    let note =
+                        (skipped > 0).then(|| format!("Skipped {skipped} unavailable track(s)."));
+                    return Ok(PlaybackTransitionResult {
+                        action: format!(
+                            "{reason_label}:{}",
+                            if cycle_attempt == 0 {
+                                "regular_queue"
+                            } else {
+                                "repeat_all_cycle"
+                            }
+                        ),
+                        queue: res.0,
+                        audio: Some(res.1),
+                        skipped_unavailable_count: skipped,
+                        notification: note,
+                    });
+                }
+                skipped += 1;
+                continue;
+            }
+
+            // No unplayed Regular Queue items remain. Check Repeat All ONCE per skip cycle.
+            if cycle_attempt == 0
+                && queue.repeat_mode == RepeatMode::All
+                && !queue.regular_items.is_empty()
+            {
+                checked_ids.retain(|k| !k.starts_with("q:"));
+                let _ = self.db.database()?.with_conn_mut(|conn| {
+                    playback::start_next_regular_cycle(conn, source_id, None)
+                })?;
+                continue;
+            }
+            break;
+        }
+
+        // Step D: Nothing playable remains — stop cleanly and notify user.
+        let _ = self.audio.stop();
+        if let Ok(mut rt) = self.runtime.lock() {
+            rt.is_playing = false;
+            rt.position_ms = 0;
+        }
+        let queue = self
+            .db
+            .database()?
+            .with_conn(|conn| playback::get_queue_snapshot(conn, source_id))?;
+        let note = if skipped > 0 {
+            format!("Playback stopped. Skipped {skipped} unavailable track(s); no playable tracks remain.")
+        } else {
+            "Queue ended; no more tracks to play.".to_string()
+        };
+        Ok(PlaybackTransitionResult {
+            action: "stopped".to_string(),
+            queue,
+            audio: self.audio.get_state().ok(),
+            skipped_unavailable_count: skipped,
+            notification: Some(note),
+        })
+    }
+
+    fn try_activate_queue_item(
+        &self,
+        source_id: &str,
+        item: &crate::playback_models::QueueItem,
+        _lane: QueueLane,
+        should_play: bool,
+    ) -> AppResult<
+        Option<(
+            crate::playback_models::QueueSessionSnapshot,
+            AudioEngineSnapshot,
+        )>,
+    > {
+        if !item.availability.is_playable() {
+            return Ok(None);
+        }
+        let (Some(track_id), Some(path)) =
+            (item.track_id.as_deref(), item.file_path_snapshot.as_deref())
+        else {
+            return Ok(None);
+        };
+        let Ok(mut loaded) = self.audio.load_track(path) else {
+            return Ok(None);
+        };
+        if should_play {
+            loaded = self.audio.play().unwrap_or(loaded);
+        }
+
+        let new_inst = {
+            let mut rt = self
+                .runtime
+                .lock()
+                .map_err(|_| AppError::storage("Playback coordinator lock unavailable."))?;
+            rt.current_file_path = Some(path.to_string());
+            rt.position_ms = 0;
+            rt.is_playing = should_play;
+            Self::begin_new_instance(&mut rt, track_id.to_string())
+        };
+
+        let queue = self.db.database()?.with_conn_mut(|conn| {
+            // Queue progression appends to Navigation History without truncating forward entries.
+            playback::record_navigation_entry(conn, source_id, track_id, Some(&item.id), false)?;
+            playback::set_current_session_track(
+                conn,
+                source_id,
+                Some(&item.id),
+                Some(track_id),
+                Some(&item.snapshot_title),
+                &item.snapshot_artist,
+                item.snapshot_duration_ms,
+                0,
+            )?;
+            if should_play {
+                playback::record_playback_start(conn, source_id, &new_inst, track_id)?;
+            }
+            playback::get_queue_snapshot(conn, source_id)
+        })?;
+
+        Ok(Some((queue, loaded)))
+    }
+}

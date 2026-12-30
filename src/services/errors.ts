@@ -2,7 +2,11 @@ export type RepositoryErrorCode =
   | 'NOT_FOUND'
   | 'VALIDATION_ERROR'
   | 'CONFLICT'
-  | 'STORAGE_ERROR';
+  | 'STORAGE_ERROR'
+  | 'UNSUPPORTED_FORMAT'
+  | 'FILE_UNAVAILABLE'
+  | 'AUDIO_DEVICE_ERROR'
+  | 'AUDIO_DECODE_ERROR';
 
 export interface RepositoryErrorOptions {
   entity?: string;

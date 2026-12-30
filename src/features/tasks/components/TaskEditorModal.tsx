@@ -11,7 +11,11 @@ import type {
   UpdateTaskInput,
 } from '../../../types/index.ts';
 import { cn } from '../../../utils/cn.ts';
-import { fromLocalDateTimeParts, toLocalDateTimeParts } from '../tasksHelpers.ts';
+import {
+  fromLocalDateTimeParts,
+  runTaskEditorSave,
+  toLocalDateTimeParts,
+} from '../tasksHelpers.ts';
 
 interface TaskEditorModalProps {
   open: boolean;
@@ -21,8 +25,9 @@ interface TaskEditorModalProps {
   defaultProjectId?: EntityId | null;
   defaultDueIso?: string | null;
   onClose: () => void;
-  onCreate: (input: CreateTaskInput) => Promise<void>;
-  onUpdate: (id: EntityId, input: UpdateTaskInput) => Promise<void>;
+  onCreate: (input: CreateTaskInput) => Promise<boolean>;
+  onUpdate: (id: EntityId, input: UpdateTaskInput) => Promise<boolean>;
+  getLatestError?: () => string | null;
   onAddSubtask: (taskId: EntityId, title: string) => Promise<void>;
   onToggleSubtask: (taskId: EntityId, subtaskId: EntityId) => Promise<void>;
   onDeleteSubtask: (taskId: EntityId, subtaskId: EntityId) => Promise<void>;
@@ -39,6 +44,7 @@ export function TaskEditorModal({
   onClose,
   onCreate,
   onUpdate,
+  getLatestError,
   onAddSubtask,
   onToggleSubtask,
   onDeleteSubtask,
@@ -52,11 +58,15 @@ export function TaskEditorModal({
   const [dueDate, setDueDate] = useState('');
   const [dueTime, setDueTime] = useState('');
   const [titleError, setTitleError] = useState<string | null>(null);
+  const [submitError, setSubmitError] = useState<string | null>(null);
+  const [submitting, setSubmitting] = useState(false);
   const [subtaskDraft, setSubtaskDraft] = useState('');
 
   useEffect(() => {
     if (!open) return;
     setTitleError(null);
+    setSubmitError(null);
+    setSubmitting(false);
     setSubtaskDraft('');
 
     if (editingTask) {
@@ -109,12 +119,21 @@ export function TaskEditorModal({
       dueAt,
     };
 
-    if (editingTask) {
-      await onUpdate(editingTask.id, payload);
-    } else {
-      await onCreate(payload);
+    setSubmitError(null);
+    setSubmitting(true);
+    try {
+      const outcome = await runTaskEditorSave(
+        () => (editingTask ? onUpdate(editingTask.id, payload) : onCreate(payload)),
+        getLatestError,
+      );
+      if (outcome.shouldClose) {
+        onClose();
+      } else {
+        setSubmitError(outcome.errorMessage);
+      }
+    } finally {
+      setSubmitting(false);
     }
-    onClose();
   }
 
   async function handleAddSubtask(event: FormEvent) {
@@ -149,6 +168,15 @@ export function TaskEditorModal({
         </div>
 
         <form onSubmit={handleSubmit} className="flex flex-1 flex-col gap-4 overflow-y-auto px-5 py-4">
+          {submitError ? (
+            <p
+              role="alert"
+              className="m-0 rounded-md border border-danger-border bg-danger-soft px-3 py-2 text-xs text-danger"
+            >
+              {submitError}
+            </p>
+          ) : null}
+
           {/* Title */}
           <div className="space-y-1.5">
             <label htmlFor="task-title-input" className="text-xs font-medium text-text-secondary">
@@ -381,7 +409,7 @@ export function TaskEditorModal({
               <Button type="button" variant="secondary" size="sm" onClick={onClose}>
                 Cancel
               </Button>
-              <Button type="submit" variant="primary" size="sm">
+              <Button type="submit" variant="primary" size="sm" loading={submitting}>
                 {editingTask ? 'Save changes' : 'Create task'}
               </Button>
             </div>

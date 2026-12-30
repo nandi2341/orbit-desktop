@@ -1,4 +1,28 @@
 export {
+  ARTWORK_CACHE_MAX_BYTES,
+  ARTWORK_PROTOCOL_SCHEME,
+  createMediaClient,
+  type MediaClient,
+} from './mediaClient.ts';
+
+export {
+  createScannerClient,
+  SCAN_PROGRESS_EVENT,
+  type ScannerClient,
+} from './scannerClient.ts';
+
+export {
+  createPlaybackClient,
+  type PlaybackClient,
+} from './playbackClient.ts';
+
+export {
+  AUDIO_STATE_EVENT,
+  createAudioEngineClient,
+  type AudioEngineClient,
+} from './audioClient.ts';
+
+export {
   conflictError,
   isRepositoryError,
   notFoundError,
@@ -26,6 +50,7 @@ export {
 export {
   createDatabaseClient,
   createSqliteCalendarRepository,
+  createSqliteMusicRepository,
   createSqliteNotesRepository,
   createSqliteSettingsRepository,
   createSqliteTasksRepository,
@@ -41,6 +66,7 @@ export {
 
 export type {
   CalendarRepository,
+  MusicRepository,
   NotesRepository,
   SettingsRepository,
   TasksRepository,
@@ -50,6 +76,7 @@ export type {
 export {
   createDefaultAppSettings,
   createInMemoryCalendarRepository,
+  createInMemoryMusicRepository,
   createInMemoryNotesRepository,
   createInMemorySettingsRepository,
   createInMemoryTasksRepository,
