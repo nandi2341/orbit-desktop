@@ -8,6 +8,13 @@ export type {
 } from './audio.ts';
 
 export type {
+  LyricsSyncKind,
+  ParsedLyrics,
+  ParsedLyricsLine,
+  ParsedLyricsWord,
+} from './lyrics.ts';
+
+export type {
   ModuleGroup,
   ModuleStatus,
   OrbitModuleMeta,

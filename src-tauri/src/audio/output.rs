@@ -1,5 +1,5 @@
 use std::collections::VecDeque;
-use std::sync::atomic::{AtomicBool, AtomicU32, AtomicU64, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicU32, AtomicU64, AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex};
 
 use cpal::traits::{DeviceTrait, HostTrait, StreamTrait};
@@ -13,6 +13,11 @@ use crate::error::{AppError, AppResult};
 /// ~96 KB at 48 kHz) to protect the 8 GB RAM target.
 pub struct SharedPcmBuffer {
     samples: Mutex<VecDeque<f32>>,
+    queued_samples_count: AtomicUsize,
+    buffer_epoch: AtomicU32,
+    /// Packed atomic `(epoch << 32) | delay_us` so stale pre-clear callback writes
+    /// are rejected atomically via CAS with zero TOCTOU window or locking.
+    in_flight_state: AtomicU64,
     capacity_samples: usize,
     volume_bits: AtomicU32,
     muted: AtomicBool,
@@ -27,6 +32,9 @@ impl SharedPcmBuffer {
         let capacity_samples = frames * 2;
         Self {
             samples: Mutex::new(VecDeque::with_capacity(capacity_samples)),
+            queued_samples_count: AtomicUsize::new(0),
+            buffer_epoch: AtomicU32::new(0),
+            in_flight_state: AtomicU64::new(0),
             capacity_samples,
             volume_bits: AtomicU32::new(1.0_f32.to_bits()),
             muted: AtomicBool::new(false),
@@ -51,11 +59,61 @@ impl SharedPcmBuffer {
         self.samples.lock().map(|q| q.len()).unwrap_or(0)
     }
 
+    /// Lock-free queued stereo sample count for lightweight actor telemetry.
+    pub fn queued_samples_relaxed(&self) -> usize {
+        self.queued_samples_count.load(Ordering::Relaxed)
+    }
+
+    /// Lock-free in-flight output duration (microseconds) reported by the most recent
+    /// CPAL callback for the current buffer epoch: previously submitted unconsumed audio
+    /// + stream latency + real (non-underrun) frames drained into that callback slice.
+    pub fn in_flight_output_us_relaxed(&self) -> u64 {
+        let curr_epoch = self.buffer_epoch.load(Ordering::Acquire);
+        let packed = self.in_flight_state.load(Ordering::Acquire);
+        if (packed >> 32) as u32 == curr_epoch {
+            packed & 0xFFFF_FFFF
+        } else {
+            0
+        }
+    }
+
+    /// Atomically records disjoint in-flight output latency from the CPAL output callback
+    /// without locking or allocating, rejecting stale writes from an earlier buffer epoch.
+    /// `prior_delay` is `info.timestamp().playback - callback`.
+    /// Returns `true` if accepted for the active epoch, `false` if dropped as stale.
+    pub fn record_output_delay_us(
+        &self,
+        prior_delay: std::time::Duration,
+        drained_frames: usize,
+        sample_rate_hz: u32,
+        expected_epoch: u32,
+    ) -> bool {
+        let prior_us = u64::try_from(prior_delay.as_micros()).unwrap_or(u32::MAX as u64);
+        let drained_us = if sample_rate_hz > 0 {
+            u64::try_from((drained_frames as u128 * 1_000_000) / sample_rate_hz as u128)
+                .unwrap_or(u32::MAX as u64)
+        } else {
+            0
+        };
+        let total_us = prior_us.saturating_add(drained_us).min(u32::MAX as u64);
+        let packed = ((expected_epoch as u64) << 32) | total_us;
+        self.in_flight_state
+            .try_update(Ordering::AcqRel, Ordering::Acquire, |curr| {
+                if (curr >> 32) as u32 == expected_epoch {
+                    Some(packed)
+                } else {
+                    None
+                }
+            })
+            .is_ok()
+    }
+
     pub fn push_samples(&self, data: &[f32]) -> usize {
         if let Ok(mut q) = self.samples.lock() {
             let space = self.capacity_samples.saturating_sub(q.len());
             let to_push = data.len().min(space);
             q.extend(&data[..to_push]);
+            self.queued_samples_count.store(q.len(), Ordering::Relaxed);
             to_push
         } else {
             0
@@ -65,6 +123,16 @@ impl SharedPcmBuffer {
     pub fn clear(&self) {
         if let Ok(mut q) = self.samples.lock() {
             q.clear();
+            self.queued_samples_count.store(0, Ordering::Relaxed);
+            let next_epoch = self.buffer_epoch.load(Ordering::Relaxed).wrapping_add(1);
+            self.buffer_epoch.store(next_epoch, Ordering::Release);
+            self.in_flight_state
+                .store((next_epoch as u64) << 32, Ordering::Release);
+        } else {
+            let next_epoch = self.buffer_epoch.load(Ordering::Relaxed).wrapping_add(1);
+            self.buffer_epoch.store(next_epoch, Ordering::Release);
+            self.in_flight_state
+                .store((next_epoch as u64) << 32, Ordering::Release);
         }
     }
 
@@ -109,7 +177,10 @@ impl SharedPcmBuffer {
     }
 
     /// Real-time callback drain. Never allocates, never blocks (`try_lock`), never panics.
-    pub fn drain_into_f32(&self, out: &mut [f32], channels: usize) {
+    /// Returns `(drained_frames, observed_epoch)` where `drained_frames` counts only real
+    /// stereo frames (excluding underrun zero-padding) and `observed_epoch` is `Some(epoch)`
+    /// when the queue mutex was acquired cleanly.
+    pub fn drain_into_f32(&self, out: &mut [f32], channels: usize) -> (usize, Option<u32>) {
         let ch = channels.max(1);
         let gain = if self.muted.load(Ordering::Relaxed) {
             0.0
@@ -117,12 +188,18 @@ impl SharedPcmBuffer {
             f32::from_bits(self.volume_bits.load(Ordering::Relaxed))
         };
 
+        let mut drained_frames = 0usize;
+        let mut observed_epoch = None;
         let mut had_underrun = false;
         match self.samples.try_lock() {
             Ok(mut q) => {
+                observed_epoch = Some(self.buffer_epoch.load(Ordering::Acquire));
                 for frame in out.chunks_mut(ch) {
                     let (l, r) = match (q.pop_front(), q.pop_front()) {
-                        (Some(l), Some(r)) => (l * gain, r * gain),
+                        (Some(l), Some(r)) => {
+                            drained_frames += 1;
+                            (l * gain, r * gain)
+                        }
                         _ => {
                             had_underrun = true;
                             (0.0, 0.0)
@@ -140,6 +217,7 @@ impl SharedPcmBuffer {
                         }
                     }
                 }
+                self.queued_samples_count.store(q.len(), Ordering::Relaxed);
             }
             Err(_) => {
                 had_underrun = true;
@@ -150,6 +228,7 @@ impl SharedPcmBuffer {
         if had_underrun {
             self.underrun_count.fetch_add(1, Ordering::Relaxed);
         }
+        (drained_frames, observed_epoch)
     }
 }
 
@@ -264,8 +343,13 @@ impl AudioOutputBackend for CpalOutputBackend {
         let stream = match sample_format {
             SampleFormat::F32 => device.build_output_stream(
                 stream_config,
-                move |data: &mut [f32], _| {
-                    cb_buf.drain_into_f32(data, ch);
+                move |data: &mut [f32], info: &cpal::OutputCallbackInfo| {
+                    let (drained, epoch) = cb_buf.drain_into_f32(data, ch);
+                    if let Some(ep) = epoch {
+                        let ts = info.timestamp();
+                        let prior_delay = ts.playback.saturating_duration_since(ts.callback);
+                        cb_buf.record_output_delay_us(prior_delay, drained, sample_rate_hz, ep);
+                    }
                 },
                 err_fn,
                 None,
@@ -274,12 +358,17 @@ impl AudioOutputBackend for CpalOutputBackend {
                 let mut scratch = Vec::<f32>::new();
                 device.build_output_stream(
                     stream_config,
-                    move |data: &mut [i16], _| {
+                    move |data: &mut [i16], info: &cpal::OutputCallbackInfo| {
                         if scratch.len() < data.len() {
                             scratch.resize(data.len(), 0.0);
                         }
                         let slice = &mut scratch[..data.len()];
-                        cb_buf.drain_into_f32(slice, ch);
+                        let (drained, epoch) = cb_buf.drain_into_f32(slice, ch);
+                        if let Some(ep) = epoch {
+                            let ts = info.timestamp();
+                            let prior_delay = ts.playback.saturating_duration_since(ts.callback);
+                            cb_buf.record_output_delay_us(prior_delay, drained, sample_rate_hz, ep);
+                        }
                         for (dst, &src) in data.iter_mut().zip(slice.iter()) {
                             *dst = (src.clamp(-1.0, 1.0) * i16::MAX as f32) as i16;
                         }
@@ -292,12 +381,17 @@ impl AudioOutputBackend for CpalOutputBackend {
                 let mut scratch = Vec::<f32>::new();
                 device.build_output_stream(
                     stream_config,
-                    move |data: &mut [u16], _| {
+                    move |data: &mut [u16], info: &cpal::OutputCallbackInfo| {
                         if scratch.len() < data.len() {
                             scratch.resize(data.len(), 0.0);
                         }
                         let slice = &mut scratch[..data.len()];
-                        cb_buf.drain_into_f32(slice, ch);
+                        let (drained, epoch) = cb_buf.drain_into_f32(slice, ch);
+                        if let Some(ep) = epoch {
+                            let ts = info.timestamp();
+                            let prior_delay = ts.playback.saturating_duration_since(ts.callback);
+                            cb_buf.record_output_delay_us(prior_delay, drained, sample_rate_hz, ep);
+                        }
                         for (dst, &src) in data.iter_mut().zip(slice.iter()) {
                             *dst = ((src.clamp(-1.0, 1.0) * 0.5 + 0.5) * u16::MAX as f32) as u16;
                         }

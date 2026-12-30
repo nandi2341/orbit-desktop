@@ -46,6 +46,8 @@ export interface AudioEngineSnapshot {
   state: AudioPlaybackState;
   track: AudioTrackInfo | null;
   positionMs: number;
+  /** Duration of decoded PCM queued ahead of the OS output callback, when known. */
+  bufferedMs?: number | null;
   durationMs: number | null;
   volume: number;
   muted: boolean;

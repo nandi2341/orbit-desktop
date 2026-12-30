@@ -85,13 +85,31 @@ impl<B: AudioOutputBackend> ActorState<B> {
         }
     }
 
-    fn emit(&mut self, force: bool) {
+    fn refresh_snapshot_telemetry(&mut self) {
         if let Some(buf) = self.buffer.as_ref() {
             self.snapshot.underrun_count = buf.underrun_count();
         }
         if let Some(dec) = self.decoder.as_ref() {
             self.snapshot.position_ms = dec.position_ms();
         }
+        self.snapshot.buffered_ms =
+            match (self.buffer.as_ref(), self.snapshot.active_device.as_ref()) {
+                (Some(buf), Some(dev)) if dev.sample_rate_hz > 0 => {
+                    let pending_samples =
+                        self.pending_pcm.len().saturating_sub(self.pending_offset);
+                    let total_samples =
+                        buf.queued_samples_relaxed().saturating_add(pending_samples);
+                    let frames = (total_samples / 2) as u128;
+                    let queued_us = (frames * 1_000_000) / dev.sample_rate_hz as u128;
+                    let in_flight_us = buf.in_flight_output_us_relaxed() as u128;
+                    Some((queued_us.saturating_add(in_flight_us) / 1000) as u64)
+                }
+                _ => None,
+            };
+    }
+
+    fn emit(&mut self, force: bool) {
+        self.refresh_snapshot_telemetry();
         if !force && self.last_emit.elapsed() < EMIT_THROTTLE {
             return;
         }
@@ -470,12 +488,7 @@ impl AudioEngine {
                                 let _ = reply.send(state.handle_set_device(device_id));
                             }
                             AudioCommand::GetState { reply } => {
-                                if let Some(dec) = state.decoder.as_ref() {
-                                    state.snapshot.position_ms = dec.position_ms();
-                                }
-                                if let Some(buf) = state.buffer.as_ref() {
-                                    state.snapshot.underrun_count = buf.underrun_count();
-                                }
+                                state.refresh_snapshot_telemetry();
                                 let _ = reply.send(state.snapshot.clone());
                             }
                             AudioCommand::ListDevices { reply } => {

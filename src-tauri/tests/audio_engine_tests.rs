@@ -315,3 +315,98 @@ fn audio_actor_handles_bounded_device_retries_and_disconnect_auto_pause() {
 
     engine.shutdown();
 }
+
+#[test]
+fn shared_pcm_buffer_tracks_lock_free_queued_samples_and_snapshot_buffered_ms() {
+    // 1. Default snapshot omits bufferedMs for backward compatibility.
+    let idle = orbit_lib::audio::AudioEngineSnapshot::default();
+    assert_eq!(idle.buffered_ms, None);
+    let json = serde_json::to_string(&idle).unwrap();
+    assert!(!json.contains("bufferedMs"));
+
+    // 2. Lock-free queued_samples_relaxed matches push / drain / clear exactly.
+    let buf = SharedPcmBuffer::new(48_000, 250);
+    assert_eq!(buf.queued_samples_relaxed(), 0);
+    let samples = vec![0.25_f32; 9_600]; // 4,800 stereo frames = 100ms at 48 kHz
+    assert_eq!(buf.push_samples(&samples), 9_600);
+    assert_eq!(buf.queued_samples_relaxed(), 9_600);
+    assert_eq!(buf.queued_samples_relaxed(), buf.queued_samples());
+
+    let mut out = vec![0.0_f32; 4_800]; // drain 2,400 stereo frames = 50ms
+    let (drained_frames, epoch_before_clear) = buf.drain_into_f32(&mut out, 2);
+    let epoch_before_clear = epoch_before_clear.expect("uncontended drain returns epoch");
+    assert_eq!(drained_frames, 2_400);
+    assert_eq!(buf.queued_samples_relaxed(), 4_800);
+    assert_eq!(buf.queued_samples_relaxed(), buf.queued_samples());
+
+    // Record disjoint callback in-flight delay: prior 25ms + drained 50ms = 75ms.
+    // Total accounted = queued 50ms + in-flight 75ms = 125ms (zero double-counting).
+    assert!(buf.record_output_delay_us(
+        Duration::from_millis(25),
+        drained_frames,
+        48_000,
+        epoch_before_clear
+    ));
+    assert_eq!(buf.in_flight_output_us_relaxed(), 75_000);
+
+    // Partial underrun: request 4,800 frames (100ms) when only 2,400 frames (50ms) remain.
+    // Only the 2,400 real frames may be counted — never zero-padded silence.
+    let mut big_out = vec![0.0_f32; 9_600];
+    let (real_drained, epoch_underrun) = buf.drain_into_f32(&mut big_out, 2);
+    let epoch_underrun = epoch_underrun.expect("uncontended drain returns epoch");
+    assert_eq!(real_drained, 2_400);
+    assert!(buf.record_output_delay_us(
+        Duration::from_millis(10),
+        real_drained,
+        48_000,
+        epoch_underrun
+    ));
+    assert_eq!(buf.in_flight_output_us_relaxed(), 60_000);
+
+    // Deterministic interleaving regression: clear() advances epoch and zeroes delay;
+    // a delayed pre-clear callback write MUST be rejected atomically (never restores stale value).
+    buf.clear();
+    assert_eq!(buf.queued_samples_relaxed(), 0);
+    assert_eq!(buf.in_flight_output_us_relaxed(), 0);
+    assert!(!buf.record_output_delay_us(
+        Duration::from_millis(25),
+        drained_frames,
+        48_000,
+        epoch_before_clear
+    ));
+    assert_eq!(buf.in_flight_output_us_relaxed(), 0);
+
+    // A fresh post-clear callback using the new epoch IS accepted normally.
+    assert_eq!(buf.push_samples(&vec![0.1_f32; 4_800]), 4_800);
+    let (post_drained, post_epoch) = buf.drain_into_f32(&mut out, 2);
+    let post_epoch = post_epoch.expect("post-clear epoch");
+    assert_ne!(post_epoch, epoch_before_clear);
+    assert!(buf.record_output_delay_us(
+        Duration::from_millis(12),
+        post_drained,
+        48_000,
+        post_epoch
+    ));
+    assert_eq!(buf.in_flight_output_us_relaxed(), 62_000);
+
+    // 3. Real actor emits None before stream open, real buffered_ms > 0 while playing,
+    //    and Some(0) after stop clears PCM buffers.
+    let engine = AudioEngine::spawn(|| MockOutputBackend::new(48_000), None);
+    assert_eq!(engine.get_state().unwrap().buffered_ms, None);
+
+    engine.load(fixture_exists("test.flac").unwrap()).unwrap();
+    assert_eq!(engine.get_state().unwrap().buffered_ms, None);
+
+    let playing = engine.play().unwrap();
+    assert_eq!(playing.state, AudioPlaybackState::Playing);
+    assert!(
+        playing.buffered_ms.is_some_and(|ms| ms > 0 && ms <= 500),
+        "expected realistic queued PCM buffered_ms, got {:?}",
+        playing.buffered_ms
+    );
+
+    let stopped = engine.stop().unwrap();
+    assert_eq!(stopped.buffered_ms, Some(0));
+
+    engine.shutdown();
+}

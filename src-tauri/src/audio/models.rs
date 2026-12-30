@@ -77,6 +77,8 @@ pub struct AudioEngineSnapshot {
     pub state: AudioPlaybackState,
     pub track: Option<AudioTrackInfo>,
     pub position_ms: u64,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub buffered_ms: Option<u64>,
     pub duration_ms: Option<u64>,
     pub volume: f32,
     pub muted: bool,
@@ -94,6 +96,7 @@ impl Default for AudioEngineSnapshot {
             state: AudioPlaybackState::Idle,
             track: None,
             position_ms: 0,
+            buffered_ms: None,
             duration_ms: None,
             volume: 1.0,
             muted: false,
