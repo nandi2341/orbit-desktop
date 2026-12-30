@@ -10,9 +10,14 @@ import type {
   QueueSessionSnapshot,
   RecentlyPlayedEntry,
   RepeatMode,
+  SelectTrackInput,
+  SetSourceVolumeInput,
+  SourceSwitchResult,
   TrackPlayStatistics,
 } from '../types/index.ts';
 import { createTauriInvoker, mapIpcError, type IpcInvoker } from './sqlite/ipc.ts';
+
+export const PLAYBACK_STATE_EVENT = 'orbit://playback-state';
 
 export interface PlaybackClient {
   getQueue(sourceId?: EntityId): Promise<QueueSessionSnapshot>;
@@ -34,6 +39,14 @@ export interface PlaybackClient {
   restoreSession(sourceId?: EntityId): Promise<PlaybackCoordinatorSnapshot>;
   next(sourceId?: EntityId): Promise<PlaybackTransitionResult>;
   previous(currentPositionMs: number, sourceId?: EntityId): Promise<PlaybackTransitionResult>;
+  getState(sourceId?: EntityId): Promise<PlaybackCoordinatorSnapshot>;
+  selectTrack(input: SelectTrackInput): Promise<PlaybackTransitionResult>;
+  play(sourceId?: EntityId): Promise<PlaybackCoordinatorSnapshot>;
+  pause(sourceId?: EntityId): Promise<PlaybackCoordinatorSnapshot>;
+  stop(sourceId?: EntityId): Promise<PlaybackCoordinatorSnapshot>;
+  seek(positionMs: number, sourceId?: EntityId): Promise<PlaybackCoordinatorSnapshot>;
+  switchSource(sourceId: EntityId): Promise<SourceSwitchResult>;
+  setSourceVolume(input: SetSourceVolumeInput): Promise<[number, boolean]>;
 }
 
 async function call<T>(
@@ -111,5 +124,32 @@ export function createPlaybackClient(
         sourceId: sourceId ?? null,
         currentPositionMs,
       }),
+    getState: (sourceId?: EntityId) =>
+      call<PlaybackCoordinatorSnapshot>(invoker, 'playback_get_state', {
+        sourceId: sourceId ?? null,
+      }),
+    selectTrack: (input: SelectTrackInput) =>
+      call<PlaybackTransitionResult>(invoker, 'playback_select_track', { input }),
+    play: (sourceId?: EntityId) =>
+      call<PlaybackCoordinatorSnapshot>(invoker, 'playback_play', {
+        sourceId: sourceId ?? null,
+      }),
+    pause: (sourceId?: EntityId) =>
+      call<PlaybackCoordinatorSnapshot>(invoker, 'playback_pause', {
+        sourceId: sourceId ?? null,
+      }),
+    stop: (sourceId?: EntityId) =>
+      call<PlaybackCoordinatorSnapshot>(invoker, 'playback_stop', {
+        sourceId: sourceId ?? null,
+      }),
+    seek: (positionMs: number, sourceId?: EntityId) =>
+      call<PlaybackCoordinatorSnapshot>(invoker, 'playback_seek', {
+        sourceId: sourceId ?? null,
+        positionMs,
+      }),
+    switchSource: (sourceId: EntityId) =>
+      call<SourceSwitchResult>(invoker, 'playback_switch_source', { sourceId }),
+    setSourceVolume: (input: SetSourceVolumeInput) =>
+      call<[number, boolean]>(invoker, 'playback_set_source_volume', { input }),
   };
 }

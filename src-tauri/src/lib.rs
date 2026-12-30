@@ -11,6 +11,7 @@ pub mod music_models;
 pub mod playback_commands;
 pub mod playback_coordinator;
 pub mod playback_models;
+pub mod playback_runtime;
 pub mod scanner;
 pub mod scanner_commands;
 pub mod validation;
@@ -23,9 +24,11 @@ use crate::db::{music, scanner as scanner_db, AppDatabaseState, Database, DATABA
 use crate::error::AppError;
 use crate::media::{validate_artwork_cache_key, MediaMetadataService, ARTWORK_PROTOCOL_SCHEME};
 use crate::playback_coordinator::{PlaybackCoordinator, DEFAULT_SOURCE_ID};
+use crate::playback_runtime::PlaybackRuntime;
 use crate::scanner::{LibraryScannerService, LibraryWatcherService, StabilityConfig};
 
 pub const AUDIO_STATE_EVENT: &str = "orbit://audio-state";
+pub const PLAYBACK_STATE_EVENT: &str = "orbit://playback-state";
 pub const SCAN_PROGRESS_EVENT: &str = "orbit://scan-progress";
 pub const ARTWORK_CACHE_DIRNAME: &str = "artwork_cache";
 
@@ -78,24 +81,45 @@ pub fn run() {
             app.manage(db_state.clone());
             app.manage(MediaMetadataService::new(db_state.clone(), artwork_dir));
 
+            // Recover any leftover 'queued'/'running' scan jobs and load persisted settings.
+            let (watcher_enabled, active_source_id) = if let Ok(db) = db_state.database() {
+                let _ = db.with_conn_mut(scanner_db::recover_interrupted_scan_jobs);
+                db.with_conn(music::get_music_settings)
+                    .map(|s| (s.watcher_enabled, s.active_source_id))
+                    .unwrap_or((false, DEFAULT_SOURCE_ID.to_string()))
+            } else {
+                (false, DEFAULT_SOURCE_ID.to_string())
+            };
+
+            let runtime_slot: Arc<std::sync::Mutex<Option<PlaybackRuntime>>> =
+                Arc::new(std::sync::Mutex::new(None));
+            let runtime_slot_listener = Arc::clone(&runtime_slot);
             let emitter = app.handle().clone();
             let audio_engine = AudioEngine::spawn(
                 CpalOutputBackend::new,
                 Some(Arc::new(move |snapshot| {
-                    let _ = emitter.emit(AUDIO_STATE_EVENT, snapshot);
+                    let _ = emitter.emit(AUDIO_STATE_EVENT, snapshot.clone());
+                    if let Ok(guard) = runtime_slot_listener.lock() {
+                        if let Some(rt) = guard.as_ref() {
+                            rt.on_audio_event(snapshot);
+                        }
+                    }
                 })),
             );
-            let coordinator = PlaybackCoordinator::new(db_state.clone(), Arc::new(audio_engine.clone()));
-
-            // Recover any leftover 'queued'/'running' scan jobs from an abnormal exit.
-            let watcher_enabled = if let Ok(db) = db_state.database() {
-                let _ = db.with_conn_mut(scanner_db::recover_interrupted_scan_jobs);
-                db.with_conn(music::get_music_settings)
-                    .map(|s| s.watcher_enabled)
-                    .unwrap_or(false)
-            } else {
-                false
-            };
+            let coordinator =
+                PlaybackCoordinator::new(db_state.clone(), Arc::new(audio_engine.clone()));
+            let pb_emitter = app.handle().clone();
+            let playback_runtime = PlaybackRuntime::spawn(
+                coordinator.clone(),
+                Some(Arc::new(move |snapshot| {
+                    let _ = pb_emitter.emit(PLAYBACK_STATE_EVENT, snapshot);
+                })),
+            );
+            if let Ok(mut guard) = runtime_slot.lock() {
+                *guard = Some(playback_runtime.clone());
+            }
+            // Restore saved session strictly PAUSED (never autoplays) off the setup thread.
+            playback_runtime.schedule_startup_restore(active_source_id);
 
             let scan_emitter = app.handle().clone();
             let scanner_service = LibraryScannerService::new(
@@ -116,6 +140,7 @@ pub fn run() {
 
             app.manage(audio_engine);
             app.manage(coordinator);
+            app.manage(playback_runtime);
             app.manage(scanner_service);
             app.manage(watcher_service);
             Ok(())
@@ -209,6 +234,14 @@ pub fn run() {
             playback_commands::playback_restore_session,
             playback_commands::playback_next,
             playback_commands::playback_previous,
+            playback_commands::playback_get_state,
+            playback_commands::playback_select_track,
+            playback_commands::playback_play,
+            playback_commands::playback_pause,
+            playback_commands::playback_stop,
+            playback_commands::playback_seek,
+            playback_commands::playback_switch_source,
+            playback_commands::playback_set_source_volume,
             scanner_commands::scanner_scan_folder,
             scanner_commands::scanner_scan_all_folders,
             scanner_commands::scanner_cancel_job,
@@ -239,8 +272,12 @@ pub fn run() {
             if let Some(scanner) = app_handle.try_state::<LibraryScannerService>() {
                 scanner.cancel_all();
             }
+            if let Some(runtime) = app_handle.try_state::<PlaybackRuntime>() {
+                runtime.shutdown();
+            }
             if let Some(coordinator) = app_handle.try_state::<PlaybackCoordinator>() {
-                coordinator.shutdown_checkpoint(DEFAULT_SOURCE_ID);
+                let active_source = coordinator.active_source_id();
+                coordinator.shutdown_checkpoint(&active_source);
             }
             if let Some(engine) = app_handle.try_state::<AudioEngine>() {
                 engine.shutdown();

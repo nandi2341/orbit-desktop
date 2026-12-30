@@ -113,6 +113,13 @@ impl PlaybackAudioPort for FakeAudioPort {
         Ok(g.snap.clone())
     }
 
+    fn set_volume(&self, volume: f32, muted: bool) -> AppResult<AudioEngineSnapshot> {
+        let mut g = self.inner.lock().unwrap();
+        g.snap.volume = volume;
+        g.snap.muted = muted;
+        Ok(g.snap.clone())
+    }
+
     fn get_state(&self) -> AppResult<AudioEngineSnapshot> {
         Ok(self.inner.lock().unwrap().snap.clone())
     }

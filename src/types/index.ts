@@ -90,6 +90,9 @@ export type {
   QueueSessionSnapshot,
   RecentlyPlayedEntry,
   RepeatMode,
+  SelectTrackInput,
+  SetSourceVolumeInput,
+  SourceSwitchResult,
   TrackPlayStatistics,
 } from './playback.ts';
 

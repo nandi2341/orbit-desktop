@@ -13,6 +13,7 @@ export {
 
 export {
   createPlaybackClient,
+  PLAYBACK_STATE_EVENT,
   type PlaybackClient,
 } from './playbackClient.ts';
 

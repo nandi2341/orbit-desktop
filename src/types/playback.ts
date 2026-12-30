@@ -115,3 +115,26 @@ export interface PlaybackCoordinatorSnapshot {
   playCountedForInstance: boolean;
   restoredPaused: boolean;
 }
+
+export interface SelectTrackInput {
+  sourceId?: EntityId;
+  trackId: EntityId;
+  queueItemId?: EntityId | null;
+  filePath: string;
+  startPlaying?: boolean;
+}
+
+export interface SetSourceVolumeInput {
+  sourceId: EntityId;
+  volume: number;
+  muted?: boolean;
+}
+
+export interface SourceSwitchResult {
+  previousSourceId: EntityId;
+  activeSourceId: EntityId;
+  pausedPrevious: boolean;
+  volume: number;
+  muted: boolean;
+  snapshot: PlaybackCoordinatorSnapshot;
+}

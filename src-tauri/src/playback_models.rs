@@ -242,3 +242,41 @@ pub struct PlaybackCoordinatorSnapshot {
     pub play_counted_for_instance: bool,
     pub restored_paused: bool,
 }
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct SelectTrackInput {
+    pub source_id: Option<String>,
+    pub track_id: String,
+    pub queue_item_id: Option<String>,
+    pub file_path: String,
+    pub start_playing: Option<bool>,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct SetSourceVolumeInput {
+    pub source_id: String,
+    pub volume: i64,
+    pub muted: Option<bool>,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
+#[serde(rename_all = "camelCase")]
+pub struct SourceSwitchResult {
+    pub previous_source_id: String,
+    pub active_source_id: String,
+    pub paused_previous: bool,
+    pub volume: i64,
+    pub muted: bool,
+    pub snapshot: PlaybackCoordinatorSnapshot,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
+#[serde(rename_all = "camelCase")]
+pub struct RuntimeEventOutcome {
+    pub transitioned: bool,
+    pub state_changed: bool,
+    pub action: Option<String>,
+    pub snapshot: Option<PlaybackCoordinatorSnapshot>,
+}

@@ -6,7 +6,7 @@ use crate::playback_coordinator::{PlaybackCoordinator, DEFAULT_SOURCE_ID};
 use crate::playback_models::{
     EnqueueTrackInput, NavigationHistoryEntry, PlaybackCoordinatorSnapshot, PlaybackHistoryEntry,
     PlaybackTransitionResult, QueueItem, QueueLane, QueueSessionSnapshot, RecentlyPlayedEntry,
-    RepeatMode, TrackPlayStatistics,
+    RepeatMode, SelectTrackInput, SetSourceVolumeInput, SourceSwitchResult, TrackPlayStatistics,
 };
 
 async fn run_blocking<T: Send + 'static>(
@@ -231,4 +231,93 @@ pub async fn playback_previous(
     let coord = coordinator.inner().clone();
     let sid = source_or_default(source_id);
     run_blocking(move || coord.previous_track(&sid, current_position_ms)).await
+}
+
+#[tauri::command]
+pub async fn playback_get_state(
+    coordinator: State<'_, PlaybackCoordinator>,
+    source_id: Option<String>,
+) -> AppResult<PlaybackCoordinatorSnapshot> {
+    let coord = coordinator.inner().clone();
+    let sid = source_or_default(source_id);
+    run_blocking(move || coord.snapshot(&sid)).await
+}
+
+#[tauri::command]
+pub async fn playback_select_track(
+    coordinator: State<'_, PlaybackCoordinator>,
+    input: SelectTrackInput,
+) -> AppResult<PlaybackTransitionResult> {
+    let coord = coordinator.inner().clone();
+    let sid = source_or_default(input.source_id);
+    let start_playing = input.start_playing.unwrap_or(false);
+    run_blocking(move || {
+        coord.select_track_directly(
+            &sid,
+            &input.track_id,
+            input.queue_item_id.as_deref(),
+            &input.file_path,
+            start_playing,
+        )
+    })
+    .await
+}
+
+#[tauri::command]
+pub async fn playback_play(
+    coordinator: State<'_, PlaybackCoordinator>,
+    source_id: Option<String>,
+) -> AppResult<PlaybackCoordinatorSnapshot> {
+    let coord = coordinator.inner().clone();
+    let sid = source_or_default(source_id);
+    run_blocking(move || coord.play_current(&sid)).await
+}
+
+#[tauri::command]
+pub async fn playback_pause(
+    coordinator: State<'_, PlaybackCoordinator>,
+    source_id: Option<String>,
+) -> AppResult<PlaybackCoordinatorSnapshot> {
+    let coord = coordinator.inner().clone();
+    let sid = source_or_default(source_id);
+    run_blocking(move || coord.pause_current(&sid)).await
+}
+
+#[tauri::command]
+pub async fn playback_stop(
+    coordinator: State<'_, PlaybackCoordinator>,
+    source_id: Option<String>,
+) -> AppResult<PlaybackCoordinatorSnapshot> {
+    let coord = coordinator.inner().clone();
+    let sid = source_or_default(source_id);
+    run_blocking(move || coord.stop_current(&sid)).await
+}
+
+#[tauri::command]
+pub async fn playback_seek(
+    coordinator: State<'_, PlaybackCoordinator>,
+    source_id: Option<String>,
+    position_ms: u64,
+) -> AppResult<PlaybackCoordinatorSnapshot> {
+    let coord = coordinator.inner().clone();
+    let sid = source_or_default(source_id);
+    run_blocking(move || coord.seek_current(&sid, position_ms)).await
+}
+
+#[tauri::command]
+pub async fn playback_switch_source(
+    coordinator: State<'_, PlaybackCoordinator>,
+    source_id: String,
+) -> AppResult<SourceSwitchResult> {
+    let coord = coordinator.inner().clone();
+    run_blocking(move || coord.switch_source(&source_id)).await
+}
+
+#[tauri::command]
+pub async fn playback_set_source_volume(
+    coordinator: State<'_, PlaybackCoordinator>,
+    input: SetSourceVolumeInput,
+) -> AppResult<(i64, bool)> {
+    let coord = coordinator.inner().clone();
+    run_blocking(move || coord.set_source_volume(&input.source_id, input.volume, input.muted)).await
 }

@@ -3,11 +3,12 @@ use std::path::PathBuf;
 use std::sync::{Arc, Mutex};
 
 use crate::audio::{AudioEngine, AudioEngineSnapshot, AudioPlaybackState};
-use crate::db::{playback, AppDatabaseState};
+use crate::db::{music, playback, AppDatabaseState};
 use crate::error::{AppError, AppResult};
+use crate::music_models::{UpdateMusicSettingsInput, UpdateMusicSourcePreferenceInput};
 use crate::playback_models::{
     PlaybackCoordinatorSnapshot, PlaybackEndedReason, PlaybackTransitionResult, QueueLane,
-    RepeatMode,
+    RepeatMode, RuntimeEventOutcome, SourceSwitchResult,
 };
 use crate::validation::new_id;
 
@@ -22,6 +23,7 @@ pub trait PlaybackAudioPort: Send + Sync {
     fn pause(&self) -> AppResult<AudioEngineSnapshot>;
     fn stop(&self) -> AppResult<AudioEngineSnapshot>;
     fn seek(&self, position_ms: u64) -> AppResult<AudioEngineSnapshot>;
+    fn set_volume(&self, volume: f32, muted: bool) -> AppResult<AudioEngineSnapshot>;
     fn get_state(&self) -> AppResult<AudioEngineSnapshot>;
 }
 
@@ -44,6 +46,10 @@ impl PlaybackAudioPort for AudioEngine {
 
     fn seek(&self, position_ms: u64) -> AppResult<AudioEngineSnapshot> {
         self.seek(position_ms)
+    }
+
+    fn set_volume(&self, volume: f32, muted: bool) -> AppResult<AudioEngineSnapshot> {
+        self.set_volume(volume, muted)
     }
 
     fn get_state(&self) -> AppResult<AudioEngineSnapshot> {
@@ -429,6 +435,363 @@ impl PlaybackCoordinator {
             }
         }
         Ok(counted_now)
+    }
+
+    pub fn active_source_id(&self) -> String {
+        self.runtime
+            .lock()
+            .map(|rt| rt.source_id.clone())
+            .unwrap_or_else(|_| DEFAULT_SOURCE_ID.to_string())
+    }
+
+    pub fn is_playing(&self) -> bool {
+        self.runtime.lock().map(|rt| rt.is_playing).unwrap_or(false)
+    }
+
+    pub fn current_audio_position_ms(&self) -> u64 {
+        self.audio
+            .get_state()
+            .map(|s| s.position_ms)
+            .unwrap_or_else(|_| self.runtime.lock().map(|rt| rt.position_ms).unwrap_or(0))
+    }
+
+    pub fn stop_current(&self, source_id: &str) -> AppResult<PlaybackCoordinatorSnapshot> {
+        let _ = self.audio.stop()?;
+        let (inst, played_ms) = {
+            let mut rt = self
+                .runtime
+                .lock()
+                .map_err(|_| AppError::storage("Playback coordinator lock unavailable."))?;
+            rt.is_playing = false;
+            rt.position_ms = 0;
+            rt.checkpoint_elapsed_ms = 0;
+            (rt.active_instance_id.clone(), rt.accumulated_play_ms)
+        };
+        self.flush_instance_progress(
+            inst.as_deref(),
+            played_ms,
+            Some(PlaybackEndedReason::Stopped),
+        );
+        self.db
+            .database()?
+            .with_conn_mut(|conn| playback::checkpoint_session_position(conn, source_id, 0))?;
+        self.snapshot(source_id)
+    }
+
+    pub fn seek_current(
+        &self,
+        source_id: &str,
+        position_ms: u64,
+    ) -> AppResult<PlaybackCoordinatorSnapshot> {
+        let audio_snap = self.audio.seek(position_ms)?;
+        if let Ok(mut rt) = self.runtime.lock() {
+            rt.position_ms = audio_snap.position_ms;
+            rt.checkpoint_elapsed_ms = 0;
+        }
+        self.db.database()?.with_conn_mut(|conn| {
+            playback::checkpoint_session_position(conn, source_id, audio_snap.position_ms)
+        })?;
+        self.snapshot(source_id)
+    }
+
+    /// Switches active source while strictly isolating queues, playback state, and volume.
+    /// - Pauses previously active source and checkpoints its position.
+    /// - Never auto-starts playback on the newly selected source.
+    /// - Never auto-switches when a source disconnects or becomes unavailable.
+    pub fn switch_source(&self, target_source_id: &str) -> AppResult<SourceSwitchResult> {
+        let target_id = target_source_id.trim();
+        if target_id.is_empty() {
+            return Err(AppError::validation(
+                "PlaybackCoordinator",
+                "sourceId",
+                "Target source ID must not be empty.",
+            ));
+        }
+
+        let target_source = self
+            .db
+            .database()?
+            .with_conn(music::list_sources)?
+            .into_iter()
+            .find(|s| s.id == target_id)
+            .ok_or_else(|| AppError::not_found("MusicSource", target_id))?;
+
+        let (prev_source_id, was_playing, prev_inst, prev_played, prev_pos) = {
+            let rt = self
+                .runtime
+                .lock()
+                .map_err(|_| AppError::storage("Playback coordinator lock unavailable."))?;
+            (
+                rt.source_id.clone(),
+                rt.is_playing,
+                rt.active_instance_id.clone(),
+                rt.accumulated_play_ms,
+                rt.position_ms,
+            )
+        };
+
+        let mut paused_previous = false;
+        let mut save_pos = prev_pos;
+        if prev_source_id != target_id {
+            if prev_source_id == DEFAULT_SOURCE_ID {
+                if let Ok(snap) = self.audio.pause() {
+                    save_pos = snap.position_ms;
+                    paused_previous = was_playing;
+                }
+            } else {
+                paused_previous = was_playing;
+            }
+            self.flush_instance_progress(
+                prev_inst.as_deref(),
+                prev_played,
+                Some(PlaybackEndedReason::Switched),
+            );
+            let _ = self.db.database()?.with_conn_mut(|conn| {
+                playback::checkpoint_session_position(conn, &prev_source_id, save_pos)
+            });
+        }
+
+        // Persist active source preference.
+        self.db.database()?.with_conn_mut(|conn| {
+            music::update_music_settings(
+                conn,
+                UpdateMusicSettingsInput {
+                    active_source_id: Some(target_id.to_string()),
+                    eco_mode: None,
+                    crossfade_enabled: None,
+                    crossfade_duration_ms: None,
+                    watcher_enabled: None,
+                    windows_media_enabled: None,
+                    output_device_id: None,
+                    library_view_mode: None,
+                },
+            )
+        })?;
+
+        // Apply independent saved volume when activating local audio output.
+        if target_id == DEFAULT_SOURCE_ID {
+            let vol = (target_source.volume.clamp(0, 100) as f32) / 100.0;
+            let _ = self.audio.set_volume(vol, target_source.muted);
+        }
+
+        // Restore target source session strictly in PAUSED state (no autoplay).
+        let snap = self.restore_session(target_id)?;
+        Ok(SourceSwitchResult {
+            previous_source_id: prev_source_id,
+            active_source_id: target_id.to_string(),
+            paused_previous,
+            volume: target_source.volume,
+            muted: target_source.muted,
+            snapshot: snap,
+        })
+    }
+
+    /// Updates volume/mute for a specific source without affecting any other source.
+    pub fn set_source_volume(
+        &self,
+        source_id: &str,
+        volume: i64,
+        muted: Option<bool>,
+    ) -> AppResult<(i64, bool)> {
+        let updated = self.db.database()?.with_conn_mut(|conn| {
+            music::update_source_preference(
+                conn,
+                source_id,
+                UpdateMusicSourcePreferenceInput {
+                    volume: Some(volume),
+                    muted,
+                },
+            )
+        })?;
+
+        // Only push to the native audio engine if local source is the one being changed.
+        if source_id == DEFAULT_SOURCE_ID {
+            let norm = (updated.volume.clamp(0, 100) as f32) / 100.0;
+            let _ = self.audio.set_volume(norm, updated.muted);
+        }
+        Ok((updated.volume, updated.muted))
+    }
+
+    /// Routes events emitted by the native `AudioEngine` actor into coordinator state.
+    /// Safe to call from `PlaybackRuntime` (never called synchronously inside `orbit-audio-actor`).
+    pub fn handle_runtime_audio_event(
+        &self,
+        snap: &AudioEngineSnapshot,
+    ) -> AppResult<RuntimeEventOutcome> {
+        let (active_source, active_inst, cur_path, was_playing, played_ms, prev_pos) = {
+            let rt = self
+                .runtime
+                .lock()
+                .map_err(|_| AppError::storage("Playback coordinator lock unavailable."))?;
+            (
+                rt.source_id.clone(),
+                rt.active_instance_id.clone(),
+                rt.current_file_path.clone(),
+                rt.is_playing,
+                rt.accumulated_play_ms,
+                rt.position_ms,
+            )
+        };
+
+        // Ignore native engine events while a non-local source is selected.
+        if active_source != DEFAULT_SOURCE_ID {
+            return Ok(RuntimeEventOutcome {
+                transitioned: false,
+                state_changed: false,
+                action: Some("ignored_non_local_source".to_string()),
+                snapshot: None,
+            });
+        }
+
+        // Device disconnection: auto-pause, preserve position, never auto-resume or auto-switch.
+        if snap.device_disconnected {
+            if let Ok(mut rt) = self.runtime.lock() {
+                rt.is_playing = false;
+                rt.position_ms = snap.position_ms;
+                rt.checkpoint_elapsed_ms = 0;
+            }
+            self.flush_instance_progress(active_inst.as_deref(), played_ms, None);
+            let _ = self.db.database().and_then(|db| {
+                db.with_conn_mut(|conn| {
+                    playback::checkpoint_session_position(conn, &active_source, snap.position_ms)
+                })
+            });
+            return Ok(RuntimeEventOutcome {
+                transitioned: false,
+                state_changed: was_playing || prev_pos != snap.position_ms,
+                action: Some("device_disconnected_auto_paused".to_string()),
+                snapshot: self.snapshot(&active_source).ok(),
+            });
+        }
+
+        match snap.state {
+            AudioPlaybackState::Playing => {
+                if let Ok(mut rt) = self.runtime.lock() {
+                    rt.is_playing = true;
+                    rt.position_ms = snap.position_ms;
+                }
+                Ok(RuntimeEventOutcome {
+                    transitioned: false,
+                    state_changed: !was_playing,
+                    action: Some("playing".to_string()),
+                    snapshot: if !was_playing {
+                        self.snapshot(&active_source).ok()
+                    } else {
+                        None
+                    },
+                })
+            }
+            AudioPlaybackState::Paused | AudioPlaybackState::Stopped | AudioPlaybackState::Idle => {
+                if let Ok(mut rt) = self.runtime.lock() {
+                    rt.is_playing = false;
+                    rt.position_ms = snap.position_ms;
+                    rt.checkpoint_elapsed_ms = 0;
+                }
+                if was_playing {
+                    let ended = matches!(snap.state, AudioPlaybackState::Stopped)
+                        .then_some(PlaybackEndedReason::Stopped);
+                    self.flush_instance_progress(active_inst.as_deref(), played_ms, ended);
+                    let _ = self.db.database().and_then(|db| {
+                        db.with_conn_mut(|conn| {
+                            playback::checkpoint_session_position(
+                                conn,
+                                &active_source,
+                                snap.position_ms,
+                            )
+                        })
+                    });
+                }
+                Ok(RuntimeEventOutcome {
+                    transitioned: false,
+                    state_changed: was_playing,
+                    action: Some(format!("{:?}", snap.state).to_lowercase()),
+                    snapshot: if was_playing {
+                        self.snapshot(&active_source).ok()
+                    } else {
+                        None
+                    },
+                })
+            }
+            AudioPlaybackState::Error => {
+                if let Ok(mut rt) = self.runtime.lock() {
+                    rt.is_playing = false;
+                    rt.position_ms = snap.position_ms;
+                    rt.checkpoint_elapsed_ms = 0;
+                }
+                self.flush_instance_progress(
+                    active_inst.as_deref(),
+                    played_ms,
+                    Some(PlaybackEndedReason::Error),
+                );
+                let _ = self.db.database().and_then(|db| {
+                    db.with_conn_mut(|conn| {
+                        playback::checkpoint_session_position(
+                            conn,
+                            &active_source,
+                            snap.position_ms,
+                        )
+                    })
+                });
+                Ok(RuntimeEventOutcome {
+                    transitioned: false,
+                    state_changed: was_playing,
+                    action: Some("error_paused".to_string()),
+                    snapshot: self.snapshot(&active_source).ok(),
+                })
+            }
+            AudioPlaybackState::Ended => {
+                // Stale EOF guard 1: path in event must match active loaded file path.
+                let event_path = snap.track.as_ref().map(|t| t.file_path.as_str());
+                if event_path.is_some() && cur_path.as_deref() != event_path {
+                    return Ok(RuntimeEventOutcome {
+                        transitioned: false,
+                        state_changed: false,
+                        action: Some("stale_end_path_ignored".to_string()),
+                        snapshot: None,
+                    });
+                }
+                // Stale EOF guard 2: confirm live engine is still at Ended (prevents a delayed
+                // Ended event from advancing after Repeat One or manual reload already restarted!).
+                if let Ok(live) = self.audio.get_state() {
+                    if live.state != AudioPlaybackState::Ended {
+                        return Ok(RuntimeEventOutcome {
+                            transitioned: false,
+                            state_changed: false,
+                            action: Some("stale_end_live_state_ignored".to_string()),
+                            snapshot: None,
+                        });
+                    }
+                }
+                let Some(inst_id) = active_inst else {
+                    return Ok(RuntimeEventOutcome {
+                        transitioned: false,
+                        state_changed: false,
+                        action: Some("no_active_instance_end_ignored".to_string()),
+                        snapshot: None,
+                    });
+                };
+
+                let res = self.handle_natural_end(&active_source, &inst_id)?;
+                let ignored =
+                    res.action == "duplicate_end_ignored" || res.action == "stale_end_ignored";
+                Ok(RuntimeEventOutcome {
+                    transitioned: !ignored,
+                    state_changed: !ignored,
+                    action: Some(res.action),
+                    snapshot: if !ignored {
+                        self.snapshot(&active_source).ok()
+                    } else {
+                        None
+                    },
+                })
+            }
+            AudioPlaybackState::Loading => Ok(RuntimeEventOutcome {
+                transitioned: false,
+                state_changed: false,
+                action: Some("loading".to_string()),
+                snapshot: None,
+            }),
+        }
     }
 
     pub fn shutdown_checkpoint(&self, source_id: &str) {

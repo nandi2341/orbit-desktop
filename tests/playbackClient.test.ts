@@ -1,10 +1,16 @@
 import { describe, expect, it, vi } from 'vitest';
-import { createPlaybackClient, type IpcInvoker } from '../src/services/index.ts';
+import {
+  createPlaybackClient,
+  PLAYBACK_STATE_EVENT,
+  type IpcInvoker,
+} from '../src/services/index.ts';
 
-describe('M.4 playback queue, history, and statistics IPC client', () => {
+describe('M.4/M.7 playback queue, history, statistics, and runtime IPC client', () => {
   it('dispatches exact typed Tauri IPC commands and parameters', async () => {
     const invoker = vi.fn<IpcInvoker>().mockResolvedValue({});
     const client = createPlaybackClient(invoker as unknown as IpcInvoker);
+
+    expect(PLAYBACK_STATE_EVENT).toBe('orbit://playback-state');
 
     await client.getQueue('local');
     expect(invoker).toHaveBeenCalledWith('playback_get_queue', { sourceId: 'local' });
@@ -49,5 +55,46 @@ describe('M.4 playback queue, history, and statistics IPC client', () => {
 
     await client.getTrackStats('mtrk-1');
     expect(invoker).toHaveBeenCalledWith('playback_get_track_stats', { trackId: 'mtrk-1' });
+
+    await client.getState('local');
+    expect(invoker).toHaveBeenCalledWith('playback_get_state', { sourceId: 'local' });
+
+    await client.selectTrack({
+      sourceId: 'local',
+      trackId: 'mtrk-1',
+      filePath: 'C:\\Music\\a.flac',
+      startPlaying: true,
+    });
+    expect(invoker).toHaveBeenCalledWith('playback_select_track', {
+      input: {
+        sourceId: 'local',
+        trackId: 'mtrk-1',
+        filePath: 'C:\\Music\\a.flac',
+        startPlaying: true,
+      },
+    });
+
+    await client.play('local');
+    expect(invoker).toHaveBeenCalledWith('playback_play', { sourceId: 'local' });
+
+    await client.pause('local');
+    expect(invoker).toHaveBeenCalledWith('playback_pause', { sourceId: 'local' });
+
+    await client.stop('local');
+    expect(invoker).toHaveBeenCalledWith('playback_stop', { sourceId: 'local' });
+
+    await client.seek(12_500, 'local');
+    expect(invoker).toHaveBeenCalledWith('playback_seek', {
+      sourceId: 'local',
+      positionMs: 12_500,
+    });
+
+    await client.switchSource('spotify');
+    expect(invoker).toHaveBeenCalledWith('playback_switch_source', { sourceId: 'spotify' });
+
+    await client.setSourceVolume({ sourceId: 'spotify', volume: 35, muted: false });
+    expect(invoker).toHaveBeenCalledWith('playback_set_source_volume', {
+      input: { sourceId: 'spotify', volume: 35, muted: false },
+    });
   });
 });
