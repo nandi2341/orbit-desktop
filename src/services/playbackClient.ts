@@ -29,6 +29,12 @@ export interface PlaybackClient {
     orderedItemIds: readonly EntityId[],
     sourceId?: EntityId,
   ): Promise<QueueSessionSnapshot>;
+  moveQueueItem(
+    queueItemId: EntityId,
+    targetLane: QueueLane,
+    targetIndex: number,
+    sourceId?: EntityId,
+  ): Promise<QueueSessionSnapshot>;
   clearQueue(lane?: QueueLane, sourceId?: EntityId): Promise<QueueSessionSnapshot>;
   setShuffle(enabled: boolean, sourceId?: EntityId): Promise<QueueSessionSnapshot>;
   setRepeat(repeatMode: RepeatMode, sourceId?: EntityId): Promise<QueueSessionSnapshot>;
@@ -81,6 +87,18 @@ export function createPlaybackClient(
         sourceId: sourceId ?? null,
         lane,
         orderedItemIds: [...orderedItemIds],
+      }),
+    moveQueueItem: (
+      queueItemId: EntityId,
+      targetLane: QueueLane,
+      targetIndex: number,
+      sourceId?: EntityId,
+    ) =>
+      call<QueueSessionSnapshot>(invoker, 'playback_move_queue_item', {
+        sourceId: sourceId ?? null,
+        queueItemId,
+        targetLane,
+        targetIndex: Math.max(0, Math.floor(targetIndex)),
       }),
     clearQueue: (lane?: QueueLane, sourceId?: EntityId) =>
       call<QueueSessionSnapshot>(invoker, 'playback_clear_queue', {

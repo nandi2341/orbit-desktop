@@ -266,10 +266,17 @@ impl ArtworkCache {
             .db
             .database()?
             .with_conn(media_db::list_all_artwork_rows)?;
+        let pinned_playlist_keys = self
+            .db
+            .database()?
+            .with_conn(media_db::list_pinned_playlist_artwork_keys)?;
         let mut evicted = 0_i64;
         for row in entries {
             if total <= self.max_bytes {
                 break;
+            }
+            if pinned_playlist_keys.contains(&row.entry.cache_key) {
+                continue;
             }
             if let Ok(path) = self.resolve_contained_path(&row.entry.relative_path) {
                 let _ = fs::remove_file(&path);
@@ -321,9 +328,16 @@ impl ArtworkCache {
             .db
             .database()?
             .with_conn(media_db::list_all_artwork_rows)?;
+        let pinned_playlist_keys = self
+            .db
+            .database()?
+            .with_conn(media_db::list_pinned_playlist_artwork_keys)?;
         let mut removed_files = 0_i64;
         let mut freed_bytes = 0_u64;
         for row in rows {
+            if pinned_playlist_keys.contains(&row.entry.cache_key) {
+                continue;
+            }
             if let Ok(path) = self.resolve_contained_path(&row.entry.relative_path) {
                 if path.exists() && path.is_file() {
                     let len = fs::metadata(&path).map(|m| m.len()).unwrap_or(0);

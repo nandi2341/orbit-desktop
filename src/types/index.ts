@@ -127,6 +127,7 @@ export type {
   ArtistArtworkUpdateResult,
   ArtworkCacheStats,
   ArtworkClearResult,
+  PlaylistArtworkUpdateResult,
   ArtworkOrigin,
   BackfillArtworkSummary,
   ExtractedTrackMetadata,

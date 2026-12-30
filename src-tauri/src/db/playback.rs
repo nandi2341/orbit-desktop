@@ -470,6 +470,146 @@ pub fn reorder_queue_items(
     get_queue_snapshot(conn, source_id)
 }
 
+/// Moves a queue entry to `target_lane` at `target_index` (supports intra-lane and
+/// cross-lane `Priority <-> Regular` drag-and-drop). Keeps unique `id` intact for duplicates.
+pub fn move_queue_item(
+    conn: &mut Connection,
+    source_id: &str,
+    queue_item_id: &str,
+    target_lane: QueueLane,
+    target_index: usize,
+) -> AppResult<QueueSessionSnapshot> {
+    let tx = conn
+        .transaction_with_behavior(rusqlite::TransactionBehavior::Immediate)
+        .map_err(|err| AppError::from_sqlite(err, ITEM_ENTITY))?;
+    let now = now_utc_iso();
+    ensure_session_row(&tx, source_id, &now)?;
+
+    let shuffle_enabled: bool = tx
+        .query_row(
+            "SELECT shuffle_enabled FROM music_queue_sessions WHERE source_id = ?1",
+            params![source_id],
+            |r| Ok(r.get::<_, i64>(0)? != 0),
+        )
+        .map_err(|err| AppError::from_sqlite(err, SESSION_ENTITY))?;
+
+    let existing_lane_str: Option<String> = tx
+        .query_row(
+            "SELECT lane FROM music_queue_items WHERE source_id = ?1 AND id = ?2",
+            params![source_id, queue_item_id],
+            |r| r.get::<_, String>(0),
+        )
+        .optional()
+        .map_err(|err| AppError::from_sqlite(err, ITEM_ENTITY))?;
+    let Some(existing_lane_str) = existing_lane_str else {
+        return Err(AppError::not_found(ITEM_ENTITY, queue_item_id));
+    };
+    let source_lane = map_enum(
+        QueueLane::from_db(&existing_lane_str),
+        0,
+        "Invalid queue lane",
+    )
+    .map_err(|err| AppError::from_sqlite(err, ITEM_ENTITY))?;
+
+    let query_lane_ids = |tx: &Transaction<'_>, lane: QueueLane| -> AppResult<Vec<String>> {
+        let sql = if lane == QueueLane::Regular && shuffle_enabled {
+            "SELECT id FROM music_queue_items WHERE source_id = ?1 AND lane = ?2 ORDER BY COALESCE(shuffle_position, original_position) ASC, original_position ASC, id ASC"
+        } else {
+            "SELECT id FROM music_queue_items WHERE source_id = ?1 AND lane = ?2 ORDER BY original_position ASC, id ASC"
+        };
+        let mut stmt = tx
+            .prepare(sql)
+            .map_err(|err| AppError::from_sqlite(err, ITEM_ENTITY))?;
+        let ids = stmt
+            .query_map(params![source_id, lane.as_str()], |r| r.get::<_, String>(0))
+            .map_err(|err| AppError::from_sqlite(err, ITEM_ENTITY))?
+            .collect::<Result<Vec<_>, _>>()
+            .map_err(|err| AppError::from_sqlite(err, ITEM_ENTITY))?;
+        Ok(ids)
+    };
+
+    let mut target_ids = query_lane_ids(&tx, target_lane)?;
+    target_ids.retain(|id| id != queue_item_id);
+    let insert_at = target_index.min(target_ids.len());
+    target_ids.insert(insert_at, queue_item_id.to_string());
+
+    if source_lane != target_lane {
+        let mut source_ids = query_lane_ids(&tx, source_lane)?;
+        source_ids.retain(|id| id != queue_item_id);
+
+        if target_lane == QueueLane::Priority {
+            tx.execute(
+                "UPDATE music_queue_items SET lane = 'priority', shuffle_position = NULL WHERE source_id = ?1 AND id = ?2",
+                params![source_id, queue_item_id],
+            )
+            .map_err(|err| AppError::from_sqlite(err, ITEM_ENTITY))?;
+        } else {
+            let max_orig: i64 = tx
+                .query_row(
+                    "SELECT COALESCE(MAX(original_position), -1) FROM music_queue_items WHERE source_id = ?1 AND lane = 'regular'",
+                    params![source_id],
+                    |r| r.get(0),
+                )
+                .map_err(|err| AppError::from_sqlite(err, ITEM_ENTITY))?;
+            tx.execute(
+                "UPDATE music_queue_items SET lane = 'regular', original_position = ?3, shuffle_position = ?4 WHERE source_id = ?1 AND id = ?2",
+                params![
+                    source_id,
+                    queue_item_id,
+                    max_orig + 1,
+                    if shuffle_enabled {
+                        Some(insert_at as i64)
+                    } else {
+                        None
+                    }
+                ],
+            )
+            .map_err(|err| AppError::from_sqlite(err, ITEM_ENTITY))?;
+        }
+
+        let src_update_shuffle = source_lane == QueueLane::Regular && shuffle_enabled;
+        let src_sql = if src_update_shuffle {
+            "UPDATE music_queue_items SET shuffle_position = ?1 WHERE source_id = ?2 AND lane = ?3 AND id = ?4"
+        } else {
+            "UPDATE music_queue_items SET original_position = ?1 WHERE source_id = ?2 AND lane = ?3 AND id = ?4"
+        };
+        let mut src_stmt = tx
+            .prepare_cached(src_sql)
+            .map_err(|err| AppError::from_sqlite(err, ITEM_ENTITY))?;
+        for (idx, id) in source_ids.iter().enumerate() {
+            src_stmt
+                .execute(params![idx as i64, source_id, source_lane.as_str(), id])
+                .map_err(|err| AppError::from_sqlite(err, ITEM_ENTITY))?;
+        }
+    }
+
+    let tgt_update_shuffle = target_lane == QueueLane::Regular && shuffle_enabled;
+    let tgt_sql = if tgt_update_shuffle {
+        "UPDATE music_queue_items SET shuffle_position = ?1 WHERE source_id = ?2 AND lane = ?3 AND id = ?4"
+    } else {
+        "UPDATE music_queue_items SET original_position = ?1 WHERE source_id = ?2 AND lane = ?3 AND id = ?4"
+    };
+    let mut tgt_stmt = tx
+        .prepare_cached(tgt_sql)
+        .map_err(|err| AppError::from_sqlite(err, ITEM_ENTITY))?;
+    for (idx, id) in target_ids.iter().enumerate() {
+        tgt_stmt
+            .execute(params![idx as i64, source_id, target_lane.as_str(), id])
+            .map_err(|err| AppError::from_sqlite(err, ITEM_ENTITY))?;
+    }
+    drop(tgt_stmt);
+
+    tx.execute(
+        "UPDATE music_queue_sessions SET updated_at = ?1 WHERE source_id = ?2",
+        params![now, source_id],
+    )
+    .map_err(|err| AppError::from_sqlite(err, SESSION_ENTITY))?;
+    tx.commit()
+        .map_err(|err| AppError::from_sqlite(err, ITEM_ENTITY))?;
+
+    get_queue_snapshot(conn, source_id)
+}
+
 /// Clears queue items in a specific lane or both lanes without interrupting the current track snapshot.
 pub fn clear_queue(
     conn: &mut Connection,

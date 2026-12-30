@@ -149,6 +149,18 @@ impl PlaybackCoordinator {
             .get_state()
             .unwrap_or_else(|_| AudioEngineSnapshot::default());
 
+        // Apply persisted SQLite volume/mute to CPAL immediately on restore (never autoplay).
+        if source_id == DEFAULT_SOURCE_ID {
+            if let Ok(sources) = self.db.database()?.with_conn(music::list_sources) {
+                if let Some(src) = sources.into_iter().find(|s| s.id == source_id) {
+                    let vol = (src.volume.clamp(0, 100) as f32) / 100.0;
+                    if let Ok(updated) = self.audio.set_volume(vol, src.muted) {
+                        audio_snap = updated;
+                    }
+                }
+            }
+        }
+
         let mut loaded_path: Option<String> = None;
         if let Some(track_id) = queue.current_track_id.as_deref() {
             // Try locating file path from queue or history snapshot.

@@ -10,6 +10,7 @@ import { OrbitBarView } from '../features/orbit-bar';
 import { TasksView } from '../features/tasks';
 import { useHashRouterSync } from '../hooks/useHashRouterSync.ts';
 import { useMusicEventSync } from '../hooks/useMusicEventSync.ts';
+import { usePlaybackShortcuts } from '../hooks/usePlaybackShortcuts.ts';
 import { getServices, isSqlitePersistence } from '../services/registry.ts';
 import { useAppStore } from '../stores/appStore.ts';
 import { usePlaybackStore } from '../stores/playbackStore.ts';
@@ -24,6 +25,7 @@ const ROUTE_TRANSITION = {
 export function App() {
   useHashRouterSync();
   useMusicEventSync();
+  usePlaybackShortcuts();
 
   const activeRoute = useAppStore((state) => state.activeRoute);
   const mode = useThemeStore((state) => state.mode);
@@ -111,7 +113,13 @@ export function App() {
           </>
         }
       >
-        <div className="flex w-full min-w-0 flex-col items-center gap-3">
+        <div
+          className={
+            isOrbitBar
+              ? 'flex w-full min-w-0 flex-1 flex-col items-center gap-3'
+              : 'flex w-full min-w-0 flex-col items-center gap-3'
+          }
+        >
           {databaseError ? (
             <div
               role="alert"
@@ -129,7 +137,11 @@ export function App() {
               animate={{ opacity: 1, y: 0 }}
               exit={{ opacity: 0, y: -4 }}
               transition={ROUTE_TRANSITION}
-              className="flex w-full min-w-0 justify-center"
+              className={
+                isOrbitBar
+                  ? 'flex w-full min-w-0 flex-1 items-center justify-center'
+                  : 'flex w-full min-w-0 justify-center'
+              }
             >
               {isDashboard ? (
                 <DashboardView />

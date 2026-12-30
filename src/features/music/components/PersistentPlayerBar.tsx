@@ -15,6 +15,7 @@ import {
   X,
 } from 'lucide-react';
 import { Button } from '../../../components/ui/index.ts';
+import { toggleMusicOverlayView } from '../../../hooks/usePlaybackShortcuts.ts';
 import { useAppStore } from '../../../stores/appStore.ts';
 import { useMusicLibraryStore } from '../../../stores/musicLibraryStore.ts';
 import { usePlaybackStore } from '../../../stores/playbackStore.ts';
@@ -72,8 +73,8 @@ function PlayerProgressBar({ disabled }: { disabled: boolean }) {
  * Uses semantic design tokens only (no backdrop blur, protecting Intel HD Graphics 530).
  */
 export function PersistentPlayerBar() {
-  const navigate = useAppStore((s) => s.navigate);
-  const setSubView = useMusicLibraryStore((s) => s.setSubView);
+  const activeRoute = useAppStore((s) => s.activeRoute);
+  const activeSubView = useMusicLibraryStore((s) => s.activeSubView);
   const toggleFavorite = useMusicLibraryStore((s) => s.toggleFavorite);
   const currentTrackId = usePlaybackStore((s) => s.queue?.currentTrackId ?? null);
   const trackIsFav = useMusicLibraryStore((s) =>
@@ -92,7 +93,6 @@ export function PersistentPlayerBar() {
   const deviceDisconnected = usePlaybackStore((s) => s.audio.deviceDisconnected);
   const volume = usePlaybackStore((s) => s.audio.volume);
   const muted = usePlaybackStore((s) => s.audio.muted);
-  const activeSourceId = usePlaybackStore((s) => s.activeSourceId);
   const artwork = usePlaybackStore((s) => s.currentTrackArtwork);
   const notification = usePlaybackStore((s) => s.notification);
   const error = usePlaybackStore((s) => s.error);
@@ -102,7 +102,9 @@ export function PersistentPlayerBar() {
   const previous = usePlaybackStore((s) => s.previous);
   const setShuffle = usePlaybackStore((s) => s.setShuffle);
   const setRepeat = usePlaybackStore((s) => s.setRepeat);
-  const setSourceVolume = usePlaybackStore((s) => s.setSourceVolume);
+  const setVolumeDraft = usePlaybackStore((s) => s.setVolumeDraft);
+  const flushVolume = usePlaybackStore((s) => s.flushVolume);
+  const toggleMute = usePlaybackStore((s) => s.toggleMute);
   const clearNotification = usePlaybackStore((s) => s.clearNotification);
   const clearError = usePlaybackStore((s) => s.clearError);
 
@@ -177,6 +179,7 @@ export function PersistentPlayerBar() {
               }}
               aria-pressed={trackIsFav}
               aria-label={trackIsFav ? 'Remove from favorites' : 'Add to favorites'}
+              title={trackIsFav ? 'Remove from favorites (F)' : 'Add to favorites (F)'}
               className={cn('h-8 w-8 shrink-0', trackIsFav && 'text-danger')}
             >
               <Heart
@@ -201,6 +204,7 @@ export function PersistentPlayerBar() {
               }}
               aria-pressed={shuffleEnabled}
               aria-label={shuffleEnabled ? 'Disable shuffle' : 'Enable shuffle'}
+              title={shuffleEnabled ? 'Disable shuffle (S)' : 'Enable shuffle (S)'}
               className={cn('h-7 w-7', shuffleEnabled && 'text-accent-secondary')}
             >
               <Shuffle size={14} strokeWidth={1.85} aria-hidden="true" />
@@ -215,6 +219,7 @@ export function PersistentPlayerBar() {
                 void previous();
               }}
               aria-label="Previous track"
+              title="Previous track (Ctrl+Left)"
               className="h-7 w-7"
             >
               <SkipBack size={15} strokeWidth={1.9} aria-hidden="true" />
@@ -229,6 +234,7 @@ export function PersistentPlayerBar() {
                 void togglePlayPause();
               }}
               aria-label={isPlaying ? 'Pause' : 'Play'}
+              title="Play / Pause (Space)"
               className="h-9 w-9 rounded-pill"
             >
               {isPlaying ? (
@@ -247,6 +253,7 @@ export function PersistentPlayerBar() {
                 void next();
               }}
               aria-label="Next track"
+              title="Next track (Ctrl+Right)"
               className="h-7 w-7"
             >
               <SkipForward size={15} strokeWidth={1.9} aria-hidden="true" />
@@ -260,6 +267,7 @@ export function PersistentPlayerBar() {
                 void setRepeat(nextRepeatMode(repeatMode));
               }}
               aria-label={repeatLabel(repeatMode)}
+              title={`${repeatLabel(repeatMode)} (R)`}
               aria-pressed={repeatMode !== 'off'}
               className={cn('h-7 w-7', repeatMode !== 'off' && 'text-accent-secondary')}
             >
@@ -270,47 +278,67 @@ export function PersistentPlayerBar() {
           <PlayerProgressBar disabled={!hasTrack} />
         </div>
 
-        {/* Right: Lyrics & queue shortcuts & independent source volume */}
+        {/* Right: Lyrics & queue toggle shortcuts & independent source volume */}
         <div className="hidden min-w-0 items-center justify-end gap-2 md:flex">
-          <Button
-            variant="ghost"
-            size="sm"
-            iconOnly
-            onClick={() => {
-              setSubView('lyrics');
-              navigate('music');
-            }}
-            aria-label="Open lyrics and editor"
-            title="Open lyrics and editor"
-            className="h-8 w-8 shrink-0"
-          >
-            <AlignLeft size={15} strokeWidth={1.85} aria-hidden="true" />
-          </Button>
+          {(() => {
+            const isOnLyrics = activeRoute === 'music' && activeSubView === 'lyrics';
+            const isOnQueue = activeRoute === 'music' && activeSubView === 'queue';
+
+            return (
+              <>
+                <button
+                  type="button"
+                  onClick={() => toggleMusicOverlayView('lyrics')}
+                  aria-label={isOnLyrics ? 'Close lyrics and go back' : 'Open lyrics and editor'}
+                  aria-pressed={isOnLyrics}
+                  title={isOnLyrics ? 'Close lyrics (L)' : 'Lyrics (L)'}
+                  className={cn(
+                    'inline-flex h-8 w-8 shrink-0 items-center justify-center rounded-sm border transition-colors duration-[var(--duration-fast)] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-focus-ring',
+                    isOnLyrics
+                      ? 'border-accent-border bg-accent-soft text-accent'
+                      : 'border-transparent bg-transparent text-text-muted hover:bg-surface-hover hover:text-text-primary',
+                  )}
+                >
+                  <AlignLeft
+                    size={15}
+                    strokeWidth={isOnLyrics ? 2.1 : 1.85}
+                    aria-hidden="true"
+                  />
+                </button>
+
+                <button
+                  type="button"
+                  onClick={() => toggleMusicOverlayView('queue')}
+                  aria-label={isOnQueue ? 'Close queue and go back' : 'Open queue'}
+                  aria-pressed={isOnQueue}
+                  title={isOnQueue ? 'Close queue (Q)' : 'Queue (Q)'}
+                  className={cn(
+                    'inline-flex h-8 w-8 shrink-0 items-center justify-center rounded-sm border transition-colors duration-[var(--duration-fast)] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-focus-ring',
+                    isOnQueue
+                      ? 'border-accent-border bg-accent-soft text-accent'
+                      : 'border-transparent bg-transparent text-text-muted hover:bg-surface-hover hover:text-text-primary',
+                  )}
+                >
+                  <ListVideo
+                    size={15}
+                    strokeWidth={isOnQueue ? 2.1 : 1.85}
+                    aria-hidden="true"
+                  />
+                </button>
+              </>
+            );
+          })()}
 
           <Button
             variant="ghost"
             size="sm"
             iconOnly
             onClick={() => {
-              setSubView('queue');
-              navigate('music');
-            }}
-            aria-label="Open queue"
-            title="Open queue"
-            className="h-8 w-8 shrink-0"
-          >
-            <ListVideo size={15} strokeWidth={1.85} aria-hidden="true" />
-          </Button>
-
-          <Button
-            variant="ghost"
-            size="sm"
-            iconOnly
-            onClick={() => {
-              void setSourceVolume(activeSourceId, Math.round(volume * 100), !muted);
+              void toggleMute();
             }}
             aria-pressed={muted}
             aria-label={muted ? 'Unmute volume' : 'Mute volume'}
+            title={muted ? 'Unmute (M)' : 'Mute (M)'}
             className="h-8 w-8 shrink-0"
           >
             {muted || volumePercent === 0 ? (
@@ -327,9 +355,11 @@ export function PersistentPlayerBar() {
             step={1}
             value={volumePercent}
             onChange={(e) => {
-              const nextVol = Number(e.target.value);
-              void setSourceVolume(activeSourceId, nextVol, nextVol === 0 ? true : false);
+              setVolumeDraft(Number(e.target.value));
             }}
+            onPointerUp={() => void flushVolume()}
+            onKeyUp={() => void flushVolume()}
+            onBlur={() => void flushVolume()}
             aria-label="Playback volume"
             className="h-1.5 w-24 shrink-0 cursor-pointer rounded-pill bg-surface-elevated accent-[var(--color-accent)]"
           />

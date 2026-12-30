@@ -25,7 +25,7 @@ export function OrbitBarView() {
   const [previewDate] = useState<Date>(() => new Date());
 
   return (
-    <div className="flex w-full max-w-[var(--shell-max-width)] min-w-0 flex-col gap-4">
+    <div className="my-auto flex w-full max-w-[var(--shell-max-width)] min-w-0 flex-col gap-4">
       <Card variant="default" padding="md" className="flex flex-wrap items-center justify-between gap-3">
         <div className="flex min-w-0 items-center gap-3">
           <span className="inline-flex h-10 w-10 shrink-0 items-center justify-center rounded-md border border-accent-border bg-accent-soft text-accent-secondary">

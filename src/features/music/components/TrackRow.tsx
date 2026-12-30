@@ -1,10 +1,11 @@
 import { useEffect } from 'react';
-import { Heart, ListPlus, ListStart, Pause, Play, SlidersHorizontal } from 'lucide-react';
+import { Heart, ListEnd, ListStart, Pause, Play, SlidersHorizontal } from 'lucide-react';
 import { Badge, Button } from '../../../components/ui/index.ts';
 import { useMusicLibraryStore } from '../../../stores/musicLibraryStore.ts';
 import type { MusicTrack, ResolvedArtwork } from '../../../types/index.ts';
 import { cn } from '../../../utils/cn.ts';
 import { formatDurationMs, MUSIC_FILE_STATUS_META } from '../musicHelpers.ts';
+import { AddToPlaylistButton } from './MoreActionsMenu.tsx';
 import { MusicArtwork } from './MusicArtwork.tsx';
 
 export interface TrackRowProps {
@@ -174,8 +175,13 @@ export function TrackRow({
           title="Add to queue"
           className="h-7 w-7"
         >
-          <ListPlus size={14} strokeWidth={1.85} aria-hidden="true" />
+          <ListEnd size={14} strokeWidth={1.85} aria-hidden="true" />
         </Button>
+
+        <AddToPlaylistButton
+          trackIds={[track.id]}
+          label={`Add ${track.title} to playlist`}
+        />
 
         {onEditMetadata ? (
           <Button

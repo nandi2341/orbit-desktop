@@ -558,3 +558,50 @@ fn coordinator_repeat_all_cycles_regular_queue_after_priority() {
     assert_eq!(s3.queue.cycle_generation, 1);
     assert_eq!(s3.queue.current_track_id.as_deref(), Some(t1.as_str()));
 }
+
+#[test]
+fn move_queue_item_supports_cross_lane_and_duplicate_entries() {
+    let db = Database::open_in_memory().unwrap();
+    db.with_conn_mut(|conn| {
+        let t1 = seed_track(conn, "Dup Track", "C:\\M\\d1.flac", MusicFileStatus::Ready);
+        let t2 = seed_track(conn, "Second", "C:\\M\\d2.flac", MusicFileStatus::Ready);
+        let r1 = playback::enqueue_track(conn, "local", &t1, QueueLane::Regular)?;
+        let r2 = playback::enqueue_track(conn, "local", &t2, QueueLane::Regular)?;
+        let r3 = playback::enqueue_track(conn, "local", &t1, QueueLane::Regular)?;
+
+        // Move the second duplicate (r3) into an empty Priority Queue.
+        let s1 = playback::move_queue_item(conn, "local", &r3.id, QueueLane::Priority, 0)?;
+        assert_eq!(
+            s1.priority_items
+                .iter()
+                .map(|i| i.id.as_str())
+                .collect::<Vec<_>>(),
+            vec![r3.id.as_str()]
+        );
+        assert_eq!(
+            s1.regular_items
+                .iter()
+                .map(|i| i.id.as_str())
+                .collect::<Vec<_>>(),
+            vec![r1.id.as_str(), r2.id.as_str()]
+        );
+        assert!(s1.priority_items[0].shuffle_position.is_none());
+
+        // Move back from Priority -> Regular with shuffle enabled.
+        playback::set_shuffle(conn, "local", true, Some(42))?;
+        let s2 = playback::move_queue_item(conn, "local", &r3.id, QueueLane::Regular, 1)?;
+        assert!(s2.priority_items.is_empty());
+        assert_eq!(s2.regular_items.len(), 3);
+        assert_eq!(s2.regular_items[1].id, r3.id);
+
+        // Missing item returns NotFound.
+        assert_eq!(
+            playback::move_queue_item(conn, "local", "missing-id", QueueLane::Priority, 0)
+                .unwrap_err()
+                .code,
+            ErrorCode::NotFound
+        );
+        Ok(())
+    })
+    .unwrap();
+}

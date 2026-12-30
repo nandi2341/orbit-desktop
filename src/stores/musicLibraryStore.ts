@@ -21,6 +21,7 @@ import type {
   MusicTrackFilter,
   MusicViewKey,
   MusicViewPreference,
+  PlaylistArtworkUpdateResult,
   ResolvedArtwork,
   ScanJobSnapshot,
   ScanMode,
@@ -33,6 +34,25 @@ import type {
 
 export const DEFAULT_LIBRARY_PAGE_SIZE = 50;
 export const MAX_ARTWORK_CACHE_ENTRIES = 128;
+const SUB_SIDEBAR_STORAGE_KEY = 'orbit.music.subSidebarCollapsed';
+
+function readSubSidebarCollapsed(): boolean {
+  try {
+    if (typeof window === 'undefined' || !window.localStorage) return false;
+    return window.localStorage.getItem(SUB_SIDEBAR_STORAGE_KEY) === '1';
+  } catch {
+    return false;
+  }
+}
+
+function writeSubSidebarCollapsed(collapsed: boolean): void {
+  try {
+    if (typeof window === 'undefined' || !window.localStorage) return;
+    window.localStorage.setItem(SUB_SIDEBAR_STORAGE_KEY, collapsed ? '1' : '0');
+  } catch {
+    // Ignore storage quota or restricted environment errors.
+  }
+}
 
 function emptyPage<T>(limit = DEFAULT_LIBRARY_PAGE_SIZE): MusicPage<T> {
   return { items: [], total: 0, limit, offset: 0, hasMore: false };
@@ -89,6 +109,7 @@ export interface MusicLibraryLoadingFlags {
 export interface MusicLibraryState {
   initialized: boolean;
   activeSubView: MusicViewKey;
+  subSidebarCollapsed: boolean;
   settings: MusicSettings | null;
   viewPreferences: Partial<Record<MusicViewKey, MusicViewPreference>>;
   folders: MusicFolder[];
@@ -112,6 +133,8 @@ export interface MusicLibraryState {
 
   hydrate: () => Promise<void>;
   setSubView: (view: MusicViewKey) => void;
+  toggleSubSidebar: () => void;
+  setSubSidebarCollapsed: (collapsed: boolean) => void;
   upsertViewPreference: (input: UpsertMusicViewPreferenceInput) => Promise<void>;
 
   loadTracksPage: (reset?: boolean) => Promise<void>;
@@ -161,6 +184,11 @@ export interface MusicLibraryState {
     sourceUrl?: string | null;
   }) => Promise<ArtistArtworkUpdateResult | null>;
   clearArtistArtwork: (artistId: EntityId) => Promise<ArtistArtworkUpdateResult | null>;
+  setPlaylistArtworkBase64: (
+    playlistId: EntityId,
+    imageBase64: string,
+  ) => Promise<PlaylistArtworkUpdateResult | null>;
+  clearPlaylistArtwork: (playlistId: EntityId) => Promise<PlaylistArtworkUpdateResult | null>;
 
   clearError: () => void;
 }
@@ -168,6 +196,7 @@ export interface MusicLibraryState {
 export const useMusicLibraryStore = create<MusicLibraryState>((set, get) => ({
   initialized: false,
   activeSubView: 'home',
+  subSidebarCollapsed: readSubSidebarCollapsed(),
   settings: null,
   viewPreferences: {},
   folders: [],
@@ -246,6 +275,15 @@ export const useMusicLibraryStore = create<MusicLibraryState>((set, get) => ({
   },
 
   setSubView: (view) => set({ activeSubView: view }),
+  toggleSubSidebar: () => {
+    const next = !get().subSidebarCollapsed;
+    writeSubSidebarCollapsed(next);
+    set({ subSidebarCollapsed: next });
+  },
+  setSubSidebarCollapsed: (collapsed) => {
+    writeSubSidebarCollapsed(collapsed);
+    set({ subSidebarCollapsed: collapsed });
+  },
 
   upsertViewPreference: async (input) => {
     try {
@@ -627,12 +665,32 @@ export const useMusicLibraryStore = create<MusicLibraryState>((set, get) => ({
   },
 
   reorderPlaylistEntries: async (playlistId, orderedEntryIds) => {
-    set({ error: null });
+    const previous = get().activePlaylist;
+    if (previous && previous.id === playlistId) {
+      const byId = new Map(previous.entries.map((e) => [e.id, e]));
+      const nextEntries = orderedEntryIds
+        .map((id, idx) => {
+          const entry = byId.get(id);
+          return entry ? { ...entry, position: idx } : null;
+        })
+        .filter((e): e is NonNullable<typeof e> => e !== null);
+      if (nextEntries.length === previous.entries.length) {
+        set({ activePlaylist: { ...previous, entries: nextEntries }, error: null });
+      } else {
+        set({ error: null });
+      }
+    } else {
+      set({ error: null });
+    }
     try {
       const updated = await getServices().music.reorderPlaylistEntries(playlistId, orderedEntryIds);
       set({ activePlaylist: updated });
     } catch (err) {
-      set({ error: errorMessage(err, 'Could not reorder playlist.') });
+      if (previous && previous.id === playlistId) {
+        set({ activePlaylist: previous, error: errorMessage(err, 'Could not reorder playlist.') });
+      } else {
+        set({ error: errorMessage(err, 'Could not reorder playlist.') });
+      }
     }
   },
 
@@ -918,6 +976,46 @@ export const useMusicLibraryStore = create<MusicLibraryState>((set, get) => ({
       return res;
     } catch (err) {
       set({ error: errorMessage(err, 'Could not reset artist artwork.') });
+      return null;
+    }
+  },
+
+  setPlaylistArtworkBase64: async (playlistId, imageBase64) => {
+    set({ error: null });
+    try {
+      const res = await getServices().media.setPlaylistArtworkBase64(playlistId, imageBase64);
+      set((s) => ({
+        playlists: s.playlists.map((p) =>
+          p.id === playlistId ? { ...p, customArtworkCacheKey: res.cacheKey } : p,
+        ),
+        activePlaylist:
+          s.activePlaylist && s.activePlaylist.id === playlistId
+            ? { ...s.activePlaylist, customArtworkCacheKey: res.cacheKey }
+            : s.activePlaylist,
+      }));
+      return res;
+    } catch (err) {
+      set({ error: errorMessage(err, 'Could not save playlist artwork.') });
+      return null;
+    }
+  },
+
+  clearPlaylistArtwork: async (playlistId) => {
+    set({ error: null });
+    try {
+      const res = await getServices().media.clearPlaylistArtwork(playlistId);
+      set((s) => ({
+        playlists: s.playlists.map((p) =>
+          p.id === playlistId ? { ...p, customArtworkCacheKey: null } : p,
+        ),
+        activePlaylist:
+          s.activePlaylist && s.activePlaylist.id === playlistId
+            ? { ...s.activePlaylist, customArtworkCacheKey: null }
+            : s.activePlaylist,
+      }));
+      return res;
+    } catch (err) {
+      set({ error: errorMessage(err, 'Could not remove playlist artwork.') });
       return null;
     }
   },

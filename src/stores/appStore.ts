@@ -1,6 +1,12 @@
 import { create } from 'zustand';
 import { DEFAULT_ROUTE, parseRouteFromHash, toRouteHash } from '../app/routes.ts';
 import type { OrbitRouteId } from '../types/app.ts';
+import type { MusicViewKey } from '../types/music.ts';
+
+export interface ReturnRouteTarget {
+  route: OrbitRouteId;
+  musicSubView?: MusicViewKey;
+}
 
 function readInitialRoute(): OrbitRouteId {
   if (typeof window === 'undefined') return DEFAULT_ROUTE;
@@ -9,9 +15,12 @@ function readInitialRoute(): OrbitRouteId {
 
 interface AppShellState {
   activeRoute: OrbitRouteId;
+  returnRoute: ReturnRouteTarget | null;
   sidebarCollapsed: boolean;
   orbitBarExpanded: boolean;
   navigate: (route: OrbitRouteId) => void;
+  setReturnRoute: (target: ReturnRouteTarget | null) => void;
+  clearReturnRoute: () => void;
   setRouteFromHash: (route: OrbitRouteId) => void;
   toggleSidebar: () => void;
   setSidebarCollapsed: (collapsed: boolean) => void;
@@ -26,6 +35,7 @@ interface AppShellState {
  */
 export const useAppStore = create<AppShellState>((set) => ({
   activeRoute: readInitialRoute(),
+  returnRoute: null,
   sidebarCollapsed: false,
   orbitBarExpanded: false,
 
@@ -37,6 +47,14 @@ export const useAppStore = create<AppShellState>((set) => ({
       }
     }
     set({ activeRoute: route, orbitBarExpanded: false });
+  },
+
+  setReturnRoute: (target) => {
+    set({ returnRoute: target });
+  },
+
+  clearReturnRoute: () => {
+    set({ returnRoute: null });
   },
 
   setRouteFromHash: (route) => {

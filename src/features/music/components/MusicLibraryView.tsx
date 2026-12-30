@@ -6,11 +6,9 @@ import {
   Heart,
   LayoutGrid,
   List,
-  ListPlus,
-  ListStart,
+  ListEnd,
   Music,
   Play,
-  SlidersHorizontal,
 } from 'lucide-react';
 import { Badge, Button } from '../../../components/ui/index.ts';
 import {
@@ -25,6 +23,7 @@ import {
   MUSIC_FILE_STATUS_META,
   MUSIC_TRACK_SORT_OPTIONS,
 } from '../musicHelpers.ts';
+import { AddToPlaylistButton, TrackMoreMenu } from './MoreActionsMenu.tsx';
 import { MusicArtwork } from './MusicArtwork.tsx';
 import { TrackRow } from './TrackRow.tsx';
 
@@ -417,6 +416,7 @@ export function MusicLibraryView({ onEditMetadata }: MusicLibraryViewProps = {})
                           ? `Remove ${track.title} from favorites`
                           : `Add ${track.title} to favorites`
                       }
+                      title={track.isFavorite ? 'Remove from favorites' : 'Add to favorites'}
                       className={cn('h-7 w-7', track.isFavorite && 'text-danger')}
                     >
                       <Heart
@@ -431,35 +431,21 @@ export function MusicLibraryView({ onEditMetadata }: MusicLibraryViewProps = {})
                       size="sm"
                       iconOnly
                       disabled={!playable}
-                      onClick={() => void enqueuePriority(track.id)}
-                      aria-label={`Play ${track.title} next`}
-                      className="h-7 w-7"
-                    >
-                      <ListStart size={13} strokeWidth={1.85} aria-hidden="true" />
-                    </Button>
-                    <Button
-                      variant="ghost"
-                      size="sm"
-                      iconOnly
-                      disabled={!playable}
                       onClick={() => void enqueueRegular(track.id)}
                       aria-label={`Add ${track.title} to queue`}
+                      title="Add to queue"
                       className="h-7 w-7"
                     >
-                      <ListPlus size={13} strokeWidth={1.85} aria-hidden="true" />
+                      <ListEnd size={13} strokeWidth={1.85} aria-hidden="true" />
                     </Button>
-                    {onEditMetadata ? (
-                      <Button
-                        variant="ghost"
-                        size="sm"
-                        iconOnly
-                        onClick={() => onEditMetadata(track.id)}
-                        aria-label={`Edit metadata for ${track.title}`}
-                        className="h-7 w-7"
-                      >
-                        <SlidersHorizontal size={13} strokeWidth={1.85} aria-hidden="true" />
-                      </Button>
-                    ) : null}
+                    <AddToPlaylistButton
+                      trackIds={[track.id]}
+                      label={`Add ${track.title} to playlist`}
+                    />
+                    <TrackMoreMenu
+                      track={track}
+                      onEditMetadata={onEditMetadata}
+                    />
                   </div>
                 </div>
               </div>

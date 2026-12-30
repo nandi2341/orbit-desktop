@@ -111,7 +111,6 @@ export function OrbitBarExpanded({
   const setLibraryView = useNotesStore((state) => state.setLibraryView);
 
   // Shared live playback state (omits `positionMs` to avoid 4 Hz re-renders).
-  const activeSourceId = usePlaybackStore((s) => s.activeSourceId);
   const currentTrackId = usePlaybackStore((s) => s.queue?.currentTrackId ?? null);
   const currentTitle = usePlaybackStore((s) => s.queue?.currentSnapshotTitle ?? null);
   const currentArtist = usePlaybackStore((s) => s.queue?.currentSnapshotArtist ?? '');
@@ -127,7 +126,9 @@ export function OrbitBarExpanded({
   const togglePlayPause = usePlaybackStore((s) => s.togglePlayPause);
   const previous = usePlaybackStore((s) => s.previous);
   const next = usePlaybackStore((s) => s.next);
-  const setSourceVolume = usePlaybackStore((s) => s.setSourceVolume);
+  const setVolumeDraft = usePlaybackStore((s) => s.setVolumeDraft);
+  const flushVolume = usePlaybackStore((s) => s.flushVolume);
+  const toggleMute = usePlaybackStore((s) => s.toggleMute);
   const clearPlaybackError = usePlaybackStore((s) => s.clearError);
 
   const [captureMode, setCaptureMode] = useState<QuickCaptureMode>(null);
@@ -470,11 +471,7 @@ export function OrbitBarExpanded({
               size="sm"
               iconOnly
               onClick={() => {
-                void setSourceVolume(
-                  activeSourceId,
-                  clampVolumePercent(audioVolume * 100),
-                  !audioMuted,
-                );
+                void toggleMute();
               }}
               aria-pressed={audioMuted}
               aria-label={audioMuted ? 'Unmute volume' : 'Mute volume'}
@@ -495,8 +492,11 @@ export function OrbitBarExpanded({
               value={effectiveVolume}
               onChange={(event) => {
                 const nextVol = clampVolumePercent(Number(event.target.value));
-                void setSourceVolume(activeSourceId, nextVol, nextVol === 0);
+                setVolumeDraft(nextVol);
               }}
+              onPointerUp={() => void flushVolume()}
+              onKeyUp={() => void flushVolume()}
+              onBlur={() => void flushVolume()}
               aria-label="Playback volume"
               className="h-1.5 w-full min-w-0 cursor-pointer rounded-pill bg-surface-elevated accent-[var(--color-accent-secondary)]"
             />

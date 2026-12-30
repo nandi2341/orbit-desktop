@@ -4,6 +4,8 @@ import {
   ArrowDown,
   ArrowLeft,
   ArrowUp,
+  Camera,
+  GripVertical,
   ListMusic,
   Pencil,
   Play,
@@ -12,12 +14,14 @@ import {
   X,
 } from 'lucide-react';
 import { Badge, Button } from '../../../components/ui/index.ts';
+import { usePointerReorder } from '../../../hooks/usePointerReorder.ts';
 import { useMusicLibraryStore } from '../../../stores/musicLibraryStore.ts';
 import { usePlaybackStore } from '../../../stores/playbackStore.ts';
 import { cn } from '../../../utils/cn.ts';
 import { formatDurationMs, moveItem, pluralize } from '../musicHelpers.ts';
 import { ConfirmDialog } from './ConfirmDialog.tsx';
-import { MusicArtwork } from './MusicArtwork.tsx';
+import { PlaylistArtwork } from './PlaylistArtwork.tsx';
+import { PlaylistArtworkModal } from './PlaylistArtworkModal.tsx';
 
 /**
  * Playlists overview and detail editor aligned with `music-playlist.jpg`.
@@ -55,6 +59,21 @@ export function MusicPlaylistsView() {
   const [addingTrack, setAddingTrack] = useState(false);
   const [selectedTrackToAdd, setSelectedTrackToAdd] = useState('');
   const [deleteTarget, setDeleteTarget] = useState<{ id: string; name: string } | null>(null);
+  const [artworkModalOpen, setArtworkModalOpen] = useState(false);
+
+  const { containerRef, dragState, dropIndex, startDrag } = usePointerReorder(
+    (_entryId, sourceIdx, targetIdx) => {
+      if (!activePlaylist) return;
+      const next = [...activePlaylist.entries];
+      const [moved] = next.splice(sourceIdx, 1);
+      if (!moved) return;
+      next.splice(targetIdx, 0, moved);
+      void reorderPlaylistEntries(
+        activePlaylist.id,
+        next.map((e) => e.id),
+      );
+    },
+  );
 
   async function handleCreateSubmit(event: FormEvent) {
     event.preventDefault();
@@ -164,12 +183,28 @@ export function MusicPlaylistsView() {
         </div>
 
         <div className="flex flex-col gap-3 sm:flex-row sm:items-end">
-          <MusicArtwork
-            cacheKey={activePlaylist.customArtworkCacheKey}
-            alt={`${activePlaylist.name} playlist artwork`}
-            size="lg"
-            className="h-20 w-20"
-          />
+          <button
+            type="button"
+            onClick={() => setArtworkModalOpen(true)}
+            aria-label={`Change artwork for ${activePlaylist.name}`}
+            title="Add, change, or remove playlist cover"
+            className="group relative h-20 w-20 shrink-0 rounded-md focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-focus-ring"
+          >
+            <PlaylistArtwork
+              playlistId={activePlaylist.id}
+              customArtworkCacheKey={activePlaylist.customArtworkCacheKey}
+              entryTrackIds={entries.map((e) => e.trackId)}
+              alt={`${activePlaylist.name} playlist artwork`}
+              size="lg"
+              className="h-20 w-20"
+            />
+            <span
+              aria-hidden="true"
+              className="absolute right-1 bottom-1 inline-flex h-6 w-6 items-center justify-center rounded-sm border border-border-strong bg-surface text-text-primary shadow-card transition-colors group-hover:bg-accent group-hover:text-text-on-accent"
+            >
+              <Camera size={12} strokeWidth={2} />
+            </span>
+          </button>
           <div className="min-w-0">
             <h2 className="m-0 text-xl font-bold tracking-[-0.02em] text-text-primary">
               {activePlaylist.name}
@@ -263,22 +298,46 @@ export function MusicPlaylistsView() {
             This playlist is empty. Click Add track to append songs from your library.
           </div>
         ) : (
-          <div className="flex flex-col gap-1" role="list" aria-label={`${activePlaylist.name} entries`}>
+          <div
+            ref={containerRef}
+            className={cn('flex flex-col gap-1', dragState && 'select-none')}
+            role="list"
+            aria-label={`${activePlaylist.name} entries`}
+          >
             {entries.map((entry, idx) => {
               const isAvailable = entry.availability === 'ready' && Boolean(entry.trackId);
               const isCurrent = Boolean(entry.trackId && entry.trackId === currentTrackId);
+              const isDragging = dragState?.itemId === entry.id;
+              const showTopIndicator = Boolean(dragState) && dropIndex === idx;
+              const showBottomIndicator =
+                Boolean(dragState) && idx === entries.length - 1 && dropIndex === entries.length;
               return (
                 <div
                   key={entry.id}
                   role="listitem"
+                  data-reorder-index={idx}
                   className={cn(
-                    'flex items-center justify-between gap-3 rounded-lg border px-3 py-2',
-                    isCurrent
-                      ? 'border-accent-border bg-accent-soft'
-                      : 'border-transparent hover:border-border-subtle hover:bg-surface-hover',
+                    'relative flex items-center justify-between gap-3 rounded-lg border px-3 py-2 transition-colors duration-[var(--duration-fast)]',
+                    isDragging
+                      ? 'border-accent-border bg-surface-elevated opacity-55'
+                      : isCurrent
+                        ? 'border-accent-border bg-accent-soft'
+                        : 'border-transparent hover:border-border-subtle hover:bg-surface-hover',
+                    showTopIndicator && 'border-t-2 border-t-accent',
+                    showBottomIndicator && 'border-b-2 border-b-accent',
                   )}
                 >
-                  <div className="flex min-w-0 flex-1 items-center gap-3">
+                  <div className="flex min-w-0 flex-1 items-center gap-2.5">
+                    <span
+                      role="button"
+                      tabIndex={-1}
+                      aria-label={`Drag handle for ${entry.snapshotTitle}`}
+                      title="Drag to reorder"
+                      onPointerDown={(e) => startDrag(e, entry.id, idx)}
+                      className="flex h-7 w-5 shrink-0 touch-none cursor-grab items-center justify-center rounded-sm text-text-muted select-none hover:text-text-primary active:cursor-grabbing"
+                    >
+                      <GripVertical size={14} strokeWidth={1.9} aria-hidden="true" />
+                    </span>
                     <span className="w-5 shrink-0 text-right text-xs text-text-muted tabular-nums">
                       {idx + 1}
                     </span>
@@ -373,6 +432,12 @@ export function MusicPlaylistsView() {
             })}
           </div>
         )}
+
+        <PlaylistArtworkModal
+          playlist={artworkModalOpen ? activePlaylist : null}
+          entryTrackIds={entries.map((e) => e.trackId)}
+          onClose={() => setArtworkModalOpen(false)}
+        />
 
         <ConfirmDialog
           open={deleteTarget !== null}
@@ -506,8 +571,9 @@ export function MusicPlaylistsView() {
                 }}
                 className="flex w-full items-center gap-3 rounded-lg border border-border-subtle bg-bg/40 p-3 text-left transition-colors duration-[var(--duration-fast)] hover:bg-surface-hover focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-focus-ring"
               >
-                <MusicArtwork
-                  cacheKey={playlist.customArtworkCacheKey}
+                <PlaylistArtwork
+                  playlistId={playlist.id}
+                  customArtworkCacheKey={playlist.customArtworkCacheKey}
                   alt={`${playlist.name} artwork`}
                   size="lg"
                 />

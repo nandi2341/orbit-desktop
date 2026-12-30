@@ -1,11 +1,13 @@
 import { useEffect, useRef, useState } from 'react';
-import { AlertCircle, ArrowLeft, Disc3 } from 'lucide-react';
+import { AlertCircle, ArrowLeft, Disc3, Maximize2 } from 'lucide-react';
 import { Button } from '../../../components/ui/index.ts';
 import { getServices, isRepositoryError } from '../../../services/index.ts';
 import { DEFAULT_LIBRARY_PAGE_SIZE, useMusicLibraryStore } from '../../../stores/musicLibraryStore.ts';
 import { usePlaybackStore } from '../../../stores/playbackStore.ts';
 import type { MusicAlbumSummary, MusicTrack } from '../../../types/index.ts';
-import { pluralize } from '../musicHelpers.ts';
+import { buildArtworkUrl, pluralize } from '../musicHelpers.ts';
+import { ArtworkLightbox } from './ArtworkLightbox.tsx';
+import { CollectionMoreMenu } from './MoreActionsMenu.tsx';
 import { MusicArtwork } from './MusicArtwork.tsx';
 import { TrackRow } from './TrackRow.tsx';
 
@@ -38,6 +40,7 @@ export function MusicAlbumsView({ onEditMetadata }: MusicAlbumsViewProps = {}) {
   const [albumTracks, setAlbumTracks] = useState<MusicTrack[]>([]);
   const [detailLoading, setDetailLoading] = useState(false);
   const [detailError, setDetailError] = useState<string | null>(null);
+  const [lightboxOpen, setLightboxOpen] = useState(false);
   const reqSeqRef = useRef(0);
 
   async function openAlbum(album: MusicAlbumSummary) {
@@ -99,14 +102,38 @@ export function MusicAlbumsView({ onEditMetadata }: MusicAlbumsViewProps = {}) {
         </div>
 
         <div className="flex flex-col gap-4 sm:flex-row sm:items-end">
-          <MusicArtwork
-            cacheKey={selectedAlbum.artworkCacheKey}
-            alt={`${selectedAlbum.title} album artwork`}
-            size="lg"
-            variant="album"
-            className="h-24 w-24"
-          />
-          <div className="min-w-0">
+          {selectedAlbum.artworkCacheKey ? (
+            <button
+              type="button"
+              onClick={() => setLightboxOpen(true)}
+              aria-label={`Expand artwork for ${selectedAlbum.title}`}
+              title="View full artwork"
+              className="group relative h-24 w-24 shrink-0 cursor-zoom-in overflow-hidden rounded-md focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-focus-ring"
+            >
+              <MusicArtwork
+                cacheKey={selectedAlbum.artworkCacheKey}
+                alt={`${selectedAlbum.title} album artwork`}
+                size="lg"
+                variant="album"
+                className="h-24 w-24"
+              />
+              <span
+                aria-hidden="true"
+                className="pointer-events-none absolute right-1.5 bottom-1.5 inline-flex h-6 w-6 items-center justify-center rounded-sm border border-border-strong bg-surface text-text-primary opacity-0 shadow-card transition-opacity duration-[var(--duration-fast)] group-hover:opacity-100 group-focus-visible:opacity-100"
+              >
+                <Maximize2 size={12} strokeWidth={2} />
+              </span>
+            </button>
+          ) : (
+            <MusicArtwork
+              cacheKey={null}
+              alt={`${selectedAlbum.title} album artwork`}
+              size="lg"
+              variant="album"
+              className="h-24 w-24"
+            />
+          )}
+          <div className="min-w-0 flex-1">
             <h2 className="m-0 text-xl font-bold tracking-[-0.02em] text-text-primary">
               {selectedAlbum.title}
             </h2>
@@ -116,6 +143,11 @@ export function MusicAlbumsView({ onEditMetadata }: MusicAlbumsViewProps = {}) {
               {` · ${selectedAlbum.trackCount} ${pluralize(selectedAlbum.trackCount, 'track')}`}
             </p>
           </div>
+          <CollectionMoreMenu
+            label={selectedAlbum.title}
+            loadTracks={async () => albumTracks}
+            className="h-8 w-8 self-start sm:self-end"
+          />
         </div>
 
         {detailError ? (
@@ -168,6 +200,13 @@ export function MusicAlbumsView({ onEditMetadata }: MusicAlbumsViewProps = {}) {
             ))}
           </div>
         )}
+        <ArtworkLightbox
+          open={lightboxOpen}
+          src={buildArtworkUrl(selectedAlbum.artworkCacheKey)}
+          title={selectedAlbum.title}
+          subtitle={selectedAlbum.albumArtist || 'Various artists'}
+          onClose={() => setLightboxOpen(false)}
+        />
       </div>
     );
   }
@@ -231,11 +270,15 @@ export function MusicAlbumsView({ onEditMetadata }: MusicAlbumsViewProps = {}) {
           aria-label="Albums"
         >
           {albumsPage.items.map((album) => (
-            <div key={album.id} role="listitem">
+            <div
+              key={album.id}
+              role="listitem"
+              className="group relative rounded-lg border border-transparent transition-colors duration-[var(--duration-fast)] hover:border-border-subtle hover:bg-surface-hover"
+            >
               <button
                 type="button"
                 onClick={() => void openAlbum(album)}
-                className="flex w-full flex-col gap-2 rounded-lg border border-transparent p-2 text-left transition-colors duration-[var(--duration-fast)] hover:border-border-subtle hover:bg-surface-hover focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-focus-ring"
+                className="flex w-full flex-col gap-2 rounded-lg p-2 text-left focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-focus-ring"
               >
                 <MusicArtwork
                   cacheKey={album.artworkCacheKey}
@@ -243,7 +286,7 @@ export function MusicAlbumsView({ onEditMetadata }: MusicAlbumsViewProps = {}) {
                   size="card"
                   variant="album"
                 />
-                <div className="min-w-0">
+                <div className="min-w-0 pr-6">
                   <div className="truncate text-[13px] font-semibold text-text-primary">
                     {album.title}
                   </div>
@@ -255,6 +298,21 @@ export function MusicAlbumsView({ onEditMetadata }: MusicAlbumsViewProps = {}) {
                   </div>
                 </div>
               </button>
+              <CollectionMoreMenu
+                label={album.title}
+                loadTracks={async () =>
+                  (
+                    await getServices().music.listTracks({
+                      albumId: album.id,
+                      sortBy: 'title',
+                      sortDir: 'asc',
+                      limit: 200,
+                      offset: 0,
+                    })
+                  ).items
+                }
+                className="absolute right-1.5 bottom-2"
+              />
             </div>
           ))}
         </div>

@@ -4,15 +4,17 @@ import {
   ArrowDown,
   FileWarning,
   Heart,
-  ListMusic,
-  ListPlus,
+  ListEnd,
   Lock,
+  Maximize2,
   Minus,
   Music,
   PenLine,
   Plus,
   RefreshCw,
   RotateCcw,
+  Shield,
+  ShieldCheck,
   SlidersHorizontal,
   Trash2,
   Unlock,
@@ -26,8 +28,10 @@ import { usePlaybackStore } from '../../../stores/playbackStore.ts';
 import type { LyricsSourceKind, ParsedLyrics } from '../../../types/index.ts';
 import { cn } from '../../../utils/cn.ts';
 import { formatDurationMs, formatPlaybackStateLabel } from '../musicHelpers.ts';
+import { ArtworkLightbox } from './ArtworkLightbox.tsx';
 import { ConfirmDialog } from './ConfirmDialog.tsx';
 import { LyricsEditorModal, type LyricsEditorMode } from './LyricsEditorModal.tsx';
+import { AddToPlaylistButton } from './MoreActionsMenu.tsx';
 import { MusicArtwork } from './MusicArtwork.tsx';
 
 export interface MusicLyricsViewProps {
@@ -35,6 +39,43 @@ export interface MusicLyricsViewProps {
 }
 
 const FALLBACK_INDONESIAN_MESSAGE = 'Lagu instrumental atau lirik tidak tersedia.';
+const LYRICS_FONT_STORAGE_KEY = 'orbit.music.lyricsFontSize';
+const MIN_LYRICS_FONT_PCT = 75;
+const MAX_LYRICS_FONT_PCT = 200;
+const DEFAULT_LYRICS_FONT_PCT = 100;
+const STEP_LYRICS_FONT_PCT = 5;
+const BASE_LYRICS_FONT_PX = 18;
+
+function clampLyricsFontPct(value: number): number {
+  if (!Number.isFinite(value)) return DEFAULT_LYRICS_FONT_PCT;
+  return Math.max(MIN_LYRICS_FONT_PCT, Math.min(MAX_LYRICS_FONT_PCT, Math.round(value)));
+}
+
+function readLyricsFontPct(): number {
+  try {
+    if (typeof window === 'undefined' || !window.localStorage) return DEFAULT_LYRICS_FONT_PCT;
+    const raw = window.localStorage.getItem(LYRICS_FONT_STORAGE_KEY);
+    if (!raw) return DEFAULT_LYRICS_FONT_PCT;
+    const num = Number(raw);
+    if (!Number.isFinite(num)) return DEFAULT_LYRICS_FONT_PCT;
+    // Migrate older raw-px values (14..32) cleanly into round percentage steps.
+    if (num >= 10 && num <= 40) {
+      return clampLyricsFontPct(Math.round((num / BASE_LYRICS_FONT_PX) * 100 / 5) * 5);
+    }
+    return clampLyricsFontPct(num);
+  } catch {
+    return DEFAULT_LYRICS_FONT_PCT;
+  }
+}
+
+function writeLyricsFontPct(pct: number): void {
+  try {
+    if (typeof window === 'undefined' || !window.localStorage) return;
+    window.localStorage.setItem(LYRICS_FONT_STORAGE_KEY, String(pct));
+  } catch {
+    // Ignore storage quota or restricted environment errors.
+  }
+}
 
 function sourceLabel(sourceKind: LyricsSourceKind, providerName?: string | null): string {
   switch (sourceKind) {
@@ -70,22 +111,49 @@ function SyncedLyricsPanel({
   parsed,
   offsetMs,
   active,
+  seekLocked,
+  fontSizePx,
+  onChangeFontSize,
+  onSeekLine,
 }: {
   parsed: ParsedLyrics;
   offsetMs: number;
   active: boolean;
+  seekLocked: boolean;
+  fontSizePx: number;
+  onChangeFontSize: (delta: number) => void;
+  onSeekLine?: (positionMs: number) => void;
 }) {
   const { lineIndex, wordIndex } = useLyricsSync({ parsed, offsetMs, active });
   const containerRef = useRef<HTMLDivElement>(null);
-  const lineRefs = useRef<Array<HTMLParagraphElement | null>>([]);
+  const lineRefs = useRef<Array<HTMLElement | null>>([]);
   const [followPlayback, setFollowPlayback] = useState(true);
   const programmaticScrollRef = useRef(false);
+  const onChangeFontSizeRef = useRef(onChangeFontSize);
+  onChangeFontSizeRef.current = onChangeFontSize;
 
   const isSynced = parsed.syncKind === 'line_synced' || parsed.syncKind === 'word_synced';
+  const activeFontPx = Math.round(fontSizePx * 1.22);
+  const plainFontPx = Math.max(13, fontSizePx - 2);
+  const rowGapPx = Math.max(6, Math.round(fontSizePx * 0.45));
 
   useEffect(() => {
     setFollowPlayback(true);
   }, [parsed]);
+
+  useEffect(() => {
+    const el = containerRef.current;
+    if (!el) return;
+    const handleWheel = (event: WheelEvent) => {
+      if (!event.ctrlKey) return;
+      event.preventDefault();
+      event.stopPropagation();
+      if (event.deltaY === 0) return;
+      onChangeFontSizeRef.current(event.deltaY < 0 ? STEP_LYRICS_FONT_PCT : -STEP_LYRICS_FONT_PCT);
+    };
+    el.addEventListener('wheel', handleWheel, { passive: false });
+    return () => el.removeEventListener('wheel', handleWheel);
+  }, []);
 
   useEffect(() => {
     if (!followPlayback || !isSynced || lineIndex < 0) return;
@@ -103,7 +171,7 @@ function SyncedLyricsPanel({
       programmaticScrollRef.current = false;
     }, 350);
     return () => window.clearTimeout(timer);
-  }, [lineIndex, followPlayback, isSynced]);
+  }, [lineIndex, followPlayback, isSynced, fontSizePx]);
 
   function handleScroll() {
     if (programmaticScrollRef.current || !isSynced) return;
@@ -113,65 +181,117 @@ function SyncedLyricsPanel({
   }
 
   return (
-    <div className="relative flex min-h-0 flex-1 flex-col">
+    <div className="relative flex min-h-[320px] flex-1 flex-col lg:min-h-0">
       <div
         ref={containerRef}
         onScroll={handleScroll}
-        className="flex max-h-[420px] min-h-[300px] flex-1 flex-col gap-3 overflow-y-auto px-1 py-4"
+        className="flex flex-1 flex-col overflow-y-auto px-2 py-3 lg:absolute lg:inset-0"
       >
-        {parsed.lines.map((line, idx) => {
-          const isCurrent = isSynced && idx === lineIndex;
-          const isPast = isSynced && lineIndex >= 0 && idx < lineIndex;
-          const hasWords = isCurrent && parsed.syncKind === 'word_synced' && (line.words?.length ?? 0) > 0;
+        {/* Static centered inner block so el.offsetTop remains relative to containerRef */}
+        <div
+          className="mx-auto flex w-full max-w-2xl flex-col px-3 sm:px-5"
+          style={{ gap: `${rowGapPx}px` }}
+        >
+          {parsed.lines.map((line, idx) => {
+            const isCurrent = isSynced && idx === lineIndex;
+            const isPast = isSynced && lineIndex >= 0 && idx < lineIndex;
+            const hasWords =
+              isCurrent && parsed.syncKind === 'word_synced' && (line.words?.length ?? 0) > 0;
+            const startMs = line.startMs;
+            const canSeek =
+              isSynced &&
+              !seekLocked &&
+              Boolean(onSeekLine) &&
+              typeof startMs === 'number' &&
+              Number.isFinite(startMs) &&
+              startMs >= 0;
 
-          return (
-            <p
-              key={idx}
-              ref={(node) => {
-                lineRefs.current[idx] = node;
-              }}
-              aria-current={isCurrent ? 'true' : undefined}
-              className={cn(
-                'm-0 rounded-md px-2 py-1 text-lg leading-relaxed transition-colors duration-[var(--duration-fast)]',
-                isSynced
-                  ? isCurrent
-                    ? 'bg-accent-soft/40 text-[22px] font-semibold text-text-primary'
-                    : isPast
-                      ? 'text-text-secondary'
-                      : 'text-text-muted'
-                  : 'text-[15px] text-text-primary',
-              )}
-            >
-              {hasWords
-                ? line.words!.map((word, wIdx) => (
-                    <span
-                      key={wIdx}
-                      className={cn(
-                        'transition-colors duration-[var(--duration-fast)]',
-                        wIdx === wordIndex
-                          ? 'text-accent'
-                          : wIdx < wordIndex
-                            ? 'text-text-primary'
-                            : 'text-text-secondary',
-                      )}
-                    >
-                      {word.text}
-                      {wIdx < line.words!.length - 1 ? ' ' : ''}
-                    </span>
-                  ))
-                : line.text || '\u00A0'}
-            </p>
-          );
-        })}
+            const lineStyle = isSynced
+              ? isCurrent
+                ? { fontSize: `${activeFontPx}px`, lineHeight: 1.45 }
+                : { fontSize: `${fontSizePx}px`, lineHeight: 1.55 }
+              : { fontSize: `${plainFontPx}px`, lineHeight: 1.6 };
+
+            const lineClass = cn(
+              'm-0 w-full rounded-md border px-3 py-1.5 text-left transition-colors duration-[var(--duration-fast)]',
+              isSynced
+                ? isCurrent
+                  ? 'border-accent-border bg-accent-soft font-semibold text-text-primary'
+                  : isPast
+                    ? 'border-transparent bg-transparent text-text-secondary'
+                    : 'border-transparent bg-transparent text-text-muted'
+                : 'border-transparent bg-transparent text-text-primary',
+              canSeek &&
+                !isCurrent &&
+                'cursor-pointer hover:bg-surface-hover/70 hover:text-text-primary focus-visible:outline-2 focus-visible:outline-offset-0 focus-visible:outline-focus-ring',
+              canSeek &&
+                isCurrent &&
+                'cursor-pointer focus-visible:outline-2 focus-visible:outline-offset-0 focus-visible:outline-focus-ring',
+            );
+
+            const content = hasWords
+              ? line.words!.map((word, wIdx) => (
+                  <span
+                    key={wIdx}
+                    className={cn(
+                      'transition-colors duration-[var(--duration-fast)]',
+                      wIdx === wordIndex
+                        ? 'text-accent'
+                        : wIdx < wordIndex
+                          ? 'text-text-primary'
+                          : 'text-text-secondary',
+                    )}
+                  >
+                    {word.text}
+                    {wIdx < line.words!.length - 1 ? ' ' : ''}
+                  </span>
+                ))
+              : line.text || '\u00A0';
+
+            if (canSeek && onSeekLine && typeof startMs === 'number') {
+              return (
+                <button
+                  key={idx}
+                  type="button"
+                  ref={(node) => {
+                    lineRefs.current[idx] = node;
+                  }}
+                  aria-current={isCurrent ? 'true' : undefined}
+                  title={`Seek to ${formatDurationMs(startMs)}`}
+                  onClick={() => onSeekLine(Math.max(0, Math.round(startMs)))}
+                  style={lineStyle}
+                  className={lineClass}
+                >
+                  {content}
+                </button>
+              );
+            }
+
+            return (
+              <p
+                key={idx}
+                ref={(node) => {
+                  lineRefs.current[idx] = node;
+                }}
+                aria-current={isCurrent ? 'true' : undefined}
+                style={lineStyle}
+                className={lineClass}
+              >
+                {content}
+              </p>
+            );
+          })}
+        </div>
       </div>
 
       {isSynced && !followPlayback ? (
-        <div className="flex justify-end pt-2">
+        <div className="pointer-events-none absolute right-2 bottom-2 z-10 flex justify-end">
           <Button
             type="button"
             variant="secondary"
             size="sm"
             onClick={() => setFollowPlayback(true)}
+            className="pointer-events-auto shadow-card"
           >
             <ArrowDown size={13} strokeWidth={2} aria-hidden="true" />
             <span>Follow playback</span>
@@ -199,13 +319,12 @@ export function MusicLyricsView({ onEditMetadata }: MusicLyricsViewProps = {}) {
   const activeSourceId = usePlaybackStore((s) => s.activeSourceId);
   const sources = usePlaybackStore((s) => s.sources);
   const enqueueRegular = usePlaybackStore((s) => s.enqueueRegular);
+  const seek = usePlaybackStore((s) => s.seek);
 
   const track = useMusicLibraryStore((s) =>
     currentTrackId ? s.tracksPage.items.find((t) => t.id === currentTrackId) ?? null : null,
   );
-  const playlists = useMusicLibraryStore((s) => s.playlists);
   const toggleFavorite = useMusicLibraryStore((s) => s.toggleFavorite);
-  const addPlaylistEntry = useMusicLibraryStore((s) => s.addPlaylistEntry);
   const setSubView = useMusicLibraryStore((s) => s.setSubView);
 
   const record = useLyricsStore((s) => s.record);
@@ -222,15 +341,57 @@ export function MusicLyricsView({ onEditMetadata }: MusicLyricsViewProps = {}) {
   const clearNotice = useLyricsStore((s) => s.clearNotice);
 
   const [editorOpen, setEditorOpen] = useState(false);
+  const [lightboxOpen, setLightboxOpen] = useState(false);
   const [editorMode, setEditorMode] = useState<LyricsEditorMode>('new');
   const [confirmDeleteOpen, setConfirmDeleteOpen] = useState(false);
   const [confirmInstOpen, setConfirmInstOpen] = useState(false);
-  const [playlistMenuOpen, setPlaylistMenuOpen] = useState(false);
   const [offsetDraft, setOffsetDraft] = useState('0');
+  const [seekLocked, setSeekLocked] = useState(false);
+  const [fontPercent, setFontPercent] = useState<number>(() => readLyricsFontPct());
+  const [fontPopoverOpen, setFontPopoverOpen] = useState(false);
+  const [fontDraft, setFontDraft] = useState(() => String(readLyricsFontPct()));
+  const fontPopoverRef = useRef<HTMLDivElement>(null);
+
+  const fontSizePx = (fontPercent / 100) * BASE_LYRICS_FONT_PX;
+
+  function updateFontPercent(nextPct: number) {
+    const clamped = clampLyricsFontPct(nextPct);
+    setFontPercent(clamped);
+    setFontDraft(String(clamped));
+    writeLyricsFontPct(clamped);
+  }
+
+  function stepFontPercent(delta: number) {
+    setFontPercent((prev) => {
+      const next = clampLyricsFontPct(prev + delta);
+      setFontDraft(String(next));
+      writeLyricsFontPct(next);
+      return next;
+    });
+  }
+
+  useEffect(() => {
+    if (!fontPopoverOpen) return;
+    function handleOutside(event: MouseEvent) {
+      if (fontPopoverRef.current?.contains(event.target as Node)) return;
+      setFontPopoverOpen(false);
+    }
+    function handleKey(event: KeyboardEvent) {
+      if (event.key === 'Escape') {
+        event.stopPropagation();
+        setFontPopoverOpen(false);
+      }
+    }
+    document.addEventListener('mousedown', handleOutside);
+    document.addEventListener('keydown', handleKey);
+    return () => {
+      document.removeEventListener('mousedown', handleOutside);
+      document.removeEventListener('keydown', handleKey);
+    };
+  }, [fontPopoverOpen]);
 
   useEffect(() => {
     void loadForTrack(currentTrackId);
-    setPlaylistMenuOpen(false);
   }, [currentTrackId, loadForTrack]);
 
   useEffect(() => {
@@ -282,7 +443,7 @@ export function MusicLyricsView({ onEditMetadata }: MusicLyricsViewProps = {}) {
   }
 
   return (
-    <div className="flex flex-col gap-4">
+    <div className="flex min-h-0 flex-1 flex-col gap-4">
       {/* Header */}
       <div className="flex flex-wrap items-center justify-between gap-2">
         <div className="flex items-center gap-2.5">
@@ -345,102 +506,115 @@ export function MusicLyricsView({ onEditMetadata }: MusicLyricsViewProps = {}) {
       ) : null}
 
       {/* Main 2-column composition aligned with music-lyrics_editor.jpg */}
-      <div className="grid grid-cols-1 gap-6 lg:grid-cols-[260px_minmax(0,1fr)]">
+      <div className="grid min-h-0 flex-1 grid-cols-1 items-stretch gap-6 lg:grid-cols-[260px_minmax(0,1fr)]">
         {/* Left: Artwork + Track metadata + Actions + Offset */}
         <div className="flex min-w-0 flex-col gap-3">
-          <MusicArtwork
-            src={currentArtwork?.isPlaceholder ? null : currentArtwork?.protocolUrl}
-            alt={`${displayTitle} album artwork`}
-            size="card"
-            className="w-full max-w-[260px]"
-          />
+          {!currentArtwork?.isPlaceholder && currentArtwork?.protocolUrl ? (
+            <button
+              type="button"
+              onClick={() => setLightboxOpen(true)}
+              aria-label={`Expand artwork for ${displayTitle}`}
+              title="View full artwork"
+              className="group relative w-full max-w-[260px] cursor-zoom-in overflow-hidden rounded-md text-left focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-focus-ring"
+            >
+              <MusicArtwork
+                src={currentArtwork.protocolUrl}
+                alt={`${displayTitle} album artwork`}
+                size="card"
+                className="w-full max-w-[260px]"
+              />
+              <span
+                aria-hidden="true"
+                className="pointer-events-none absolute right-2 bottom-2 inline-flex h-7 w-7 items-center justify-center rounded-sm border border-border-strong bg-surface text-text-primary opacity-0 shadow-card transition-opacity duration-[var(--duration-fast)] group-hover:opacity-100 group-focus-visible:opacity-100"
+              >
+                <Maximize2 size={13} strokeWidth={2} />
+              </span>
+            </button>
+          ) : (
+            <MusicArtwork
+              src={null}
+              alt={`${displayTitle} album artwork`}
+              size="card"
+              className="w-full max-w-[260px]"
+            />
+          )}
 
-          <div className="flex items-start justify-between gap-2">
-            <div className="min-w-0">
-              <div className="truncate text-base font-semibold text-text-primary">
-                {displayTitle}
-              </div>
-              <div className="truncate text-xs text-text-secondary">
-                {displayArtist}
-                {displayAlbum ? ` · ${displayAlbum}` : ''}
-              </div>
-              <div className="mt-0.5 text-[11px] text-text-muted">
-                {sourceName} · {stateLabel}
-                {currentDurationMs ? ` · ${formatDurationMs(currentDurationMs)}` : ''}
-              </div>
+          <div className="min-w-0">
+            <div className="truncate text-base font-semibold text-text-primary">
+              {displayTitle}
             </div>
+            <div className="truncate text-xs text-text-secondary">
+              {displayArtist}
+              {displayAlbum ? ` · ${displayAlbum}` : ''}
+            </div>
+            <div className="mt-0.5 text-[11px] text-text-muted">
+              {sourceName} · {stateLabel}
+              {currentDurationMs ? ` · ${formatDurationMs(currentDurationMs)}` : ''}
+            </div>
+          </div>
+
+          {/* Compact track action row aligned with TrackRow */}
+          <div className="flex items-center gap-1 border-y border-border-subtle py-1.5">
+            <button
+              type="button"
+              onClick={() => void toggleFavorite(currentTrackId)}
+              aria-pressed={track?.isFavorite ?? false}
+              aria-label={track?.isFavorite ? 'Remove from favorites' : 'Add to favorites'}
+              title={track?.isFavorite ? 'Remove from favorites (F)' : 'Add to favorites (F)'}
+              className={cn(
+                'inline-flex h-8 w-8 shrink-0 items-center justify-center rounded-sm border border-transparent bg-transparent transition-colors duration-[var(--duration-fast)] hover:bg-surface-hover focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-focus-ring',
+                track?.isFavorite ? 'text-danger' : 'text-text-secondary hover:text-text-primary',
+              )}
+            >
+              <Heart
+                size={15}
+                strokeWidth={1.9}
+                fill={track?.isFavorite ? 'currentColor' : 'none'}
+                aria-hidden="true"
+              />
+            </button>
+
+            <AddToPlaylistButton
+              trackIds={[currentTrackId]}
+              label="Add to playlist"
+              className="h-8 w-8"
+            />
 
             <Button
               variant="ghost"
               size="sm"
               iconOnly
-              onClick={() => void toggleFavorite(currentTrackId)}
-              aria-pressed={track?.isFavorite ?? false}
-              aria-label={track?.isFavorite ? 'Remove from favorites' : 'Add to favorites'}
-              className={cn('h-8 w-8 shrink-0', track?.isFavorite && 'text-danger')}
+              onClick={() => void enqueueRegular(currentTrackId)}
+              aria-label="Add to queue"
+              title="Add to queue"
+              className="h-8 w-8"
             >
-              <Heart
-                size={16}
-                strokeWidth={1.9}
-                fill={track?.isFavorite ? 'currentColor' : 'none'}
-                aria-hidden="true"
-              />
+              <ListEnd size={15} strokeWidth={1.85} aria-hidden="true" />
             </Button>
-          </div>
 
-          <div className="flex flex-wrap gap-2">
             {onEditMetadata ? (
-              <Button variant="secondary" size="sm" onClick={() => onEditMetadata(currentTrackId)}>
-                <SlidersHorizontal size={13} strokeWidth={1.9} aria-hidden="true" />
-                <span>Edit metadata</span>
+              <Button
+                variant="ghost"
+                size="sm"
+                iconOnly
+                onClick={() => onEditMetadata(currentTrackId)}
+                aria-label="Edit metadata"
+                title="Edit metadata"
+                className="h-8 w-8"
+              >
+                <SlidersHorizontal size={15} strokeWidth={1.85} aria-hidden="true" />
               </Button>
             ) : null}
-            <Button variant="primary" size="sm" onClick={() => openEditor('new')}>
+          </div>
+
+          <div className="grid grid-cols-2 gap-2">
+            <Button variant="primary" size="sm" onClick={() => openEditor('new')} className="justify-center">
               <PenLine size={13} strokeWidth={1.9} aria-hidden="true" />
               <span>Lyrics editor</span>
             </Button>
-            <Button variant="secondary" size="sm" onClick={() => openEditor('online')}>
-              <span>Add or replace lyrics</span>
+            <Button variant="secondary" size="sm" onClick={() => openEditor('online')} className="justify-center whitespace-nowrap">
+              <span className="truncate">Add or replace</span>
             </Button>
-          </div>
-
-          <div className="relative flex flex-wrap gap-2">
-            <Button
-              variant="secondary"
-              size="sm"
-              disabled={playlists.length === 0}
-              onClick={() => setPlaylistMenuOpen((v) => !v)}
-              aria-expanded={playlistMenuOpen}
-            >
-              <ListMusic size={13} strokeWidth={1.9} aria-hidden="true" />
-              <span>Add to playlist</span>
-            </Button>
-            <Button
-              variant="secondary"
-              size="sm"
-              onClick={() => void enqueueRegular(currentTrackId)}
-            >
-              <ListPlus size={13} strokeWidth={1.9} aria-hidden="true" />
-              <span>Add to queue</span>
-            </Button>
-
-            {playlistMenuOpen && playlists.length > 0 ? (
-              <div className="absolute top-9 left-0 z-[var(--z-overlay)] w-52 rounded-lg border border-border-strong bg-surface p-1 shadow-elevated">
-                {playlists.map((pl) => (
-                  <button
-                    key={pl.id}
-                    type="button"
-                    onClick={() => {
-                      void addPlaylistEntry(pl.id, currentTrackId);
-                      setPlaylistMenuOpen(false);
-                    }}
-                    className="flex w-full items-center justify-between rounded-md px-2.5 py-1.5 text-left text-xs text-text-primary hover:bg-surface-hover focus-visible:outline-2 focus-visible:outline-offset-0 focus-visible:outline-focus-ring"
-                  >
-                    <span className="truncate">{pl.name}</span>
-                  </button>
-                ))}
-              </div>
-            ) : null}
           </div>
 
           {/* Offset & Protection controls (persisted records) */}
@@ -528,16 +702,16 @@ export function MusicLyricsView({ onEditMetadata }: MusicLyricsViewProps = {}) {
                   className="text-[11px]"
                 >
                   {record.userEdited || record.lockAutoOverwrite ? (
-                    <Lock size={12} strokeWidth={2} aria-hidden="true" />
+                    <ShieldCheck size={12} strokeWidth={2} aria-hidden="true" />
                   ) : (
-                    <Unlock size={12} strokeWidth={2} aria-hidden="true" />
+                    <Shield size={12} strokeWidth={2} aria-hidden="true" />
                   )}
                   <span>
                     {record.userEdited
-                      ? 'Protected (edited)'
+                      ? 'Auto-overwrite: Off'
                       : record.lockAutoOverwrite
-                        ? 'Protected'
-                        : 'Unlocked'}
+                        ? 'Auto-overwrite: Off'
+                        : 'Auto-overwrite: On'}
                   </span>
                 </Button>
                 <Button
@@ -566,14 +740,154 @@ export function MusicLyricsView({ onEditMetadata }: MusicLyricsViewProps = {}) {
         </div>
 
         {/* Right: Lyrics viewer / Honest state surface */}
-        <div className="flex min-w-0 flex-col">
-          <div className="mb-2 flex flex-wrap items-center justify-between gap-2 border-b border-border-subtle pb-2">
+        <div className="flex min-h-0 min-w-0 flex-1 flex-col">
+          <div className="mb-2 flex shrink-0 flex-wrap items-center justify-between gap-2 border-b border-border-subtle pb-2">
             <div className="min-w-0 truncate text-xs text-text-secondary">
               {effectiveSourceKind && effectiveStatus === 'available'
                 ? `${sourceLabel(effectiveSourceKind, record?.provenance.providerName)}${attribution ? ` · ${attribution}` : ''}`
                 : 'ORBIT Lyrics Workspace'}
             </div>
-            {record?.userEdited ? <Badge tone="secondary">User edited</Badge> : null}
+            <div className="flex shrink-0 items-center gap-2">
+              {record?.userEdited ? <Badge tone="secondary">User edited</Badge> : null}
+              {effectiveStatus === 'available' && effectiveParsed ? (
+                <div ref={fontPopoverRef} className="relative">
+                  <div
+                    role="group"
+                    aria-label="Lyrics font size"
+                    className="inline-flex h-7 shrink-0 items-center rounded-sm border border-border-subtle bg-bg/50"
+                  >
+                    <button
+                      type="button"
+                      disabled={fontPercent <= MIN_LYRICS_FONT_PCT}
+                      onClick={() => stepFontPercent(-STEP_LYRICS_FONT_PCT)}
+                      aria-label="Decrease lyrics font size"
+                      title="Decrease font size by 5% (Ctrl+Scroll down)"
+                      className="inline-flex h-full items-center justify-center rounded-l-sm px-2 text-[11px] font-medium text-text-secondary transition-colors duration-[var(--duration-fast)] hover:bg-surface-hover hover:text-text-primary focus-visible:outline-2 focus-visible:outline-offset-0 focus-visible:outline-focus-ring disabled:opacity-40"
+                    >
+                      A-
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setFontDraft(String(fontPercent));
+                        setFontPopoverOpen((v) => !v);
+                      }}
+                      aria-expanded={fontPopoverOpen}
+                      aria-label={`Lyrics font size ${fontPercent}%, open controls`}
+                      title="Click to adjust slider or type exact percentage"
+                      className="inline-flex h-full min-w-[46px] items-center justify-center border-x border-border-subtle px-1.5 text-[11px] font-medium text-text-primary tabular-nums transition-colors duration-[var(--duration-fast)] hover:bg-surface-hover focus-visible:outline-2 focus-visible:outline-offset-0 focus-visible:outline-focus-ring"
+                    >
+                      {fontPercent}%
+                    </button>
+                    <button
+                      type="button"
+                      disabled={fontPercent >= MAX_LYRICS_FONT_PCT}
+                      onClick={() => stepFontPercent(STEP_LYRICS_FONT_PCT)}
+                      aria-label="Increase lyrics font size"
+                      title="Increase font size by 5% (Ctrl+Scroll up)"
+                      className="inline-flex h-full items-center justify-center rounded-r-sm px-2 text-[11px] font-medium text-text-secondary transition-colors duration-[var(--duration-fast)] hover:bg-surface-hover hover:text-text-primary focus-visible:outline-2 focus-visible:outline-offset-0 focus-visible:outline-focus-ring disabled:opacity-40"
+                    >
+                      A+
+                    </button>
+                  </div>
+
+                  {fontPopoverOpen ? (
+                    <div
+                      role="region"
+                      aria-label="Lyrics font size settings"
+                      className="absolute top-[calc(100%+6px)] right-0 z-[var(--z-overlay)] flex w-56 flex-col gap-2.5 rounded-lg border border-border-strong bg-surface p-3 shadow-elevated"
+                    >
+                      <div className="flex items-center justify-between gap-2">
+                        <label
+                          htmlFor="lyrics-font-percent-input"
+                          className="text-[11px] font-medium text-text-secondary"
+                        >
+                          Zoom (%)
+                        </label>
+                        <div className="flex items-center gap-1">
+                          <input
+                            id="lyrics-font-percent-input"
+                            type="number"
+                            min={MIN_LYRICS_FONT_PCT}
+                            max={MAX_LYRICS_FONT_PCT}
+                            step={STEP_LYRICS_FONT_PCT}
+                            value={fontDraft}
+                            onChange={(e) => setFontDraft(e.target.value)}
+                            onBlur={() => {
+                              const num = Number(fontDraft);
+                              updateFontPercent(Number.isFinite(num) ? num : fontPercent);
+                            }}
+                            onKeyDown={(e) => {
+                              if (e.key === 'Enter') {
+                                const num = Number(fontDraft);
+                                updateFontPercent(Number.isFinite(num) ? num : fontPercent);
+                              }
+                            }}
+                            className="h-7 w-16 rounded-sm border border-border-subtle bg-bg/70 px-2 text-right text-xs text-text-primary tabular-nums focus-visible:border-accent-border focus-visible:outline-2 focus-visible:outline-offset-0 focus-visible:outline-focus-ring"
+                          />
+                          <span className="text-[11px] text-text-muted">%</span>
+                        </div>
+                      </div>
+
+                      <input
+                        type="range"
+                        min={MIN_LYRICS_FONT_PCT}
+                        max={MAX_LYRICS_FONT_PCT}
+                        step={STEP_LYRICS_FONT_PCT}
+                        value={fontPercent}
+                        onChange={(e) => updateFontPercent(Number(e.target.value))}
+                        aria-label="Lyrics font size slider"
+                        className="h-1.5 w-full cursor-pointer appearance-none rounded-pill bg-surface-elevated accent-accent"
+                      />
+
+                      <div className="flex items-center justify-between text-[10px] text-text-muted tabular-nums">
+                        <span>{MIN_LYRICS_FONT_PCT}%</span>
+                        <button
+                          type="button"
+                          onClick={() => updateFontPercent(DEFAULT_LYRICS_FONT_PCT)}
+                          disabled={fontPercent === DEFAULT_LYRICS_FONT_PCT}
+                          className="rounded-sm px-1.5 py-0.5 text-[11px] font-medium text-accent hover:bg-accent-soft disabled:opacity-40"
+                        >
+                          Reset 100%
+                        </button>
+                        <span>{MAX_LYRICS_FONT_PCT}%</span>
+                      </div>
+                    </div>
+                  ) : null}
+                </div>
+              ) : null}
+              {effectiveStatus === 'available' &&
+              (effectiveSyncKind === 'line_synced' || effectiveSyncKind === 'word_synced') ? (
+                <button
+                  type="button"
+                  onClick={() => setSeekLocked((prev) => !prev)}
+                  aria-pressed={seekLocked}
+                  aria-label={
+                    seekLocked
+                      ? 'Seek locked. Click to unlock click-to-seek.'
+                      : 'Seek unlocked. Click to lock click-to-seek.'
+                  }
+                  title={
+                    seekLocked
+                      ? 'Seek locked (read-only). Click to unlock.'
+                      : 'Click a lyric line to seek. Click to lock.'
+                  }
+                  className={cn(
+                    'inline-flex h-7 shrink-0 items-center justify-center gap-1.5 rounded-sm border px-2 text-[11px] font-medium transition-colors duration-[var(--duration-fast)] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-focus-ring',
+                    seekLocked
+                      ? 'border-accent-border bg-accent-soft text-accent'
+                      : 'border-transparent bg-transparent text-text-muted hover:bg-surface-hover hover:text-text-primary',
+                  )}
+                >
+                  {seekLocked ? (
+                    <Lock size={12} strokeWidth={2} aria-hidden="true" />
+                  ) : (
+                    <Unlock size={12} strokeWidth={2} aria-hidden="true" />
+                  )}
+                  <span>{seekLocked ? 'Seek locked' : 'Seek unlocked'}</span>
+                </button>
+              ) : null}
+            </div>
           </div>
 
           {loadState === 'loading' ? (
@@ -604,6 +918,10 @@ export function MusicLyricsView({ onEditMetadata }: MusicLyricsViewProps = {}) {
               parsed={effectiveParsed}
               offsetMs={effectiveOffsetMs}
               active={true}
+              seekLocked={seekLocked}
+              fontSizePx={fontSizePx}
+              onChangeFontSize={stepFontPercent}
+              onSeekLine={(ms) => void seek(ms)}
             />
           ) : effectiveStatus === 'confirmed_instrumental' ? (
             <div className="flex min-h-[300px] flex-col items-center justify-center gap-3 rounded-lg border border-border-subtle bg-bg/40 p-6 text-center">
@@ -715,6 +1033,14 @@ export function MusicLyricsView({ onEditMetadata }: MusicLyricsViewProps = {}) {
           void deleteLyrics(currentTrackId);
         }}
         onCancel={() => setConfirmDeleteOpen(false)}
+      />
+
+      <ArtworkLightbox
+        open={lightboxOpen}
+        src={currentArtwork?.isPlaceholder ? null : currentArtwork?.protocolUrl}
+        title={displayTitle}
+        subtitle={[displayArtist, displayAlbum].filter(Boolean).join(' · ')}
+        onClose={() => setLightboxOpen(false)}
       />
 
       <ConfirmDialog

@@ -1,6 +1,8 @@
+import { useEffect, useRef, useState, type PointerEvent as ReactPointerEvent } from 'react';
 import {
   ArrowDown,
   ArrowUp,
+  GripVertical,
   History,
   ListVideo,
   Play,
@@ -34,38 +36,94 @@ function repeatText(mode: RepeatMode): string {
   return 'Repeat Off';
 }
 
+interface QueueDragState {
+  itemId: string;
+  sourceLane: QueueLane;
+  sourceIndex: number;
+}
+
+interface QueueDropTarget {
+  lane: QueueLane;
+  index: number;
+}
+
 function QueueLaneList({
   lane,
   items,
   currentQueueItemId,
+  dragState,
+  dropTarget,
   onPlayItem,
   onReorder,
   onRemove,
+  onHandlePointerDown,
 }: {
   lane: QueueLane;
   items: readonly QueueItem[];
   currentQueueItemId: string | null;
+  dragState: QueueDragState | null;
+  dropTarget: QueueDropTarget | null;
   onPlayItem: (item: QueueItem) => void;
   onReorder: (lane: QueueLane, orderedIds: string[]) => void;
   onRemove: (id: string) => void;
+  onHandlePointerDown: (
+    event: ReactPointerEvent<HTMLSpanElement>,
+    state: QueueDragState,
+  ) => void;
 }) {
   return (
-    <div className="flex flex-col gap-1" role="list" aria-label={lane === 'priority' ? 'Priority queue' : 'Regular queue'}>
+    <div
+      data-queue-list-lane={lane}
+      className="flex flex-col gap-1"
+      role="list"
+      aria-label={lane === 'priority' ? 'Priority queue' : 'Regular queue'}
+    >
       {items.map((item, idx) => {
         const playable = item.availability === 'ready' && Boolean(item.trackId);
         const isCurrent = item.id === currentQueueItemId;
+        const isDragging = dragState?.itemId === item.id;
+        const showTopIndicator =
+          Boolean(dragState) && dropTarget?.lane === lane && dropTarget.index === idx;
+        const showBottomIndicator =
+          Boolean(dragState) &&
+          idx === items.length - 1 &&
+          dropTarget?.lane === lane &&
+          dropTarget.index === items.length;
+
         return (
           <div
             key={item.id}
             role="listitem"
+            data-queue-item-lane={lane}
+            data-queue-item-index={idx}
             className={cn(
-              'flex items-center justify-between gap-3 rounded-lg border px-3 py-2',
-              isCurrent
-                ? 'border-accent-border bg-accent-soft'
-                : 'border-transparent hover:border-border-subtle hover:bg-surface-hover',
+              'relative flex items-center justify-between gap-3 rounded-lg border px-3 py-2 transition-colors duration-[var(--duration-fast)]',
+              isDragging
+                ? 'border-accent-border bg-surface-elevated opacity-55'
+                : isCurrent
+                  ? 'border-accent-border bg-accent-soft'
+                  : 'border-transparent hover:border-border-subtle hover:bg-surface-hover',
+              showTopIndicator && 'border-t-2 border-t-accent',
+              showBottomIndicator && 'border-b-2 border-b-accent',
             )}
           >
-            <div className="flex min-w-0 flex-1 items-center gap-3">
+            <div className="flex min-w-0 flex-1 items-center gap-2.5">
+              <span
+                role="button"
+                tabIndex={-1}
+                aria-label={`Drag handle for ${item.snapshotTitle}`}
+                title="Drag to reorder or move between queues"
+                onPointerDown={(e) =>
+                  onHandlePointerDown(e, {
+                    itemId: item.id,
+                    sourceLane: lane,
+                    sourceIndex: idx,
+                  })
+                }
+                className="flex h-7 w-5 shrink-0 touch-none cursor-grab items-center justify-center rounded-sm text-text-muted select-none hover:text-text-primary active:cursor-grabbing"
+              >
+                <GripVertical size={14} strokeWidth={1.9} aria-hidden="true" />
+              </span>
               <span className="w-5 shrink-0 text-right text-xs text-text-muted tabular-nums">
                 {idx + 1}
               </span>
@@ -166,9 +224,18 @@ export function MusicQueueView() {
   const selectTrack = usePlaybackStore((s) => s.selectTrack);
   const removeQueueItem = usePlaybackStore((s) => s.removeQueueItem);
   const reorderQueue = usePlaybackStore((s) => s.reorderQueue);
+  const moveQueueItem = usePlaybackStore((s) => s.moveQueueItem);
   const clearQueue = usePlaybackStore((s) => s.clearQueue);
   const setShuffle = usePlaybackStore((s) => s.setShuffle);
   const setRepeat = usePlaybackStore((s) => s.setRepeat);
+
+  const [dragState, setDragState] = useState<QueueDragState | null>(null);
+  const [dropTarget, setDropTarget] = useState<QueueDropTarget | null>(null);
+  const containerRef = useRef<HTMLDivElement>(null);
+  const dragStateRef = useRef<QueueDragState | null>(null);
+  const dropTargetRef = useRef<QueueDropTarget | null>(null);
+  const moveQueueItemRef = useRef(moveQueueItem);
+  moveQueueItemRef.current = moveQueueItem;
 
   const shuffleEnabled = queue?.shuffleEnabled ?? false;
   const repeatMode = queue?.repeatMode ?? 'off';
@@ -177,6 +244,139 @@ export function MusicQueueView() {
   const hasCurrent = Boolean(queue?.currentTrackId || queue?.currentSnapshotTitle);
   const totalQueued = priorityItems.length + regularItems.length;
   const RepeatIcon = repeatMode === 'one' ? Repeat1 : Repeat;
+
+  useEffect(() => {
+    function hitTestDropTarget(clientX: number, clientY: number): QueueDropTarget | null {
+      const root = containerRef.current;
+      if (!root) return null;
+
+      // 1. Check empty lane drop zones first.
+      const emptyZones = root.querySelectorAll<HTMLElement>('[data-queue-empty-lane]');
+      for (const zone of emptyZones) {
+        const rect = zone.getBoundingClientRect();
+        if (
+          clientX >= rect.left &&
+          clientX <= rect.right &&
+          clientY >= rect.top &&
+          clientY <= rect.bottom
+        ) {
+          const lane = zone.dataset.queueEmptyLane as QueueLane;
+          return { lane, index: 0 };
+        }
+      }
+
+      // 2. Check rows across Priority and Regular lanes.
+      const rows = root.querySelectorAll<HTMLElement>('[data-queue-item-lane]');
+      for (const row of rows) {
+        const rect = row.getBoundingClientRect();
+        if (
+          clientX >= rect.left &&
+          clientX <= rect.right &&
+          clientY >= rect.top &&
+          clientY <= rect.bottom
+        ) {
+          const lane = row.dataset.queueItemLane as QueueLane;
+          const idx = Number(row.dataset.queueItemIndex);
+          const isAfter = clientY > rect.top + rect.height / 2;
+          return { lane, index: isAfter ? idx + 1 : idx };
+        }
+      }
+
+      // 3. Snap to start/end when hovering just above or below a non-empty lane list.
+      const lists = root.querySelectorAll<HTMLElement>('[data-queue-list-lane]');
+      for (const list of lists) {
+        const rect = list.getBoundingClientRect();
+        if (clientX < rect.left || clientX > rect.right) continue;
+        const count = list.querySelectorAll('[data-queue-item-lane]').length;
+        const lane = list.dataset.queueListLane as QueueLane;
+        if (clientY >= rect.top - 12 && clientY < rect.top) {
+          return { lane, index: 0 };
+        }
+        if (clientY > rect.bottom && clientY <= rect.bottom + 12) {
+          return { lane, index: count };
+        }
+        if (clientY >= rect.top && clientY <= rect.bottom) {
+          return dropTargetRef.current;
+        }
+      }
+
+      return null;
+    }
+
+    function clearDragVisuals() {
+      dragStateRef.current = null;
+      dropTargetRef.current = null;
+      setDragState(null);
+      setDropTarget(null);
+      if (typeof document !== 'undefined') {
+        document.body.style.userSelect = '';
+        document.body.style.cursor = '';
+      }
+    }
+
+    function handlePointerMove(event: PointerEvent) {
+      if (!dragStateRef.current) return;
+      const next = hitTestDropTarget(event.clientX, event.clientY);
+      const prev = dropTargetRef.current;
+      if (
+        prev?.lane !== next?.lane ||
+        prev?.index !== next?.index
+      ) {
+        dropTargetRef.current = next;
+        setDropTarget(next);
+      }
+    }
+
+    function handlePointerUp() {
+      const active = dragStateRef.current;
+      const target = dropTargetRef.current;
+      if (!active) return;
+      clearDragVisuals();
+      if (!target) return;
+
+      const adjustedIndex =
+        active.sourceLane === target.lane && target.index > active.sourceIndex
+          ? target.index - 1
+          : target.index;
+
+      if (active.sourceLane === target.lane && adjustedIndex === active.sourceIndex) {
+        return;
+      }
+
+      void moveQueueItemRef.current(active.itemId, target.lane, adjustedIndex);
+    }
+
+    function handlePointerCancel() {
+      if (!dragStateRef.current) return;
+      clearDragVisuals();
+    }
+
+    window.addEventListener('pointermove', handlePointerMove);
+    window.addEventListener('pointerup', handlePointerUp);
+    window.addEventListener('pointercancel', handlePointerCancel);
+    return () => {
+      window.removeEventListener('pointermove', handlePointerMove);
+      window.removeEventListener('pointerup', handlePointerUp);
+      window.removeEventListener('pointercancel', handlePointerCancel);
+      clearDragVisuals();
+    };
+  }, []);
+
+  function handleHandlePointerDown(
+    event: ReactPointerEvent<HTMLSpanElement>,
+    state: QueueDragState,
+  ) {
+    if (event.button !== 0) return;
+    event.preventDefault();
+    dragStateRef.current = state;
+    dropTargetRef.current = { lane: state.sourceLane, index: state.sourceIndex };
+    setDragState(state);
+    setDropTarget({ lane: state.sourceLane, index: state.sourceIndex });
+    if (typeof document !== 'undefined') {
+      document.body.style.userSelect = 'none';
+      document.body.style.cursor = 'grabbing';
+    }
+  }
 
   function handlePlayQueueItem(item: QueueItem) {
     if (!item.trackId) return;
@@ -188,7 +388,7 @@ export function MusicQueueView() {
   }
 
   return (
-    <div className="flex flex-col gap-5">
+    <div ref={containerRef} className={cn('flex flex-col gap-5', dragState && 'select-none')}>
       {/* Header & mode controls */}
       <div className="flex flex-wrap items-end justify-between gap-3">
         <div>
@@ -279,17 +479,30 @@ export function MusicQueueView() {
           ) : null}
         </div>
         {priorityItems.length === 0 ? (
-          <div className="rounded-lg border border-border-subtle bg-bg/40 px-4 py-4 text-xs text-text-secondary">
-            No Play Next items queued.
+          <div
+            data-queue-empty-lane="priority"
+            className={cn(
+              'rounded-lg border px-4 py-4 text-xs text-text-secondary transition-colors duration-[var(--duration-fast)]',
+              dragState && dropTarget?.lane === 'priority'
+                ? 'border-dashed border-accent-border bg-accent-soft text-accent'
+                : dragState
+                  ? 'border-dashed border-border-strong bg-bg/60'
+                  : 'border-border-subtle bg-bg/40',
+            )}
+          >
+            {dragState ? 'Drop here to move into Priority Queue (Play Next).' : 'No Play Next items queued.'}
           </div>
         ) : (
           <QueueLaneList
             lane="priority"
             items={priorityItems}
             currentQueueItemId={queue?.currentQueueItemId ?? null}
+            dragState={dragState}
+            dropTarget={dropTarget}
             onPlayItem={handlePlayQueueItem}
             onReorder={(lane, ids) => void reorderQueue(lane, ids)}
             onRemove={(id) => void removeQueueItem(id)}
+            onHandlePointerDown={handleHandlePointerDown}
           />
         )}
       </section>
@@ -313,18 +526,35 @@ export function MusicQueueView() {
           ) : null}
         </div>
         {regularItems.length === 0 ? (
-          <div className="flex items-center gap-2 rounded-lg border border-border-subtle bg-bg/40 px-4 py-5 text-xs text-text-secondary">
+          <div
+            data-queue-empty-lane="regular"
+            className={cn(
+              'flex items-center gap-2 rounded-lg border px-4 py-5 text-xs text-text-secondary transition-colors duration-[var(--duration-fast)]',
+              dragState && dropTarget?.lane === 'regular'
+                ? 'border-dashed border-accent-border bg-accent-soft text-accent'
+                : dragState
+                  ? 'border-dashed border-border-strong bg-bg/60'
+                  : 'border-border-subtle bg-bg/40',
+            )}
+          >
             <ListVideo size={15} strokeWidth={1.8} className="text-text-muted" aria-hidden="true" />
-            <span>Regular Queue is empty. Add tracks from your library to build a session.</span>
+            <span>
+              {dragState
+                ? 'Drop here to move into Regular Queue.'
+                : 'Regular Queue is empty. Add tracks from your library to build a session.'}
+            </span>
           </div>
         ) : (
           <QueueLaneList
             lane="regular"
             items={regularItems}
             currentQueueItemId={queue?.currentQueueItemId ?? null}
+            dragState={dragState}
+            dropTarget={dropTarget}
             onPlayItem={handlePlayQueueItem}
             onReorder={(lane, ids) => void reorderQueue(lane, ids)}
             onRemove={(id) => void removeQueueItem(id)}
+            onHandlePointerDown={handleHandlePointerDown}
           />
         )}
       </section>

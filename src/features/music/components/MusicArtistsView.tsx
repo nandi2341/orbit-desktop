@@ -7,6 +7,7 @@ import { usePlaybackStore } from '../../../stores/playbackStore.ts';
 import type { MusicAlbumSummary, MusicArtistSummary, MusicTrack } from '../../../types/index.ts';
 import { pluralize } from '../musicHelpers.ts';
 import { ArtistArtworkModal } from './ArtistArtworkModal.tsx';
+import { CollectionMoreMenu } from './MoreActionsMenu.tsx';
 import { MusicArtwork } from './MusicArtwork.tsx';
 import { TrackRow } from './TrackRow.tsx';
 
@@ -134,15 +135,21 @@ export function MusicArtistsView({ onEditMetadata }: MusicArtistsViewProps = {})
             ) : null}
           </div>
 
-          <Button
-            variant="secondary"
-            size="sm"
-            onClick={() => setEditingArtwork(true)}
-            className="shrink-0 self-start sm:self-center"
-          >
-            <ImagePlus size={14} strokeWidth={1.9} aria-hidden="true" />
-            <span>Edit artwork</span>
-          </Button>
+          <div className="flex shrink-0 items-center gap-2 self-start sm:self-center">
+            <Button
+              variant="secondary"
+              size="sm"
+              onClick={() => setEditingArtwork(true)}
+            >
+              <ImagePlus size={14} strokeWidth={1.9} aria-hidden="true" />
+              <span>Edit artwork</span>
+            </Button>
+            <CollectionMoreMenu
+              label={selectedArtist.name}
+              loadTracks={async () => artistTracks}
+              className="h-8 w-8"
+            />
+          </div>
         </div>
 
         <ArtistArtworkModal
@@ -320,11 +327,15 @@ export function MusicArtistsView({ onEditMetadata }: MusicArtistsViewProps = {})
           aria-label="Artists"
         >
           {artistsPage.items.map((artist) => (
-            <div key={artist.id} role="listitem">
+            <div
+              key={artist.id}
+              role="listitem"
+              className="group relative rounded-lg border border-transparent transition-colors duration-[var(--duration-fast)] hover:border-border-subtle hover:bg-surface-hover"
+            >
               <button
                 type="button"
                 onClick={() => void openArtist(artist)}
-                className="flex w-full flex-col items-center gap-2 rounded-lg border border-transparent p-3 text-center transition-colors duration-[var(--duration-fast)] hover:border-border-subtle hover:bg-surface-hover focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-focus-ring"
+                className="flex w-full flex-col items-center gap-2 rounded-lg p-3 text-center focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-focus-ring"
               >
                 <MusicArtwork
                   cacheKey={artist.artworkCacheKey}
@@ -341,6 +352,21 @@ export function MusicArtistsView({ onEditMetadata }: MusicArtistsViewProps = {})
                   </div>
                 </div>
               </button>
+              <CollectionMoreMenu
+                label={artist.name}
+                loadTracks={async () =>
+                  (
+                    await getServices().music.listTracks({
+                      artistId: artist.id,
+                      sortBy: 'title',
+                      sortDir: 'asc',
+                      limit: 200,
+                      offset: 0,
+                    })
+                  ).items
+                }
+                className="absolute top-2 right-2"
+              />
             </div>
           ))}
         </div>

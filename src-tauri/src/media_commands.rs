@@ -3,8 +3,8 @@ use tauri::State;
 use crate::error::{AppError, AppResult};
 use crate::media::{
     ArtistArtworkSearchResult, ArtistArtworkUpdateResult, ArtworkCacheStats, ArtworkClearResult,
-    BackfillArtworkSummary, MediaMetadataService, ResolvedArtwork, TrackMetadataEditResult,
-    TrackMetadataView, UpdateTrackMetadataInput,
+    BackfillArtworkSummary, MediaMetadataService, PlaylistArtworkUpdateResult, ResolvedArtwork,
+    TrackMetadataEditResult, TrackMetadataView, UpdateTrackMetadataInput,
 };
 
 async fn run_blocking<T: Send + 'static>(
@@ -136,4 +136,23 @@ pub async fn media_clear_artist_artwork(
 ) -> AppResult<ArtistArtworkUpdateResult> {
     let svc = media.inner().clone();
     run_blocking(move || svc.clear_artist_artwork(&artist_id)).await
+}
+
+#[tauri::command]
+pub async fn media_set_playlist_artwork_base64(
+    media: State<'_, MediaMetadataService>,
+    playlist_id: String,
+    image_base64: String,
+) -> AppResult<PlaylistArtworkUpdateResult> {
+    let svc = media.inner().clone();
+    run_blocking(move || svc.set_playlist_artwork_base64(&playlist_id, &image_base64)).await
+}
+
+#[tauri::command]
+pub async fn media_clear_playlist_artwork(
+    media: State<'_, MediaMetadataService>,
+    playlist_id: String,
+) -> AppResult<PlaylistArtworkUpdateResult> {
+    let svc = media.inner().clone();
+    run_blocking(move || svc.clear_playlist_artwork(&playlist_id)).await
 }

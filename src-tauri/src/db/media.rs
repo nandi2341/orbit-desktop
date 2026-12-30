@@ -1,3 +1,4 @@
+use std::collections::HashSet;
 use rusqlite::{params, Connection, OptionalExtension};
 
 use crate::error::{AppError, AppResult};
@@ -222,6 +223,38 @@ pub fn delete_artwork_row(conn: &mut Connection, cache_key: &str) -> AppResult<(
     Ok(())
 }
 
+pub fn list_pinned_playlist_artwork_keys(conn: &Connection) -> AppResult<HashSet<String>> {
+    let mut stmt = conn
+        .prepare(
+            "SELECT DISTINCT custom_artwork_cache_key FROM music_playlists WHERE custom_artwork_cache_key IS NOT NULL",
+        )
+        .map_err(|err| AppError::from_sqlite(err, "MusicPlaylist"))?;
+    let keys = stmt
+        .query_map([], |r| r.get::<_, String>(0))
+        .map_err(|err| AppError::from_sqlite(err, "MusicPlaylist"))?
+        .collect::<Result<HashSet<_>, _>>()
+        .map_err(|err| AppError::from_sqlite(err, "MusicPlaylist"))?;
+    Ok(keys)
+}
+
+pub fn set_playlist_artwork_key(
+    conn: &mut Connection,
+    playlist_id: &str,
+    cache_key: Option<&str>,
+) -> AppResult<()> {
+    let now = now_utc_iso();
+    let updated = conn
+        .execute(
+            "UPDATE music_playlists SET custom_artwork_cache_key = ?1, updated_at = ?2 WHERE id = ?3",
+            params![cache_key, now, playlist_id],
+        )
+        .map_err(|err| AppError::from_sqlite(err, "MusicPlaylist"))?;
+    if updated == 0 {
+        return Err(AppError::not_found("MusicPlaylist", playlist_id));
+    }
+    Ok(())
+}
+
 pub fn clear_all_artwork_rows(conn: &mut Connection) -> AppResult<i64> {
     let tx = conn
         .transaction_with_behavior(rusqlite::TransactionBehavior::Immediate)
@@ -246,13 +279,12 @@ pub fn clear_all_artwork_rows(conn: &mut Connection) -> AppResult<i64> {
         [],
     )
     .map_err(|err| AppError::from_sqlite(err, "MusicSource"))?;
-    tx.execute(
-        "UPDATE music_playlists SET custom_artwork_cache_key = NULL WHERE custom_artwork_cache_key IS NOT NULL",
-        [],
-    )
-    .map_err(|err| AppError::from_sqlite(err, "MusicPlaylist"))?;
+    // Keep custom playlist covers pinned outside cache clearing / LRU eviction.
     let removed = tx
-        .execute("DELETE FROM music_artwork_cache", [])
+        .execute(
+            "DELETE FROM music_artwork_cache WHERE cache_key NOT IN (SELECT custom_artwork_cache_key FROM music_playlists WHERE custom_artwork_cache_key IS NOT NULL)",
+            [],
+        )
         .map_err(|err| AppError::from_sqlite(err, ARTWORK_ENTITY))? as i64;
     tx.commit()
         .map_err(|err| AppError::from_sqlite(err, ARTWORK_ENTITY))?;

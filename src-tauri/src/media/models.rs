@@ -162,6 +162,14 @@ pub struct ArtistArtworkUpdateResult {
 
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
 #[serde(rename_all = "camelCase")]
+pub struct PlaylistArtworkUpdateResult {
+    pub playlist_id: String,
+    pub cache_key: Option<String>,
+    pub protocol_url: Option<String>,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
+#[serde(rename_all = "camelCase")]
 pub struct ArtistArtworkSearchResult {
     pub title: String,
     pub preview_url: String,

@@ -113,6 +113,12 @@ export interface ArtistArtworkUpdateResult {
   artworkSourceUrl: string | null;
 }
 
+export interface PlaylistArtworkUpdateResult {
+  playlistId: EntityId;
+  cacheKey: string | null;
+  protocolUrl: string | null;
+}
+
 export interface ArtistArtworkSearchResult {
   title: string;
   previewUrl: string;

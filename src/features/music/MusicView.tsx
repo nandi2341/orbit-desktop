@@ -25,6 +25,8 @@ const MusicLyricsView = lazy(() =>
  */
 export function MusicView() {
   const activeSubView = useMusicLibraryStore((s) => s.activeSubView);
+  const subSidebarCollapsed = useMusicLibraryStore((s) => s.subSidebarCollapsed);
+  const toggleSubSidebar = useMusicLibraryStore((s) => s.toggleSubSidebar);
   const libraryInit = useMusicLibraryStore((s) => s.initialized);
   const hydrateLibrary = useMusicLibraryStore((s) => s.hydrate);
   const setSubView = useMusicLibraryStore((s) => s.setSubView);
@@ -59,13 +61,15 @@ export function MusicView() {
           activeSubView={activeSubView}
           activeSourceLabel={activeSourceLabel}
           queueCount={queueCount}
+          collapsed={subSidebarCollapsed}
+          onToggleCollapse={toggleSubSidebar}
           onSelect={setSubView}
         />
 
         <div className="flex min-w-0 flex-1 flex-col">
           {/* Workspace top search & status strip */}
           <div className="flex flex-wrap items-center justify-between gap-3 border-b border-border-subtle px-5 py-3">
-            <MusicSearchBar />
+            <MusicSearchBar onEditMetadata={setEditingTrackId} />
 
             <div className="flex items-center gap-2 text-xs text-text-muted">
               <span
@@ -81,7 +85,7 @@ export function MusicView() {
             </div>
           </div>
 
-          <div className="min-w-0 flex-1 p-5">
+          <div className="flex min-h-0 min-w-0 flex-1 flex-col p-5">
             {activeSubView === 'home' ? (
               <MusicHomeView onEditMetadata={setEditingTrackId} />
             ) : activeSubView === 'library' ? (

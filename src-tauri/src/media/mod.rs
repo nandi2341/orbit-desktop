@@ -14,8 +14,8 @@ pub use metadata::{
 pub use models::{
     ArtistArtworkSearchResult, ArtistArtworkUpdateResult, ArtworkCacheStats, ArtworkClearResult,
     ArtworkOrigin, BackfillArtworkSummary, ExtractedTrackMetadata, MetadataEditMode,
-    ResolvedArtwork, TrackMetadataEditResult, TrackMetadataPatch, TrackMetadataView,
-    UpdateTrackMetadataInput, ARTWORK_CACHE_MAX_BYTES, ARTWORK_PROTOCOL_SCHEME, MAX_ARTWORK_BYTES,
-    MAX_ARTWORK_DIMENSION, MAX_CONCURRENT_MEDIA_JOBS,
+    PlaylistArtworkUpdateResult, ResolvedArtwork, TrackMetadataEditResult, TrackMetadataPatch,
+    TrackMetadataView, UpdateTrackMetadataInput, ARTWORK_CACHE_MAX_BYTES, ARTWORK_PROTOCOL_SCHEME,
+    MAX_ARTWORK_BYTES, MAX_ARTWORK_DIMENSION, MAX_CONCURRENT_MEDIA_JOBS,
 };
 pub use service::MediaMetadataService;

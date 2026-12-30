@@ -101,6 +101,24 @@ pub async fn playback_reorder_queue(
 }
 
 #[tauri::command]
+pub async fn playback_move_queue_item(
+    state: State<'_, AppDatabaseState>,
+    source_id: Option<String>,
+    queue_item_id: String,
+    target_lane: QueueLane,
+    target_index: usize,
+) -> AppResult<QueueSessionSnapshot> {
+    let db = state.inner().clone();
+    let sid = source_or_default(source_id);
+    run_blocking(move || {
+        db.database()?.with_conn_mut(|conn| {
+            playback::move_queue_item(conn, &sid, &queue_item_id, target_lane, target_index)
+        })
+    })
+    .await
+}
+
+#[tauri::command]
 pub async fn playback_clear_queue(
     state: State<'_, AppDatabaseState>,
     source_id: Option<String>,

@@ -1,5 +1,11 @@
 import { create } from 'zustand';
-import { getServices, isRepositoryError } from '../services/index.ts';
+import { getServices, isRepositoryError, isSqlitePersistence } from '../services/index.ts';
+import {
+  clampNormalizedVolume,
+  DEFAULT_VOLUME_LEVEL,
+  readVolumePrefs,
+  writeVolumePrefs,
+} from '../utils/volumePrefs.ts';
 import type {
   AudioDeviceInfo,
   AudioEngineSnapshot,
@@ -40,6 +46,10 @@ function errorMessage(err: unknown, fallback: string): string {
 
 let hydrateSeq = 0;
 let artworkSeq = 0;
+let volumeDebounceTimer: ReturnType<typeof setTimeout> | null = null;
+let pendingVolumeCommit: { sourceId: EntityId; volume: number; muted: boolean } | null = null;
+let beforeUnloadAttached = false;
+const VOLUME_COMMIT_DEBOUNCE_MS = 250;
 
 export interface PlaybackState {
   initialized: boolean;
@@ -59,6 +69,7 @@ export interface PlaybackState {
   recentlyPlayed: RecentlyPlayedEntry[];
   currentTrackArtwork: ResolvedArtwork | null;
   devices: AudioDeviceInfo[];
+  lastNonZeroVolume: number;
 
   hydrate: () => Promise<void>;
   applyPlaybackSnapshot: (snapshot: PlaybackCoordinatorSnapshot) => void;
@@ -80,12 +91,16 @@ export interface PlaybackState {
   enqueuePriority: (trackId: EntityId) => Promise<void>;
   removeQueueItem: (queueItemId: EntityId) => Promise<void>;
   reorderQueue: (lane: QueueLane, orderedItemIds: readonly EntityId[]) => Promise<void>;
+  moveQueueItem: (queueItemId: EntityId, targetLane: QueueLane, targetIndex: number) => Promise<void>;
   clearQueue: (lane?: QueueLane) => Promise<void>;
   setShuffle: (enabled: boolean) => Promise<void>;
   setRepeat: (mode: RepeatMode) => Promise<void>;
 
   switchSource: (sourceId: EntityId) => Promise<void>;
   setSourceVolume: (sourceId: EntityId, volume: number, muted?: boolean) => Promise<void>;
+  setVolumeDraft: (percent: number) => void;
+  flushVolume: () => Promise<void>;
+  toggleMute: () => Promise<void>;
 
   refreshHistory: () => Promise<void>;
   refreshCurrentArtwork: (trackId: EntityId | null) => Promise<void>;
@@ -114,6 +129,7 @@ export const usePlaybackStore = create<PlaybackState>((set, get) => ({
   recentlyPlayed: [],
   currentTrackArtwork: null,
   devices: [],
+  lastNonZeroVolume: DEFAULT_VOLUME_LEVEL,
 
   hydrate: async () => {
     const reqId = ++hydrateSeq;
@@ -134,14 +150,75 @@ export const usePlaybackStore = create<PlaybackState>((set, get) => ({
       ]);
       if (reqId !== hydrateSeq) return;
 
+      // Read persisted preferences BEFORE enabling auto-save writes.
+      const storedPrefs = readVolumePrefs();
+      const activeSource = sources.find((s) => s.id === sourceId);
+      const sqliteMode = isSqlitePersistence();
+      const resolvedVolume = sqliteMode
+        ? activeSource
+          ? clampNormalizedVolume(activeSource.volume / 100, DEFAULT_VOLUME_LEVEL)
+          : storedPrefs.volume
+        : activeSource && activeSource.volume !== 100
+          ? clampNormalizedVolume(activeSource.volume / 100, DEFAULT_VOLUME_LEVEL)
+          : storedPrefs.hasStored
+            ? storedPrefs.volume
+            : DEFAULT_VOLUME_LEVEL;
+      const resolvedMuted = sqliteMode
+        ? (activeSource?.muted ?? storedPrefs.muted)
+        : storedPrefs.hasStored
+          ? storedPrefs.muted
+          : (activeSource?.muted ?? false);
+      const resolvedLastNonZero =
+        resolvedVolume > 0
+          ? resolvedVolume
+          : storedPrefs.lastNonZeroVolume > 0
+            ? storedPrefs.lastNonZeroVolume
+            : DEFAULT_VOLUME_LEVEL;
+
+      const resolvedPercent = Math.round(resolvedVolume * 100);
+      // Sync resolved volume/mute to audio backend immediately without auto-playing.
+      let syncedAudio = {
+        ...stateSnap.audio,
+        volume: resolvedVolume,
+        muted: resolvedMuted,
+      };
+      try {
+        const [savedVol, savedMuted] = await playback.setSourceVolume({
+          sourceId,
+          volume: resolvedPercent,
+          muted: resolvedMuted,
+        });
+        syncedAudio = { ...syncedAudio, volume: savedVol / 100, muted: savedMuted };
+        writeVolumePrefs({
+          volume: savedVol / 100,
+          muted: savedMuted,
+          lastNonZeroVolume: savedVol > 0 ? savedVol / 100 : resolvedLastNonZero,
+        });
+      } catch {
+        // Non-fatal during preview/disconnected audio startup.
+      }
+      if (reqId !== hydrateSeq) return;
+
+      if (!beforeUnloadAttached && typeof window !== 'undefined') {
+        beforeUnloadAttached = true;
+        window.addEventListener('beforeunload', () => {
+          void usePlaybackStore.getState().flushVolume();
+        });
+      }
+
       set({
         initialized: true,
         loading: false,
         activeSourceId: sourceId,
-        sources,
+        sources: sources.map((s) =>
+          s.id === sourceId
+            ? { ...s, volume: Math.round(syncedAudio.volume * 100), muted: syncedAudio.muted }
+            : s,
+        ),
         devices,
         queue: stateSnap.queue,
-        audio: stateSnap.audio,
+        audio: syncedAudio,
+        lastNonZeroVolume: resolvedLastNonZero,
         playbackInstanceId: stateSnap.playbackInstanceId,
         accumulatedPlayMs: stateSnap.accumulatedPlayMs,
         playCountedForInstance: stateSnap.playCountedForInstance,
@@ -358,6 +435,22 @@ export const usePlaybackStore = create<PlaybackState>((set, get) => ({
     }
   },
 
+  moveQueueItem: async (queueItemId, targetLane, targetIndex) => {
+    const sourceId = get().activeSourceId;
+    set({ error: null });
+    try {
+      const queue = await getServices().playback.moveQueueItem(
+        queueItemId,
+        targetLane,
+        targetIndex,
+        sourceId,
+      );
+      set({ queue });
+    } catch (err) {
+      set({ error: errorMessage(err, 'Could not move queue item.') });
+    }
+  },
+
   clearQueue: async (lane) => {
     const sourceId = get().activeSourceId;
     set({ error: null });
@@ -414,15 +507,30 @@ export const usePlaybackStore = create<PlaybackState>((set, get) => ({
   },
 
   setSourceVolume: async (sourceId, volume, muted) => {
+    if (volumeDebounceTimer) {
+      clearTimeout(volumeDebounceTimer);
+      volumeDebounceTimer = null;
+    }
+    pendingVolumeCommit = null;
     const clamped = Math.max(0, Math.min(100, Math.round(volume)));
+    const nextMuted = muted ?? get().audio.muted;
+    const nextLastNonZero =
+      clamped > 0 ? clamped / 100 : get().lastNonZeroVolume || DEFAULT_VOLUME_LEVEL;
     set({ error: null });
     try {
       const [savedVol, savedMuted] = await getServices().playback.setSourceVolume({
         sourceId,
         volume: clamped,
-        muted,
+        muted: nextMuted,
+      });
+      const finalLast = savedVol > 0 ? savedVol / 100 : nextLastNonZero;
+      writeVolumePrefs({
+        volume: savedVol / 100,
+        muted: savedMuted,
+        lastNonZeroVolume: finalLast,
       });
       set((state) => ({
+        lastNonZeroVolume: finalLast,
         sources: state.sources.map((s) =>
           s.id === sourceId ? { ...s, volume: savedVol, muted: savedMuted } : s,
         ),
@@ -433,6 +541,55 @@ export const usePlaybackStore = create<PlaybackState>((set, get) => ({
       }));
     } catch (err) {
       set({ error: errorMessage(err, 'Could not update source volume.') });
+    }
+  },
+
+  setVolumeDraft: (percent) => {
+    const sourceId = get().activeSourceId;
+    const clamped = Math.max(0, Math.min(100, Math.round(percent)));
+    const nextMuted = clamped === 0;
+    const nextLastNonZero =
+      clamped > 0 ? clamped / 100 : get().lastNonZeroVolume || DEFAULT_VOLUME_LEVEL;
+    set((state) => ({
+      lastNonZeroVolume: nextLastNonZero,
+      sources: state.sources.map((s) =>
+        s.id === sourceId ? { ...s, volume: clamped, muted: nextMuted } : s,
+      ),
+      audio:
+        sourceId === 'local'
+          ? { ...state.audio, volume: clamped / 100, muted: nextMuted }
+          : state.audio,
+    }));
+    pendingVolumeCommit = { sourceId, volume: clamped, muted: nextMuted };
+    if (volumeDebounceTimer) clearTimeout(volumeDebounceTimer);
+    volumeDebounceTimer = setTimeout(() => {
+      void get().flushVolume();
+    }, VOLUME_COMMIT_DEBOUNCE_MS);
+  },
+
+  flushVolume: async () => {
+    if (volumeDebounceTimer) {
+      clearTimeout(volumeDebounceTimer);
+      volumeDebounceTimer = null;
+    }
+    const pending = pendingVolumeCommit;
+    pendingVolumeCommit = null;
+    if (!pending) return;
+    await get().setSourceVolume(pending.sourceId, pending.volume, pending.muted);
+  },
+
+  toggleMute: async () => {
+    const sourceId = get().activeSourceId;
+    const currentMuted = get().audio.muted;
+    const currentPercent = Math.round(get().audio.volume * 100);
+    if (currentMuted) {
+      const restoreVol =
+        currentPercent > 0
+          ? currentPercent
+          : Math.max(1, Math.round((get().lastNonZeroVolume || DEFAULT_VOLUME_LEVEL) * 100));
+      await get().setSourceVolume(sourceId, restoreVol, false);
+    } else {
+      await get().setSourceVolume(sourceId, currentPercent, true);
     }
   },
 

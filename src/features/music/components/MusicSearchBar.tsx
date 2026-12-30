@@ -1,17 +1,23 @@
 import { useEffect, useState } from 'react';
 import { Loader2, Play, Search, X } from 'lucide-react';
+import { getServices } from '../../../services/index.ts';
 import { useMusicLibraryStore } from '../../../stores/musicLibraryStore.ts';
 import { usePlaybackStore } from '../../../stores/playbackStore.ts';
 import { formatDurationMs, MUSIC_FILE_STATUS_META } from '../musicHelpers.ts';
+import { CollectionMoreMenu, TrackMoreMenu } from './MoreActionsMenu.tsx';
 
 export const MUSIC_SEARCH_DEBOUNCE_MS = 300;
+
+export interface MusicSearchBarProps {
+  onEditMetadata?: (trackId: string) => void;
+}
 
 /**
  * Global Music Search bar with ~300 ms debounce over backend FTS5 search.
  * Shows live matches across tracks, albums, artists, and playlists without
  * duplicating ranking logic in the frontend.
  */
-export function MusicSearchBar() {
+export function MusicSearchBar({ onEditMetadata }: MusicSearchBarProps = {}) {
   const storeQuery = useMusicLibraryStore((s) => s.searchQuery);
   const searchResults = useMusicLibraryStore((s) => s.searchResults);
   const searching = useMusicLibraryStore((s) => s.loading.search);
@@ -129,7 +135,7 @@ export function MusicSearchBar() {
                     {searchResults.tracks.map((track) => {
                       const playable = MUSIC_FILE_STATUS_META[track.fileStatus].playable;
                       return (
-                        <li key={track.id}>
+                        <li key={track.id} className="flex items-center gap-1 rounded-md pr-1 hover:bg-surface-hover">
                           <button
                             type="button"
                             disabled={!playable}
@@ -137,7 +143,7 @@ export function MusicSearchBar() {
                               void selectTrack(track.id, { startPlaying: true });
                               setOpen(false);
                             }}
-                            className="flex w-full items-center justify-between gap-2 rounded-md px-2 py-1.5 text-left text-xs hover:bg-surface-hover disabled:opacity-60"
+                            className="flex min-w-0 flex-1 items-center justify-between gap-2 rounded-md px-2 py-1.5 text-left text-xs disabled:opacity-60"
                           >
                             <span className="flex min-w-0 items-center gap-2">
                               <Play
@@ -157,6 +163,10 @@ export function MusicSearchBar() {
                               {formatDurationMs(track.durationMs)}
                             </span>
                           </button>
+                          <TrackMoreMenu
+                            track={track}
+                            onEditMetadata={onEditMetadata}
+                          />
                         </li>
                       );
                     })}
@@ -169,14 +179,14 @@ export function MusicSearchBar() {
                   <div className="px-2 pb-1 text-[11px] font-semibold text-text-muted">Albums</div>
                   <ul className="m-0 flex list-none flex-col gap-0.5 p-0">
                     {searchResults.albums.map((album) => (
-                      <li key={album.id}>
+                      <li key={album.id} className="flex items-center gap-1 rounded-md pr-1 hover:bg-surface-hover">
                         <button
                           type="button"
                           onClick={() => {
                             setSubView('albums');
                             setOpen(false);
                           }}
-                          className="flex w-full items-center justify-between gap-2 rounded-md px-2 py-1.5 text-left text-xs hover:bg-surface-hover"
+                          className="flex min-w-0 flex-1 items-center justify-between gap-2 rounded-md px-2 py-1.5 text-left text-xs"
                         >
                           <span className="truncate font-medium text-text-primary">
                             {album.title}
@@ -185,6 +195,20 @@ export function MusicSearchBar() {
                             {album.trackCount} {album.trackCount === 1 ? 'track' : 'tracks'}
                           </span>
                         </button>
+                        <CollectionMoreMenu
+                          label={album.title}
+                          loadTracks={async () =>
+                            (
+                              await getServices().music.listTracks({
+                                albumId: album.id,
+                                sortBy: 'title',
+                                sortDir: 'asc',
+                                limit: 200,
+                                offset: 0,
+                              })
+                            ).items
+                          }
+                        />
                       </li>
                     ))}
                   </ul>
@@ -196,14 +220,14 @@ export function MusicSearchBar() {
                   <div className="px-2 pb-1 text-[11px] font-semibold text-text-muted">Artists</div>
                   <ul className="m-0 flex list-none flex-col gap-0.5 p-0">
                     {searchResults.artists.map((artist) => (
-                      <li key={artist.id}>
+                      <li key={artist.id} className="flex items-center gap-1 rounded-md pr-1 hover:bg-surface-hover">
                         <button
                           type="button"
                           onClick={() => {
                             setSubView('artists');
                             setOpen(false);
                           }}
-                          className="flex w-full items-center justify-between gap-2 rounded-md px-2 py-1.5 text-left text-xs hover:bg-surface-hover"
+                          className="flex min-w-0 flex-1 items-center justify-between gap-2 rounded-md px-2 py-1.5 text-left text-xs"
                         >
                           <span className="truncate font-medium text-text-primary">
                             {artist.name}
@@ -212,6 +236,20 @@ export function MusicSearchBar() {
                             {artist.trackCount} {artist.trackCount === 1 ? 'track' : 'tracks'}
                           </span>
                         </button>
+                        <CollectionMoreMenu
+                          label={artist.name}
+                          loadTracks={async () =>
+                            (
+                              await getServices().music.listTracks({
+                                artistId: artist.id,
+                                sortBy: 'title',
+                                sortDir: 'asc',
+                                limit: 200,
+                                offset: 0,
+                              })
+                            ).items
+                          }
+                        />
                       </li>
                     ))}
                   </ul>

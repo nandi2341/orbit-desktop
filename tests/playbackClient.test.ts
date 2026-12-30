@@ -32,6 +32,14 @@ describe('M.4/M.7 playback queue, history, statistics, and runtime IPC client', 
       orderedItemIds: ['mqi-2', 'mqi-1'],
     });
 
+    await client.moveQueueItem('mqi-2', 'priority', 0, 'local');
+    expect(invoker).toHaveBeenCalledWith('playback_move_queue_item', {
+      sourceId: 'local',
+      queueItemId: 'mqi-2',
+      targetLane: 'priority',
+      targetIndex: 0,
+    });
+
     await client.setShuffle(true, 'local');
     expect(invoker).toHaveBeenCalledWith('playback_set_shuffle', {
       sourceId: 'local',

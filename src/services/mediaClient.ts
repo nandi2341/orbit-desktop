@@ -5,6 +5,7 @@ import type {
   ArtworkClearResult,
   BackfillArtworkSummary,
   EntityId,
+  PlaylistArtworkUpdateResult,
   ResolvedArtwork,
   TrackMetadataEditResult,
   TrackMetadataView,
@@ -57,6 +58,11 @@ export interface MediaClient {
     sourceUrl?: string | null;
   }): Promise<ArtistArtworkUpdateResult>;
   clearArtistArtwork(artistId: EntityId): Promise<ArtistArtworkUpdateResult>;
+  setPlaylistArtworkBase64(
+    playlistId: EntityId,
+    imageBase64: string,
+  ): Promise<PlaylistArtworkUpdateResult>;
+  clearPlaylistArtwork(playlistId: EntityId): Promise<PlaylistArtworkUpdateResult>;
 }
 
 async function call<T>(
@@ -112,5 +118,12 @@ export function createMediaClient(
       }),
     clearArtistArtwork: (artistId: EntityId) =>
       call<ArtistArtworkUpdateResult>(invoker, 'media_clear_artist_artwork', { artistId }),
+    setPlaylistArtworkBase64: (playlistId: EntityId, imageBase64: string) =>
+      call<PlaylistArtworkUpdateResult>(invoker, 'media_set_playlist_artwork_base64', {
+        playlistId,
+        imageBase64,
+      }),
+    clearPlaylistArtwork: (playlistId: EntityId) =>
+      call<PlaylistArtworkUpdateResult>(invoker, 'media_clear_playlist_artwork', { playlistId }),
   };
 }

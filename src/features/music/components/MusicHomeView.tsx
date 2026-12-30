@@ -1,9 +1,11 @@
 import { useEffect } from 'react';
-import { ListMusic, Music, Play } from 'lucide-react';
+import { Music, Play } from 'lucide-react';
 import { Button } from '../../../components/ui/index.ts';
 import { useMusicLibraryStore } from '../../../stores/musicLibraryStore.ts';
 import { usePlaybackStore } from '../../../stores/playbackStore.ts';
+import { TrackMoreMenu } from './MoreActionsMenu.tsx';
 import { MusicArtwork } from './MusicArtwork.tsx';
+import { PlaylistArtwork } from './PlaylistArtwork.tsx';
 import { TrackRow } from './TrackRow.tsx';
 
 /**
@@ -110,36 +112,57 @@ export function MusicHomeView({ onEditMetadata }: MusicHomeViewProps = {}) {
           <div className="grid grid-cols-2 gap-3 sm:grid-cols-3 lg:grid-cols-5 xl:grid-cols-6">
             {recentlyPlayed.slice(0, 6).map((entry) => {
               const art = artworkByTrackId[entry.trackId];
+              const existingTrack = tracks.find((t) => t.id === entry.trackId);
+              const menuTrack = existingTrack ?? {
+                id: entry.trackId,
+                title: entry.snapshotTitle,
+                isFavorite: false,
+                fileStatus: 'ready' as const,
+              };
               return (
-                <button
+                <div
                   key={entry.trackId}
-                  type="button"
-                  onClick={() => handlePlayTrack(entry.trackId)}
-                  className="group flex flex-col gap-2 rounded-lg border border-transparent p-2 text-left transition-colors duration-[var(--duration-fast)] hover:border-border-subtle hover:bg-surface-hover focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-focus-ring"
+                  className="group relative flex flex-col gap-2 rounded-lg border border-transparent p-2 text-left transition-colors duration-[var(--duration-fast)] hover:border-border-subtle hover:bg-surface-hover"
                 >
                   <div className="relative w-full">
-                    <MusicArtwork
-                      src={art ? (art.isPlaceholder ? null : art.protocolUrl) : undefined}
-                      alt={`${entry.snapshotTitle} artwork`}
-                      size="card"
-                      variant="album"
-                    />
-                    <span
-                      aria-hidden="true"
-                      className="absolute right-2 bottom-2 flex h-8 w-8 items-center justify-center rounded-pill bg-accent text-text-on-accent opacity-0 shadow-card transition-opacity group-hover:opacity-100 group-focus-visible:opacity-100"
+                    <button
+                      type="button"
+                      onClick={() => handlePlayTrack(entry.trackId)}
+                      aria-label={`Play ${entry.snapshotTitle}`}
+                      className="block w-full overflow-hidden rounded-md text-left focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-focus-ring"
                     >
-                      <Play size={14} strokeWidth={2.2} className="translate-x-[1px]" />
-                    </span>
+                      <MusicArtwork
+                        src={art ? (art.isPlaceholder ? null : art.protocolUrl) : undefined}
+                        alt={`${entry.snapshotTitle} artwork`}
+                        size="card"
+                        variant="album"
+                      />
+                      <span
+                        aria-hidden="true"
+                        className="absolute bottom-2 left-2 flex h-8 w-8 items-center justify-center rounded-pill bg-accent text-text-on-accent opacity-0 shadow-card transition-opacity group-hover:opacity-100 group-focus-within:opacity-100"
+                      >
+                        <Play size={14} strokeWidth={2.2} className="translate-x-[1px]" />
+                      </span>
+                    </button>
+                    <TrackMoreMenu
+                      track={menuTrack}
+                      onEditMetadata={onEditMetadata}
+                      className="absolute right-2 bottom-2 h-7 w-7 rounded-sm border border-border-strong bg-surface text-text-primary shadow-card hover:bg-surface-elevated"
+                    />
                   </div>
-                  <div className="min-w-0">
+                  <button
+                    type="button"
+                    onClick={() => handlePlayTrack(entry.trackId)}
+                    className="min-w-0 text-left focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-focus-ring"
+                  >
                     <div className="truncate text-[13px] font-semibold text-text-primary">
                       {entry.snapshotTitle}
                     </div>
                     <div className="truncate text-xs text-text-secondary">
                       {entry.snapshotArtist || 'Unknown artist'}
                     </div>
-                  </div>
-                </button>
+                  </button>
+                </div>
               );
             })}
           </div>
@@ -169,9 +192,12 @@ export function MusicHomeView({ onEditMetadata }: MusicHomeViewProps = {}) {
                 onClick={() => setSubView('playlists')}
                 className="flex items-center gap-3 rounded-lg border border-border-subtle bg-bg/40 p-2.5 text-left transition-colors duration-[var(--duration-fast)] hover:bg-surface-hover focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-focus-ring"
               >
-                <div className="flex h-11 w-11 shrink-0 items-center justify-center rounded-md border border-border-subtle bg-surface-elevated text-text-muted">
-                  <ListMusic size={18} strokeWidth={1.8} aria-hidden="true" />
-                </div>
+                <PlaylistArtwork
+                  playlistId={playlist.id}
+                  customArtworkCacheKey={playlist.customArtworkCacheKey}
+                  alt={`${playlist.name} artwork`}
+                  size="md"
+                />
                 <div className="min-w-0 flex-1">
                   <div className="truncate text-[13px] font-semibold text-text-primary">
                     {playlist.name}

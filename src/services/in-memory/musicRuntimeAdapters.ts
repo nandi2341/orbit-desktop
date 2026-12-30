@@ -264,6 +264,48 @@ export function createInMemoryPlaybackClient(
       session.updatedAt = clock();
       return structuredClone(session);
     },
+    moveQueueItem: async (queueItemId, targetLane, targetIndex, sourceId) => {
+      const session = getSession(sourceId ?? activeSourceId);
+      const priIdx = session.priorityItems.findIndex((i) => i.id === queueItemId);
+      const regIdx = session.regularItems.findIndex((i) => i.id === queueItemId);
+      const sourceLane: QueueLane | null = priIdx >= 0 ? 'priority' : regIdx >= 0 ? 'regular' : null;
+      if (!sourceLane) throw notFoundError('MusicQueueItem', queueItemId);
+
+      const srcList = sourceLane === 'priority' ? [...session.priorityItems] : [...session.regularItems];
+      const [moved] = srcList.splice(sourceLane === 'priority' ? priIdx : regIdx, 1);
+      const tgtList =
+        sourceLane === targetLane
+          ? srcList
+          : targetLane === 'priority'
+            ? [...session.priorityItems]
+            : [...session.regularItems];
+      const clampedIdx = Math.max(0, Math.min(Math.floor(targetIndex), tgtList.length));
+      moved.lane = targetLane;
+      if (targetLane === 'priority') {
+        moved.shufflePosition = null;
+      }
+      tgtList.splice(clampedIdx, 0, moved);
+
+      const reindex = (list: QueueItem[], lane: QueueLane) => {
+        list.forEach((item, idx) => {
+          if (session.shuffleEnabled && lane === 'regular') {
+            item.shufflePosition = idx;
+          } else {
+            item.originalPosition = idx;
+          }
+        });
+      };
+      if (sourceLane !== targetLane) {
+        reindex(srcList, sourceLane);
+        if (sourceLane === 'priority') session.priorityItems = srcList;
+        else session.regularItems = srcList;
+      }
+      reindex(tgtList, targetLane);
+      if (targetLane === 'priority') session.priorityItems = tgtList;
+      else session.regularItems = tgtList;
+      session.updatedAt = clock();
+      return structuredClone(session);
+    },
     clearQueue: async (lane, sourceId) => {
       const session = getSession(sourceId ?? activeSourceId);
       if (!lane || lane === 'priority') session.priorityItems = [];
@@ -692,6 +734,16 @@ export function createInMemoryMediaClient(musicRepo: MusicRepository): MediaClie
       artworkSource: null,
       artworkAttribution: null,
       artworkSourceUrl: null,
+    }),
+    setPlaylistArtworkBase64: async (playlistId) => ({
+      playlistId,
+      cacheKey: null,
+      protocolUrl: null,
+    }),
+    clearPlaylistArtwork: async (playlistId) => ({
+      playlistId,
+      cacheKey: null,
+      protocolUrl: null,
     }),
   };
 }

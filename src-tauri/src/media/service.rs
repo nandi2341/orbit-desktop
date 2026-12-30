@@ -776,6 +776,42 @@ impl MediaMetadataService {
             artwork_source_url: None,
         })
     }
+
+    /// Stores validated custom playlist artwork (pinned outside 250 MB LRU pruning).
+    pub fn set_playlist_artwork_base64(
+        &self,
+        playlist_id: &str,
+        image_base64: &str,
+    ) -> AppResult<crate::media::models::PlaylistArtworkUpdateResult> {
+        let _slot = self.acquire_job_slot()?;
+        let bytes = decode_base64_bounded(image_base64, MAX_ARTWORK_BYTES)?;
+        let entry = self
+            .cache
+            .store_bytes(&bytes, MusicArtworkSourceKind::Source)?;
+        self.db.database()?.with_conn_mut(|conn| {
+            media_db::set_playlist_artwork_key(conn, playlist_id, Some(&entry.cache_key))
+        })?;
+        Ok(crate::media::models::PlaylistArtworkUpdateResult {
+            playlist_id: playlist_id.to_string(),
+            protocol_url: Some(build_protocol_url(&entry.cache_key)),
+            cache_key: Some(entry.cache_key),
+        })
+    }
+
+    /// Removes custom playlist artwork reference, reverting to 2x2 auto-collage / placeholder.
+    pub fn clear_playlist_artwork(
+        &self,
+        playlist_id: &str,
+    ) -> AppResult<crate::media::models::PlaylistArtworkUpdateResult> {
+        self.db
+            .database()?
+            .with_conn_mut(|conn| media_db::set_playlist_artwork_key(conn, playlist_id, None))?;
+        Ok(crate::media::models::PlaylistArtworkUpdateResult {
+            playlist_id: playlist_id.to_string(),
+            cache_key: None,
+            protocol_url: None,
+        })
+    }
 }
 
 fn resolved_from_entry(
