@@ -4,6 +4,7 @@ pub mod commands;
 pub mod db;
 pub mod error;
 pub mod lyrics;
+pub mod lyrics_commands;
 pub mod media;
 pub mod media_commands;
 pub mod models;
@@ -23,6 +24,7 @@ use tauri::{Emitter, Manager, RunEvent};
 use crate::audio::{AudioEngine, CpalOutputBackend};
 use crate::db::{music, scanner as scanner_db, AppDatabaseState, Database, DATABASE_FILENAME};
 use crate::error::AppError;
+use crate::lyrics::LyricsProviderCoordinator;
 use crate::media::{validate_artwork_cache_key, MediaMetadataService, ARTWORK_PROTOCOL_SCHEME};
 use crate::playback_coordinator::{PlaybackCoordinator, DEFAULT_SOURCE_ID};
 use crate::playback_runtime::PlaybackRuntime;
@@ -96,8 +98,10 @@ pub fn run() {
                 ),
             };
             let media_service = MediaMetadataService::new(db_state.clone(), artwork_dir);
+            let lyrics_coordinator = LyricsProviderCoordinator::default();
             app.manage(db_state.clone());
             app.manage(media_service.clone());
+            app.manage(lyrics_coordinator);
 
             // Recover any leftover 'queued'/'running' scan jobs and load persisted settings.
             let (watcher_enabled, active_source_id) = if let Ok(db) = db_state.database() {
@@ -285,12 +289,23 @@ pub fn run() {
             media_commands::media_fetch_artist_artwork_preview,
             media_commands::media_import_artist_artwork_url,
             media_commands::media_clear_artist_artwork,
+            lyrics_commands::lyrics_list_providers,
+            lyrics_commands::lyrics_get_track,
+            lyrics_commands::lyrics_provider_get_exact,
+            lyrics_commands::lyrics_provider_search,
+            lyrics_commands::lyrics_provider_get_by_id,
+            lyrics_commands::lyrics_provider_cancel,
+            lyrics_commands::lyrics_provider_cancel_track,
+            lyrics_commands::lyrics_apply_provider_candidate,
         ])
         .build(tauri::generate_context!())
         .expect("error while building ORBIT desktop application");
 
     app.run(|app_handle, event| {
         if matches!(event, RunEvent::Exit) {
+            if let Some(lyrics_coord) = app_handle.try_state::<LyricsProviderCoordinator>() {
+                lyrics_coord.cancel_all();
+            }
             if let Some(watcher) = app_handle.try_state::<LibraryWatcherService>() {
                 watcher.shutdown();
             }

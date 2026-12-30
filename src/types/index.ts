@@ -8,10 +8,25 @@ export type {
 } from './audio.ts';
 
 export type {
+  ApplyProviderCandidateResult,
+  LyricsFormat,
+  LyricsInstrumentalEvidence,
+  LyricsLookupQuery,
+  LyricsProvenance,
+  LyricsSourceKind,
+  LyricsStatus,
   LyricsSyncKind,
+  MatchConfidence,
   ParsedLyrics,
   ParsedLyricsLine,
   ParsedLyricsWord,
+  ProviderAvailability,
+  ProviderDescriptor,
+  ProviderErrorKind,
+  ProviderFetchOutcome,
+  ProviderLyricsCandidate,
+  ProviderRequestResult,
+  TrackLyricsRecord,
 } from './lyrics.ts';
 
 export type {
