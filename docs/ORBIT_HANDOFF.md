@@ -1,6 +1,6 @@
 # ORBIT — Technical Handoff
 
-> **Updated:** 2026-12-30 | **Branch:** `main...origin/main` | **HEAD:** `f95dee4` *(sebelum commit docs ini)*  
+> **Updated:** 2026-12-30 | **Branch:** `main...origin/main` | **HEAD:** `e674395` *(sebelum commit docs ini)*
 > **Tagline:** Everything you need, within your orbit. — Local-first Windows 10 productivity desktop app.
 
 ---
@@ -55,15 +55,16 @@ ORBIT/
 | **Phase 5** | SQLite Persistence (`v1`, IPC, backup, themes/settings backend) | **Selesai (backend)** | UI wiring untuk `settings`/`themes`/backup belum dibuat |
 | **Phase 6** | Music Workspace (audio engine, scanner, metadata, artwork, queue) | **Selesai** | `10e2a29` → `8c67a86` (verified Windows + pushed) |
 | **Phase 7** | Lyrics & Music Editor (`M.7.1`–`M.7.6`) | **COMPLETE / CLOSED** | `3e2f904` → `431cf46`; `M.7.6` *Accepted with Documented Limitation* |
-| **Post-P7 Polish** | Music Workspace UX, Playlist Management & Playback Controls | **Selesai (committed)** | `f95dee4` (lihat rincian di bawah) |
+| **Post-P7 Polish** | Music Workspace UX, Playlist Management & Playback Controls | **Selesai (committed)** | `f95dee4` → `e674395` (lihat rincian di bawah) |
 | **Phase 8** | Productivity Suite (Focus & Habits) | **Belum dimulai** | Membutuhkan referensi desain & otorisasi eksplisit |
 | **Phase 9** | Theme Studio | **Belum dimulai** | Backend `themes` table & IPC sudah siap dari Phase 5 |
 | **Phase 10–12** | Cursor Studio / Singularity, Windows Integration, Optimasi & Final QA | **Belum dimulai** | System Monitor (`#/system`) & Floating Widgets (`#/widgets`) masih placeholder |
 
-### Fitur UX & Playback Baru Selesai (`f95dee4`)
+### Fitur UX & Playback Baru Selesai (`f95dee4` & `e674395`)
 - **Orbit Bar:** Vertical & horizontal centering dengan scroll aman di jendela kecil.
 - **MusicSubNav:** Collapsible (`PanelLeftClose`/`PanelLeftOpen`), icon-only + tooltip, tersimpan di `localStorage` (`orbit.music.subSidebarCollapsed`).
-- **Persistent Player:** Toggle-back `Lyrics`/`Queue` dengan `returnRoute`, indikator aktif biru semantik bersih (native `<button>` menghindari bentrok cascade `cn()` tanpa `tailwind-merge`), tooltip shortcut.
+- **Persistent Player:** Toggle-back `Lyrics`/`Queue` dengan `returnRoute`, indikator aktif biru semantik bersih (native `<button>` menghindari bentrok cascade `cn()` tanpa `tailwind-merge`), tooltip shortcut; (`e674395`) **judul lagu** (→ detail Album) dan **nama artis** (→ detail Artist) dapat diklik lintas halaman (terpisah dari label status playback), serta tombol **`⋮` (`TrackMoreMenu`)** di kanan Favorite dengan popover & submenu `Add to playlist` yang otomatis membuka ke atas (`preferredPlacement="top"`).
+- **Navigasi Detail & Sortir Artist (`e674395`):** `musicLibraryStore` menambah `pendingAlbumId`/`pendingArtistId` + `openAlbumById`/`openArtistById` yang dikonsumsi `MusicAlbumsView` & `MusicArtistsView`. Kartu album di detail Artist kini interaktif (`<button>` penuh + sibling `CollectionMoreMenu` `⋮` dengan `stopPropagation()`), label album di tengah `TrackRow` ikut dapat diklik menuju detail Album, dan tersedia kontrol **Sort By terpisah** dengan tie-breaker judul A–Z serta persistensi `localStorage` (`orbit.music.artistDetailSort`): `Albums` (`Year` nilai kosong di akhir, `Title`, `Track count`; default `year desc`) dan `Tracks` (`Title`, `Album`→nomor track→judul, `Duration`, `Date added`; default `title asc`).
 - **Queue & Playlist DnD:** **Pointer Events** penuh (`usePointerReorder` & controller di `MusicQueueView`) untuk WebView2 tanpa mematikan `dragDropEnabled`; cross-lane `Priority ↔ Regular` via command transaksional `playback_move_queue_item` memakai `queue_entry_id` unik; tombol `↑`/`↓`/`×` dipertahankan.
 - **Lyrics & Editor:** Click-to-seek (`Seek locked`/`Seek unlocked`), *Auto-overwrite* terpisah dengan ikon perisai (`ShieldCheck`/`Shield`), scroll penuh sejajar kolom kiri, blok lirik terpusat `max-w-2xl` rata kiri, zoom bulat **`75%–200%` step `5%`** (`A-`/`%`/popover slider+input+reset/`Ctrl+Scroll`, `localStorage` `orbit.music.lyricsFontSize`).
 - **Reusable Menus:** `AddToPlaylistMenu` (indikator centang + tombol sticky `+ Create new playlist`) dan `MoreActionsMenu` berbasis `createPortal` (tanpa clipping) terpasang di `Your Library` (Grid & List dengan `Add to queue` tetap tampil langsung), `Search` (Tracks/Albums/Artists), `Albums`, `Artists`, dan pojok kanan bawah cover `Home`.
@@ -87,22 +88,23 @@ ORBIT/
 
 ## 4. Masalah Diketahui & TODO Terdekat
 
-### Status Tes Terakhir (Commit `f95dee4`)
+### Status Tes Terakhir (Commit `e674395`)
 - `git diff --check`: **PASS** (`0`)
 - `npm run typecheck`: **PASS** (`0` di `app`, `node`, `test`)
 - `$env:CI=''; npm test`: **PASS — 27/27 file, 121/121 tests** *(termasuk `volumePersistence.test.ts`)*
-- `cargo test --manifest-path src-tauri/Cargo.toml`: **PASS — 69/69 tests** *(termasuk `move_queue_item_supports_cross_lane_and_duplicate_entries`)*
+- `npm run build`: **PASS** (`1.84s`; `MusicLyricsView` terpisah `54.88 kB` / gzip `13.40 kB`)
+- `cargo test --manifest-path src-tauri/Cargo.toml`: **PASS — 69/69 tests** *(baseline dari `f95dee4`; tidak ada perubahan `src-tauri/` di `e674395`)*
 
 ### TODO Terdekat
 1. **Manual QA akhir di native Windows WebView2 (sebelum rilis):**
-   - Uji interaktif seluruh fitur `f95dee4` (Pointer Events DnD Queue & Playlist, indikator aktif Lyrics/Queue, `ArtworkLightbox`, custom playlist artwork & auto-collage 2×2, menu `⋮` & `Add to playlist`, font zoom popover + `Ctrl+Scroll`, shortcut keyboard, dan persistensi volume/mute setelah restart).
+   - Uji interaktif seluruh fitur `f95dee4` & `e674395` (Pointer Events DnD Queue & Playlist, indikator aktif Lyrics/Queue, hyperlink judul/artis & menu `⋮` ke atas di `PersistentPlayerBar`, klik kartu album / label album `TrackRow` & sortir terpersisten `orbit.music.artistDetailSort` di detail Artist, `ArtworkLightbox`, custom playlist artwork & auto-collage 2×2, menu `⋮` & `Add to playlist`, font zoom popover + `Ctrl+Scroll`, shortcut keyboard, dan persistensi volume/mute setelah restart).
    - Selesaikan daftar deferred manual QA Phase 7 (4 metode input Lyrics Editor, dark/light theme, `Escape` / focus restore / guard unsaved draft, persistensi lirik round-trip).
 2. **Database produksi lokal masih di `v6`:** `%APPDATA%\com.orbit.desktop\orbit.db` belum dimigrasi saat QA M.7.6; peluncuran pertama build terbaru akan membuat backup otomatis lalu migrasi ke `v7` *(sudah teruji sukses & idempotent di copy terisolasi)*.
 3. **Sinkronisasi dokumentasi (opsional):** `docs/development-roadmap.md` masih menandai Phase 6–7 sebagai *Planned*; perbarui dalam commit docs terpisah bila diperlukan.
 
 ### Keterbatasan yang Diketahui
 - **Vitest `CI=1` quirk:** Di environment dengan `CI=1`, Vitest `5.1.2` gagal dengan `reading 'config'`. Selalu jalankan dengan `$env:CI=''; npm test` di PowerShell.
-- **Ukuran bundle utama:** Warning Vite pre-existing pada `dist/assets/index-*.js` (`847.24 kB` > `500 kB`).
+- **Ukuran bundle utama:** Warning Vite pre-existing pada `dist/assets/index-*.js` (`856.19 kB` > `500 kB`).
 - **Pre-existing `rustfmt` diff:** Beberapa file Phase 5–6 (`migrations.rs`, `media.rs`, `image.rs`, `remote.rs`, `service.rs`) memiliki diff formatting lama; jalankan `rustfmt --check` hanya pada file yang diubah.
 - **`tauri-plugin-dialog` belum terpasang:** Pemilihan file lirik & artwork memakai `<input type="file">` + `FileReader` tanpa menambah izin filesystem.
 - **Git push manual:** Jangan pernah menjalankan `git push` otomatis; commit hanya setelah konfirmasi eksplisit (`"approve dan lanjut"`).
