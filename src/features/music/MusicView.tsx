@@ -1,0 +1,109 @@
+import { useEffect } from 'react';
+import { Card } from '../../components/ui/index.ts';
+import { isSqlitePersistence } from '../../services/registry.ts';
+import { useMusicLibraryStore } from '../../stores/musicLibraryStore.ts';
+import { usePlaybackStore } from '../../stores/playbackStore.ts';
+import { cn } from '../../utils/cn.ts';
+import { MusicHomeView } from './components/MusicHomeView.tsx';
+import { MusicLibraryView } from './components/MusicLibraryView.tsx';
+import { MusicSearchBar } from './components/MusicSearchBar.tsx';
+import { MusicSubNav } from './components/MusicSubNav.tsx';
+import { MUSIC_SUB_NAV_ITEMS } from './musicHelpers.ts';
+
+function UpcomingSubViewPlaceholder({
+  title,
+  milestone,
+}: {
+  title: string;
+  milestone: string;
+}) {
+  return (
+    <Card variant="default" padding="lg" className="flex flex-col items-start gap-2">
+      <h2 className="m-0 text-lg font-semibold text-text-primary">{title}</h2>
+      <p className="m-0 max-w-md text-xs text-text-secondary">
+        This section is scheduled for {milestone}. Use Home or Your Library to browse and play
+        tracks available in your current workspace.
+      </p>
+    </Card>
+  );
+}
+
+/**
+ * Main Music Workspace view inside ORBIT's single window shell.
+ * Hydrates shared playback and library stores once and renders only the active
+ * sub-view so frequent audio position ticks stay isolated inside PersistentPlayerBar.
+ */
+export function MusicView() {
+  const activeSubView = useMusicLibraryStore((s) => s.activeSubView);
+  const libraryInit = useMusicLibraryStore((s) => s.initialized);
+  const hydrateLibrary = useMusicLibraryStore((s) => s.hydrate);
+  const setSubView = useMusicLibraryStore((s) => s.setSubView);
+
+  const playbackInit = usePlaybackStore((s) => s.initialized);
+  const hydratePlayback = usePlaybackStore((s) => s.hydrate);
+  const activeSourceId = usePlaybackStore((s) => s.activeSourceId);
+  const sources = usePlaybackStore((s) => s.sources);
+  const queueCount = usePlaybackStore(
+    (s) => (s.queue?.priorityItems.length ?? 0) + (s.queue?.regularItems.length ?? 0),
+  );
+
+  useEffect(() => {
+    if (!playbackInit) {
+      void hydratePlayback();
+    }
+    if (!libraryInit) {
+      void hydrateLibrary();
+    }
+  }, [playbackInit, libraryInit, hydratePlayback, hydrateLibrary]);
+
+  const activeSource = sources.find((s) => s.id === activeSourceId);
+  const activeSourceLabel = activeSource?.displayName ?? 'Local Library';
+  const modeLabel = isSqlitePersistence() ? 'Local SQLite' : 'In-memory preview';
+  const activeNavMeta = MUSIC_SUB_NAV_ITEMS.find((i) => i.key === activeSubView);
+
+  return (
+    <div className="flex w-full max-w-[1280px] flex-col gap-3">
+      <div className="flex flex-col overflow-hidden rounded-xl border border-border-subtle bg-surface shadow-card md:min-h-[540px] md:flex-row">
+        <MusicSubNav
+          activeSubView={activeSubView}
+          activeSourceLabel={activeSourceLabel}
+          queueCount={queueCount}
+          onSelect={setSubView}
+        />
+
+        <div className="flex min-w-0 flex-1 flex-col">
+          {/* Workspace top search & status strip */}
+          <div className="flex flex-wrap items-center justify-between gap-3 border-b border-border-subtle px-5 py-3">
+            <MusicSearchBar />
+
+            <div className="flex items-center gap-2 text-xs text-text-muted">
+              <span
+                aria-hidden="true"
+                className={cn(
+                  'h-1.5 w-1.5 rounded-pill',
+                  isSqlitePersistence() ? 'bg-ready' : 'bg-info',
+                )}
+              />
+              <span>
+                {activeSourceLabel} · {modeLabel}
+              </span>
+            </div>
+          </div>
+
+          <div className="min-w-0 flex-1 p-5">
+            {activeSubView === 'home' ? (
+              <MusicHomeView />
+            ) : activeSubView === 'library' ? (
+              <MusicLibraryView />
+            ) : (
+              <UpcomingSubViewPlaceholder
+                title={activeNavMeta?.label ?? 'Music Section'}
+                milestone={activeNavMeta?.plannedMilestone ?? 'a future milestone'}
+              />
+            )}
+          </div>
+        </div>
+      </div>
+    </div>
+  );
+}

@@ -1,0 +1,169 @@
+import { Heart, ListPlus, ListStart, Pause, Play } from 'lucide-react';
+import { Badge, Button } from '../../../components/ui/index.ts';
+import type { MusicTrack, ResolvedArtwork } from '../../../types/index.ts';
+import { cn } from '../../../utils/cn.ts';
+import { formatDurationMs, MUSIC_FILE_STATUS_META } from '../musicHelpers.ts';
+import { MusicArtwork } from './MusicArtwork.tsx';
+
+export interface TrackRowProps {
+  track: MusicTrack;
+  artwork?: ResolvedArtwork | null;
+  isCurrent: boolean;
+  isPlaying: boolean;
+  onPlay: (trackId: string) => void;
+  onPlayNext: (trackId: string) => void;
+  onAddToQueue: (trackId: string) => void;
+  onToggleFavorite: (trackId: string) => void;
+}
+
+/**
+ * Reusable library track row aligned with `music-library.jpg`.
+ * Keeps actions limited to verified M.8.1 store operations (zero placebo controls).
+ */
+export function TrackRow({
+  track,
+  artwork,
+  isCurrent,
+  isPlaying,
+  onPlay,
+  onPlayNext,
+  onAddToQueue,
+  onToggleFavorite,
+}: TrackRowProps) {
+  const statusMeta = MUSIC_FILE_STATUS_META[track.fileStatus];
+  const playable = statusMeta.playable;
+  const artSrc = artwork ? (artwork.isPlaceholder ? null : artwork.protocolUrl) : undefined;
+
+  return (
+    <div
+      className={cn(
+        'group grid grid-cols-[minmax(0,1fr)_auto] items-center gap-3 rounded-lg border px-2.5 py-2 transition-colors duration-[var(--duration-fast)] lg:grid-cols-[minmax(0,1.4fr)_minmax(0,0.8fr)_auto]',
+        isCurrent
+          ? 'border-accent-border bg-accent-soft'
+          : 'border-transparent hover:border-border-subtle hover:bg-surface-hover',
+      )}
+    >
+      {/* Left: Play trigger + artwork + title/artist */}
+      <div className="flex min-w-0 items-center gap-3">
+        <button
+          type="button"
+          disabled={!playable}
+          onClick={() => onPlay(track.id)}
+          aria-label={
+            !playable
+              ? `${track.title} cannot be played (${statusMeta.label})`
+              : isCurrent && isPlaying
+                ? `Pause ${track.title}`
+                : `Play ${track.title}`
+          }
+          title={!playable ? statusMeta.description : undefined}
+          className="flex min-w-0 flex-1 items-center gap-3 rounded-md text-left focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-focus-ring disabled:opacity-65"
+        >
+          <div className="relative shrink-0">
+            <MusicArtwork
+              src={artSrc}
+              cacheKey={track.artworkCacheKey}
+              alt=""
+              size="sm"
+            />
+            {playable ? (
+              <span
+                aria-hidden="true"
+                className={cn(
+                  'absolute inset-0 flex items-center justify-center rounded-md bg-bg/70 text-text-primary transition-opacity',
+                  isCurrent ? 'opacity-100' : 'opacity-0 group-hover:opacity-100 group-focus-within:opacity-100',
+                )}
+              >
+                {isCurrent && isPlaying ? (
+                  <Pause size={15} strokeWidth={2.2} />
+                ) : (
+                  <Play size={15} strokeWidth={2.2} className="translate-x-[1px]" />
+                )}
+              </span>
+            ) : null}
+          </div>
+
+          <div className="min-w-0 flex-1">
+            <div className="flex items-center gap-2">
+              <span
+                className={cn(
+                  'truncate text-[13px] font-semibold',
+                  isCurrent ? 'text-accent' : 'text-text-primary',
+                )}
+              >
+                {track.title}
+              </span>
+              {track.fileStatus !== 'ready' ? (
+                <Badge tone={statusMeta.tone} className="shrink-0">
+                  {statusMeta.label}
+                </Badge>
+              ) : null}
+            </div>
+            <div className="truncate text-xs text-text-secondary">
+              {track.artistName || 'Unknown artist'}
+            </div>
+          </div>
+        </button>
+      </div>
+
+      {/* Middle: Album (hidden on narrow windows) */}
+      <div className="hidden min-w-0 truncate text-xs text-text-muted lg:block">
+        {track.albumTitle || 'Unknown album'}
+      </div>
+
+      {/* Right: Favorite, duration, Play Next, Add to Queue */}
+      <div className="flex shrink-0 items-center gap-1">
+        <Button
+          variant="ghost"
+          size="sm"
+          iconOnly
+          onClick={() => onToggleFavorite(track.id)}
+          aria-pressed={track.isFavorite}
+          aria-label={
+            track.isFavorite
+              ? `Remove ${track.title} from favorites`
+              : `Add ${track.title} to favorites`
+          }
+          className={cn('h-7 w-7', track.isFavorite && 'text-danger')}
+        >
+          <Heart
+            size={14}
+            strokeWidth={1.9}
+            fill={track.isFavorite ? 'currentColor' : 'none'}
+            aria-hidden="true"
+          />
+        </Button>
+
+        <span className="w-11 text-right text-xs text-text-muted tabular-nums">
+          {formatDurationMs(track.durationMs)}
+        </span>
+
+        <Button
+          variant="ghost"
+          size="sm"
+          iconOnly
+          disabled={!playable}
+          onClick={() => onPlayNext(track.id)}
+          aria-label={`Play ${track.title} next`}
+          title="Play next (Priority Queue)"
+          className="h-7 w-7"
+        >
+          <ListStart size={14} strokeWidth={1.85} aria-hidden="true" />
+        </Button>
+
+        <Button
+          variant="ghost"
+          size="sm"
+          iconOnly
+          disabled={!playable}
+          onClick={() => onAddToQueue(track.id)}
+          aria-label={`Add ${track.title} to queue`}
+          title="Add to queue"
+          className="h-7 w-7"
+        >
+          <ListPlus size={14} strokeWidth={1.85} aria-hidden="true" />
+        </Button>
+      </div>
+    </div>
+  );
+}

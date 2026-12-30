@@ -4,6 +4,7 @@ import { AnimatePresence, MotionConfig, motion } from 'motion/react';
 import { AppShell, ModulePlaceholder, Sidebar, TopBar } from '../components/layout';
 import { CalendarView } from '../features/calendar';
 import { DashboardView } from '../features/dashboard';
+import { MusicView, PersistentPlayerBar } from '../features/music';
 import { NotesView } from '../features/notes';
 import { OrbitBarView } from '../features/orbit-bar';
 import { TasksView } from '../features/tasks';
@@ -11,6 +12,7 @@ import { useHashRouterSync } from '../hooks/useHashRouterSync.ts';
 import { useMusicEventSync } from '../hooks/useMusicEventSync.ts';
 import { getServices, isSqlitePersistence } from '../services/registry.ts';
 import { useAppStore } from '../stores/appStore.ts';
+import { usePlaybackStore } from '../stores/playbackStore.ts';
 import { useThemeStore } from '../stores/themeStore.ts';
 import { getRouteMeta } from './routes.ts';
 
@@ -25,6 +27,9 @@ export function App() {
 
   const activeRoute = useAppStore((state) => state.activeRoute);
   const mode = useThemeStore((state) => state.mode);
+  const hasActiveTrack = usePlaybackStore(
+    (state) => Boolean(state.queue?.currentTrackId || state.queue?.currentSnapshotTitle),
+  );
   const [databaseError, setDatabaseError] = useState<string | null>(null);
   const sqliteActive = isSqlitePersistence();
   const currentModule = getRouteMeta(activeRoute);
@@ -33,6 +38,8 @@ export function App() {
   const isNotes = currentModule.id === 'notes';
   const isTasks = currentModule.id === 'tasks';
   const isCalendar = currentModule.id === 'calendar';
+  const isMusic = currentModule.id === 'music';
+  const showPlayerBar = isMusic || hasActiveTrack;
 
   useEffect(() => {
     if (!sqliteActive) return;
@@ -70,6 +77,7 @@ export function App() {
       <AppShell
         sidebar={<Sidebar />}
         header={<TopBar />}
+        playerBar={showPlayerBar ? <PersistentPlayerBar /> : undefined}
         footer={
           <>
             <span>
@@ -87,7 +95,9 @@ export function App() {
                       ? `Local-first · Single window · Tasks (${storageLabel})`
                       : isCalendar
                         ? `Local-first · Single window · Calendar (${storageLabel})`
-                        : 'Local-first · Single window · Placeholder module'}
+                        : isMusic
+                          ? `Local-first · Single window · Music (${storageLabel})`
+                          : 'Local-first · Single window · Placeholder module'}
             </span>
           </>
         }
@@ -122,6 +132,8 @@ export function App() {
                 <TasksView />
               ) : isCalendar ? (
                 <CalendarView />
+              ) : isMusic ? (
+                <MusicView />
               ) : (
                 <ModulePlaceholder module={currentModule} />
               )}

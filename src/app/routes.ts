@@ -67,10 +67,10 @@ export const ORBIT_ROUTES: readonly OrbitModuleMeta[] = [
     id: 'music',
     name: 'Music',
     path: '#/music',
-    status: 'planned',
-    group: 'planned',
+    status: 'prototype',
+    group: 'core',
     phase: 'Phase 6',
-    description: 'Playback workspace synchronized with Orbit Bar and Dashboard.',
+    description: 'Local-first music workspace synchronized with persistent playback controls.',
     referenceNote: 'design/reference/06-music/',
   },
   {

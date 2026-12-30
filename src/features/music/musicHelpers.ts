@@ -1,0 +1,167 @@
+import type { BadgeTone } from '../../components/ui/Badge.tsx';
+import { ARTWORK_PROTOCOL_SCHEME } from '../../services/mediaClient.ts';
+import type {
+  AudioPlaybackState,
+  MusicFileStatus,
+  MusicTrackSortBy,
+  MusicViewKey,
+} from '../../types/index.ts';
+
+export interface MusicFileStatusMeta {
+  label: string;
+  tone: BadgeTone;
+  playable: boolean;
+  description: string;
+}
+
+export const MUSIC_FILE_STATUS_META: Record<MusicFileStatus, MusicFileStatusMeta> = {
+  ready: {
+    label: 'Ready',
+    tone: 'ready',
+    playable: true,
+    description: 'File is verified and ready for playback.',
+  },
+  scanning: {
+    label: 'Scanning',
+    tone: 'accent',
+    playable: false,
+    description: 'File is being scanned.',
+  },
+  unsupported: {
+    label: 'Unsupported',
+    tone: 'warning',
+    playable: false,
+    description: 'Format is not supported for playback. Metadata is kept.',
+  },
+  missing: {
+    label: 'Missing',
+    tone: 'danger',
+    playable: false,
+    description: 'File could not be found in its registered folder.',
+  },
+  unavailable: {
+    label: 'Unavailable',
+    tone: 'warning',
+    playable: false,
+    description: 'Registered folder is temporarily unavailable.',
+  },
+  corrupted: {
+    label: 'Corrupted',
+    tone: 'danger',
+    playable: false,
+    description: 'Audio stream could not be decoded.',
+  },
+};
+
+export interface MusicSortOption {
+  value: MusicTrackSortBy;
+  label: string;
+}
+
+export const MUSIC_TRACK_SORT_OPTIONS: readonly MusicSortOption[] = [
+  { value: 'title', label: 'Title' },
+  { value: 'artist', label: 'Artist' },
+  { value: 'album', label: 'Album' },
+  { value: 'duration', label: 'Duration' },
+  { value: 'year', label: 'Year' },
+  { value: 'created_at', label: 'Recently added' },
+];
+
+export interface MusicSubNavItem {
+  key: MusicViewKey;
+  label: string;
+  section: 'primary' | 'footer';
+  availableInM82: boolean;
+  plannedMilestone?: string;
+}
+
+export const MUSIC_SUB_NAV_ITEMS: readonly MusicSubNavItem[] = [
+  { key: 'home', label: 'Home', section: 'primary', availableInM82: true },
+  { key: 'library', label: 'Your Library', section: 'primary', availableInM82: true },
+  {
+    key: 'albums',
+    label: 'Albums',
+    section: 'primary',
+    availableInM82: false,
+    plannedMilestone: 'M.8.3',
+  },
+  {
+    key: 'artists',
+    label: 'Artists',
+    section: 'primary',
+    availableInM82: false,
+    plannedMilestone: 'M.8.3',
+  },
+  {
+    key: 'playlists',
+    label: 'Playlists',
+    section: 'primary',
+    availableInM82: false,
+    plannedMilestone: 'M.8.3',
+  },
+  {
+    key: 'queue',
+    label: 'Queue',
+    section: 'primary',
+    availableInM82: false,
+    plannedMilestone: 'M.8.3',
+  },
+  {
+    key: 'sources',
+    label: 'Sources',
+    section: 'footer',
+    availableInM82: false,
+    plannedMilestone: 'M.8.4',
+  },
+];
+
+export function formatDurationMs(durationMs: number | null | undefined): string {
+  if (durationMs === null || durationMs === undefined || !Number.isFinite(durationMs) || durationMs < 0) {
+    return '--:--';
+  }
+  const totalSeconds = Math.floor(durationMs / 1000);
+  const hours = Math.floor(totalSeconds / 3600);
+  const minutes = Math.floor((totalSeconds % 3600) / 60);
+  const seconds = totalSeconds % 60;
+  const paddedSec = String(seconds).padStart(2, '0');
+  if (hours > 0) {
+    return `${hours}:${String(minutes).padStart(2, '0')}:${paddedSec}`;
+  }
+  return `${minutes}:${paddedSec}`;
+}
+
+export function formatPlaybackStateLabel(state: AudioPlaybackState, disconnected: boolean): string {
+  if (disconnected) return 'Device disconnected';
+  switch (state) {
+    case 'playing':
+      return 'Playing';
+    case 'paused':
+      return 'Paused';
+    case 'loading':
+      return 'Loading';
+    case 'stopped':
+      return 'Stopped';
+    case 'ended':
+      return 'Ended';
+    case 'error':
+      return 'Playback error';
+    case 'idle':
+    default:
+      return 'Ready';
+  }
+}
+
+export function buildArtworkUrl(cacheKey: string | null | undefined): string | null {
+  if (!cacheKey || !/^art_[0-9a-f]{64}$/.test(cacheKey)) {
+    return null;
+  }
+  return `${ARTWORK_PROTOCOL_SCHEME}://localhost/${cacheKey}`;
+}
+
+export function clampSeekMs(positionMs: number, durationMs: number | null | undefined): number {
+  const safe = Number.isFinite(positionMs) ? Math.max(0, positionMs) : 0;
+  if (durationMs && Number.isFinite(durationMs) && durationMs > 0) {
+    return Math.min(safe, durationMs);
+  }
+  return safe;
+}

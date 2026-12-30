@@ -1,0 +1,203 @@
+import { ListMusic, Music, Play } from 'lucide-react';
+import { Button } from '../../../components/ui/index.ts';
+import { useMusicLibraryStore } from '../../../stores/musicLibraryStore.ts';
+import { usePlaybackStore } from '../../../stores/playbackStore.ts';
+import { MusicArtwork } from './MusicArtwork.tsx';
+import { TrackRow } from './TrackRow.tsx';
+
+/**
+ * Music Home overview aligned with `design/reference/06-music/music-home.jpg`.
+ * Displays real persisted data only (Recently Played, Playlists, Favorite Tracks)
+ * with honest empty states guiding users to Your Library (R-17, R-27, R-38).
+ */
+export function MusicHomeView() {
+  const recentlyPlayed = usePlaybackStore((s) => s.recentlyPlayed);
+  const currentTrackId = usePlaybackStore((s) => s.queue?.currentTrackId ?? null);
+  const isPlaying = usePlaybackStore((s) => s.audio.state === 'playing');
+  const selectTrack = usePlaybackStore((s) => s.selectTrack);
+  const togglePlayPause = usePlaybackStore((s) => s.togglePlayPause);
+  const enqueuePriority = usePlaybackStore((s) => s.enqueuePriority);
+  const enqueueRegular = usePlaybackStore((s) => s.enqueueRegular);
+
+  const playlists = useMusicLibraryStore((s) => s.playlists);
+  const tracks = useMusicLibraryStore((s) => s.tracksPage.items);
+  const artworkByTrackId = useMusicLibraryStore((s) => s.artworkByTrackId);
+  const hydrating = useMusicLibraryStore((s) => s.loading.hydrating);
+  const setSubView = useMusicLibraryStore((s) => s.setSubView);
+  const toggleFavorite = useMusicLibraryStore((s) => s.toggleFavorite);
+
+  const favoriteTracks = tracks.filter((t) => t.isFavorite).slice(0, 5);
+  const hasAnyContent =
+    recentlyPlayed.length > 0 || playlists.length > 0 || favoriteTracks.length > 0;
+
+  function handlePlayTrack(trackId: string) {
+    if (currentTrackId === trackId) {
+      void togglePlayPause();
+    } else {
+      void selectTrack(trackId, { startPlaying: true });
+    }
+  }
+
+  if (hydrating && !hasAnyContent) {
+    return (
+      <div role="status" className="py-12 text-center text-sm text-text-muted">
+        Loading your music workspace...
+      </div>
+    );
+  }
+
+  return (
+    <div className="flex flex-col gap-6">
+      <div>
+        <h2 className="m-0 text-xl font-bold tracking-[-0.02em] text-text-primary">Home</h2>
+        <p className="mt-1 mb-0 text-xs text-text-secondary">
+          Recent listening, playlists, and favorite tracks from your local library.
+        </p>
+      </div>
+
+      {!hasAnyContent ? (
+        <div className="flex flex-col items-center justify-center gap-3 rounded-lg border border-border-subtle bg-bg/40 px-6 py-12 text-center">
+          <Music size={28} strokeWidth={1.6} className="text-text-muted" aria-hidden="true" />
+          <div className="max-w-sm">
+            <h3 className="m-0 text-sm font-semibold text-text-primary">
+              No recent listening yet
+            </h3>
+            <p className="mt-1 mb-0 text-xs text-text-secondary">
+              Play a track from Your Library to populate Recently Played here. Folder import and
+              library scanning controls arrive in Sources (M.8.4).
+            </p>
+          </div>
+          <Button variant="primary" size="sm" onClick={() => setSubView('library')}>
+            Open Your Library
+          </Button>
+        </div>
+      ) : null}
+
+      {/* Recently Played */}
+      {recentlyPlayed.length > 0 ? (
+        <section aria-labelledby="music-home-recent-heading" className="flex flex-col gap-3">
+          <div className="flex items-center justify-between gap-2">
+            <h3
+              id="music-home-recent-heading"
+              className="m-0 text-sm font-semibold text-text-primary"
+            >
+              Recently Played
+            </h3>
+            <Button variant="ghost" size="sm" onClick={() => setSubView('library')}>
+              View library
+            </Button>
+          </div>
+
+          <div className="grid grid-cols-2 gap-3 sm:grid-cols-3 lg:grid-cols-5 xl:grid-cols-6">
+            {recentlyPlayed.slice(0, 6).map((entry) => {
+              const art = artworkByTrackId[entry.trackId];
+              return (
+                <button
+                  key={entry.trackId}
+                  type="button"
+                  onClick={() => handlePlayTrack(entry.trackId)}
+                  className="group flex flex-col gap-2 rounded-lg border border-transparent p-2 text-left transition-colors duration-[var(--duration-fast)] hover:border-border-subtle hover:bg-surface-hover focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-focus-ring"
+                >
+                  <div className="relative w-full">
+                    <MusicArtwork
+                      src={art ? (art.isPlaceholder ? null : art.protocolUrl) : undefined}
+                      alt={`${entry.snapshotTitle} artwork`}
+                      size="card"
+                      variant="album"
+                    />
+                    <span
+                      aria-hidden="true"
+                      className="absolute right-2 bottom-2 flex h-8 w-8 items-center justify-center rounded-pill bg-accent text-text-on-accent opacity-0 shadow-card transition-opacity group-hover:opacity-100 group-focus-visible:opacity-100"
+                    >
+                      <Play size={14} strokeWidth={2.2} className="translate-x-[1px]" />
+                    </span>
+                  </div>
+                  <div className="min-w-0">
+                    <div className="truncate text-[13px] font-semibold text-text-primary">
+                      {entry.snapshotTitle}
+                    </div>
+                    <div className="truncate text-xs text-text-secondary">
+                      {entry.snapshotArtist || 'Unknown artist'}
+                    </div>
+                  </div>
+                </button>
+              );
+            })}
+          </div>
+        </section>
+      ) : null}
+
+      {/* Your Playlists */}
+      {playlists.length > 0 ? (
+        <section aria-labelledby="music-home-playlists-heading" className="flex flex-col gap-3">
+          <div className="flex items-center justify-between gap-2">
+            <h3
+              id="music-home-playlists-heading"
+              className="m-0 text-sm font-semibold text-text-primary"
+            >
+              Your Playlists
+            </h3>
+            <Button variant="ghost" size="sm" onClick={() => setSubView('playlists')}>
+              View playlists
+            </Button>
+          </div>
+
+          <div className="grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-3">
+            {playlists.slice(0, 6).map((playlist) => (
+              <button
+                key={playlist.id}
+                type="button"
+                onClick={() => setSubView('playlists')}
+                className="flex items-center gap-3 rounded-lg border border-border-subtle bg-bg/40 p-2.5 text-left transition-colors duration-[var(--duration-fast)] hover:bg-surface-hover focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-focus-ring"
+              >
+                <div className="flex h-11 w-11 shrink-0 items-center justify-center rounded-md border border-border-subtle bg-surface-elevated text-text-muted">
+                  <ListMusic size={18} strokeWidth={1.8} aria-hidden="true" />
+                </div>
+                <div className="min-w-0 flex-1">
+                  <div className="truncate text-[13px] font-semibold text-text-primary">
+                    {playlist.name}
+                  </div>
+                  <div className="text-xs text-text-muted tabular-nums">
+                    {playlist.entryCount} {playlist.entryCount === 1 ? 'track' : 'tracks'}
+                  </div>
+                </div>
+              </button>
+            ))}
+          </div>
+        </section>
+      ) : null}
+
+      {/* Favorite Tracks */}
+      {favoriteTracks.length > 0 ? (
+        <section aria-labelledby="music-home-favorites-heading" className="flex flex-col gap-2">
+          <div className="flex items-center justify-between gap-2">
+            <h3
+              id="music-home-favorites-heading"
+              className="m-0 text-sm font-semibold text-text-primary"
+            >
+              Favorite Tracks
+            </h3>
+            <Button variant="ghost" size="sm" onClick={() => setSubView('library')}>
+              View all
+            </Button>
+          </div>
+          <div className="flex flex-col gap-1">
+            {favoriteTracks.map((track) => (
+              <TrackRow
+                key={track.id}
+                track={track}
+                artwork={artworkByTrackId[track.id]}
+                isCurrent={currentTrackId === track.id}
+                isPlaying={isPlaying}
+                onPlay={handlePlayTrack}
+                onPlayNext={(id) => void enqueuePriority(id)}
+                onAddToQueue={(id) => void enqueueRegular(id)}
+                onToggleFavorite={(id) => void toggleFavorite(id)}
+              />
+            ))}
+          </div>
+        </section>
+      ) : null}
+    </div>
+  );
+}
