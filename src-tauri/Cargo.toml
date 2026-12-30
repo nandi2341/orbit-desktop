@@ -28,6 +28,7 @@ notify = { version = "9.0.1", default-features = false }
 notify-debouncer-full = { version = "0.8.0", default-features = false }
 sha2 = "0.11.3"
 walkdir = "2.5.1"
+roxmltree = { version = "0.21.3", default-features = false }
 
 [profile.dev]
 debug = "line-tables-only"
