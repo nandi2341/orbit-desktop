@@ -82,29 +82,25 @@ export const MUSIC_SUB_NAV_ITEMS: readonly MusicSubNavItem[] = [
     key: 'albums',
     label: 'Albums',
     section: 'primary',
-    availableInM82: false,
-    plannedMilestone: 'M.8.3',
+    availableInM82: true,
   },
   {
     key: 'artists',
     label: 'Artists',
     section: 'primary',
-    availableInM82: false,
-    plannedMilestone: 'M.8.3',
+    availableInM82: true,
   },
   {
     key: 'playlists',
     label: 'Playlists',
     section: 'primary',
-    availableInM82: false,
-    plannedMilestone: 'M.8.3',
+    availableInM82: true,
   },
   {
     key: 'queue',
     label: 'Queue',
     section: 'primary',
-    availableInM82: false,
-    plannedMilestone: 'M.8.3',
+    availableInM82: true,
   },
   {
     key: 'sources',
@@ -164,4 +160,24 @@ export function clampSeekMs(positionMs: number, durationMs: number | null | unde
     return Math.min(safe, durationMs);
   }
   return safe;
+}
+
+export function pluralize(count: number, singular: string, plural?: string): string {
+  return count === 1 ? singular : (plural ?? `${singular}s`);
+}
+
+/**
+ * Pure keyboard/button reorder helper returning a new array with the item at
+ * `index` shifted by `delta` (`-1` up, `1` down). Returns the original items
+ * unchanged when the move would go out of bounds.
+ */
+export function moveItem<T>(items: readonly T[], index: number, delta: -1 | 1): T[] {
+  const target = index + delta;
+  if (index < 0 || index >= items.length || target < 0 || target >= items.length) {
+    return [...items];
+  }
+  const next = [...items];
+  const [moved] = next.splice(index, 1);
+  next.splice(target, 0, moved);
+  return next;
 }

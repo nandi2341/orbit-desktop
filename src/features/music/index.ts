@@ -6,12 +6,19 @@ export { MusicSubNav } from './components/MusicSubNav.tsx';
 export { TrackRow } from './components/TrackRow.tsx';
 export { MusicHomeView } from './components/MusicHomeView.tsx';
 export { MusicLibraryView } from './components/MusicLibraryView.tsx';
+export { MusicAlbumsView } from './components/MusicAlbumsView.tsx';
+export { MusicArtistsView } from './components/MusicArtistsView.tsx';
+export { MusicPlaylistsView } from './components/MusicPlaylistsView.tsx';
+export { MusicQueueView } from './components/MusicQueueView.tsx';
+export { ConfirmDialog } from './components/ConfirmDialog.tsx';
 export {
   buildArtworkUrl,
   clampSeekMs,
   formatDurationMs,
   formatPlaybackStateLabel,
+  moveItem,
   MUSIC_FILE_STATUS_META,
   MUSIC_SUB_NAV_ITEMS,
   MUSIC_TRACK_SORT_OPTIONS,
+  pluralize,
 } from './musicHelpers.ts';

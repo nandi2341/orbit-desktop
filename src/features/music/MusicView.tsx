@@ -4,8 +4,12 @@ import { isSqlitePersistence } from '../../services/registry.ts';
 import { useMusicLibraryStore } from '../../stores/musicLibraryStore.ts';
 import { usePlaybackStore } from '../../stores/playbackStore.ts';
 import { cn } from '../../utils/cn.ts';
+import { MusicAlbumsView } from './components/MusicAlbumsView.tsx';
+import { MusicArtistsView } from './components/MusicArtistsView.tsx';
 import { MusicHomeView } from './components/MusicHomeView.tsx';
 import { MusicLibraryView } from './components/MusicLibraryView.tsx';
+import { MusicPlaylistsView } from './components/MusicPlaylistsView.tsx';
+import { MusicQueueView } from './components/MusicQueueView.tsx';
 import { MusicSearchBar } from './components/MusicSearchBar.tsx';
 import { MusicSubNav } from './components/MusicSubNav.tsx';
 import { MUSIC_SUB_NAV_ITEMS } from './musicHelpers.ts';
@@ -95,6 +99,14 @@ export function MusicView() {
               <MusicHomeView />
             ) : activeSubView === 'library' ? (
               <MusicLibraryView />
+            ) : activeSubView === 'albums' ? (
+              <MusicAlbumsView />
+            ) : activeSubView === 'artists' ? (
+              <MusicArtistsView />
+            ) : activeSubView === 'playlists' ? (
+              <MusicPlaylistsView />
+            ) : activeSubView === 'queue' ? (
+              <MusicQueueView />
             ) : (
               <UpcomingSubViewPlaceholder
                 title={activeNavMeta?.label ?? 'Music Section'}
