@@ -104,6 +104,12 @@ export const MUSIC_SUB_NAV_ITEMS: readonly MusicSubNavItem[] = [
     availableInM82: true,
   },
   {
+    key: 'lyrics',
+    label: 'Lyrics & Editor',
+    section: 'primary',
+    availableInM82: true,
+  },
+  {
     key: 'sources',
     label: 'Sources',
     section: 'footer',

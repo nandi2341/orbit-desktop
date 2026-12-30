@@ -6,6 +6,8 @@ export {
   type MusicUnsubscribe,
 } from './musicEvents.ts';
 
+export { createLyricsClient, type LyricsClient } from './lyricsClient.ts';
+
 export {
   ARTWORK_CACHE_MAX_BYTES,
   ARTWORK_PROTOCOL_SCHEME,

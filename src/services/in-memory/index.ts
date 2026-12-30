@@ -6,6 +6,7 @@ export {
   type IdGenerator,
   type InMemoryAdapterOptions,
 } from './helpers.ts';
+export { createInMemoryLyricsClient } from './lyricsRepository.ts';
 export { createInMemoryMusicRepository } from './musicRepository.ts';
 export {
   createInMemoryAudioClient,

@@ -144,3 +144,54 @@ export interface ApplyProviderCandidateResult {
     | 'ignored_non_persistable';
   record: TrackLyricsRecord | null;
 }
+
+export interface LyricsMetadata {
+  title: string | null;
+  artist: string | null;
+  album: string | null;
+  by: string | null;
+  creatorTool: string | null;
+  creatorVersion: string | null;
+  lengthMs: number | null;
+  offsetMs: number;
+  language: string | null;
+}
+
+export interface ParsedLyricsDocument {
+  format: LyricsFormat;
+  syncKind: LyricsSyncKind;
+  parsed: ParsedLyrics;
+  metadata: LyricsMetadata;
+  warnings: string[];
+}
+
+export interface LocalLyricsResolution {
+  trackId: string;
+  status: LyricsStatus;
+  syncKind: LyricsSyncKind;
+  rawFormat: LyricsFormat | null;
+  sourceKind: LyricsSourceKind;
+  sourceRef: string | null;
+  rawText: string | null;
+  parsed: ParsedLyrics | null;
+  metadata: LyricsMetadata;
+  warnings: string[];
+  statusDetail: string | null;
+}
+
+export interface UpsertTrackLyricsInput {
+  trackId: string;
+  status: LyricsStatus;
+  syncKind: LyricsSyncKind;
+  rawFormat: LyricsFormat | null;
+  sourceKind: LyricsSourceKind;
+  rawText: string | null;
+  parsed: ParsedLyrics | null;
+  language: string | null;
+  offsetMs?: number;
+  userEdited?: boolean;
+  lockAutoOverwrite?: boolean;
+  provenance?: LyricsProvenance;
+  statusDetail: string | null;
+  lastCheckedAt: string | null;
+}

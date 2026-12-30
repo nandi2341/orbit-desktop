@@ -9,15 +9,18 @@ export type {
 
 export type {
   ApplyProviderCandidateResult,
+  LocalLyricsResolution,
   LyricsFormat,
   LyricsInstrumentalEvidence,
   LyricsLookupQuery,
+  LyricsMetadata,
   LyricsProvenance,
   LyricsSourceKind,
   LyricsStatus,
   LyricsSyncKind,
   MatchConfidence,
   ParsedLyrics,
+  ParsedLyricsDocument,
   ParsedLyricsLine,
   ParsedLyricsWord,
   ProviderAvailability,
@@ -27,6 +30,7 @@ export type {
   ProviderLyricsCandidate,
   ProviderRequestResult,
   TrackLyricsRecord,
+  UpsertTrackLyricsInput,
 } from './lyrics.ts';
 
 export type {

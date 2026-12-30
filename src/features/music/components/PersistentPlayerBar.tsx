@@ -1,5 +1,6 @@
 import {
   AlertCircle,
+  AlignLeft,
   Heart,
   ListVideo,
   Pause,
@@ -269,8 +270,23 @@ export function PersistentPlayerBar() {
           <PlayerProgressBar disabled={!hasTrack} />
         </div>
 
-        {/* Right: Queue shortcut & independent source volume */}
+        {/* Right: Lyrics & queue shortcuts & independent source volume */}
         <div className="hidden min-w-0 items-center justify-end gap-2 md:flex">
+          <Button
+            variant="ghost"
+            size="sm"
+            iconOnly
+            onClick={() => {
+              setSubView('lyrics');
+              navigate('music');
+            }}
+            aria-label="Open lyrics and editor"
+            title="Open lyrics and editor"
+            className="h-8 w-8 shrink-0"
+          >
+            <AlignLeft size={15} strokeWidth={1.85} aria-hidden="true" />
+          </Button>
+
           <Button
             variant="ghost"
             size="sm"

@@ -46,14 +46,23 @@ describe('M.8.2 Music Workspace helpers', () => {
     expect(formatPlaybackStateLabel('idle', false)).toBe('Ready');
   });
 
-  it('clamps seek bounds, exposes approved nav items (no Phase 7 lyrics), and 300ms search debounce', () => {
+  it('clamps seek bounds, exposes approved nav items including Phase 7 lyrics, and 300ms search debounce', () => {
     expect(clampSeekMs(-500, 10_000)).toBe(0);
     expect(clampSeekMs(15_000, 10_000)).toBe(10_000);
     expect(clampSeekMs(4_000, 10_000)).toBe(4_000);
     expect(MUSIC_SEARCH_DEBOUNCE_MS).toBe(300);
 
     const navKeys = MUSIC_SUB_NAV_ITEMS.map((i) => i.key);
-    expect(navKeys).toEqual(['home', 'library', 'albums', 'artists', 'playlists', 'queue', 'sources']);
+    expect(navKeys).toEqual([
+      'home',
+      'library',
+      'albums',
+      'artists',
+      'playlists',
+      'queue',
+      'lyrics',
+      'sources',
+    ]);
     expect(MUSIC_TRACK_SORT_OPTIONS.map((s) => s.value)).toEqual([
       'title',
       'artist',

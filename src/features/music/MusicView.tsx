@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react';
+import { lazy, Suspense, useEffect, useState } from 'react';
 import { isSqlitePersistence } from '../../services/registry.ts';
 import { useMusicLibraryStore } from '../../stores/musicLibraryStore.ts';
 import { usePlaybackStore } from '../../stores/playbackStore.ts';
@@ -13,6 +13,10 @@ import { MusicSearchBar } from './components/MusicSearchBar.tsx';
 import { MusicSourcesView } from './components/MusicSourcesView.tsx';
 import { MusicSubNav } from './components/MusicSubNav.tsx';
 import { TrackMetadataModal } from './components/TrackMetadataModal.tsx';
+
+const MusicLyricsView = lazy(() =>
+  import('./components/MusicLyricsView.tsx').then((m) => ({ default: m.MusicLyricsView })),
+);
 
 /**
  * Main Music Workspace view inside ORBIT's single window shell.
@@ -90,6 +94,19 @@ export function MusicView() {
               <MusicPlaylistsView />
             ) : activeSubView === 'queue' ? (
               <MusicQueueView />
+            ) : activeSubView === 'lyrics' ? (
+              <Suspense
+                fallback={
+                  <div
+                    role="status"
+                    className="flex min-h-[320px] items-center justify-center text-sm text-text-muted"
+                  >
+                    Loading Lyrics &amp; Editor...
+                  </div>
+                }
+              >
+                <MusicLyricsView onEditMetadata={setEditingTrackId} />
+              </Suspense>
             ) : (
               <MusicSourcesView />
             )}

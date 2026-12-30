@@ -1,8 +1,10 @@
 import type { ThemeDefinition } from '../types/index.ts';
 import { createAudioEngineClient, type AudioEngineClient } from './audioClient.ts';
+import { createLyricsClient, type LyricsClient } from './lyricsClient.ts';
 import {
   createInMemoryAudioClient,
   createInMemoryCalendarRepository,
+  createInMemoryLyricsClient,
   createInMemoryMediaClient,
   createInMemoryMusicRepository,
   createInMemoryNotesRepository,
@@ -60,6 +62,7 @@ export interface ServiceRegistry {
   readonly audio: AudioEngineClient;
   readonly scanner: ScannerClient;
   readonly media: MediaClient;
+  readonly lyrics: LyricsClient;
   readonly musicEvents: MusicEventBus;
   readonly settings: SettingsRepository;
   readonly themes: ThemesRepository;
@@ -80,6 +83,7 @@ export function createInMemoryServiceRegistry(
   const playback = createInMemoryPlaybackClient(music, audio, musicEvents, adapterOptions.now);
   const scanner = createInMemoryScannerClient(music, musicEvents, adapterOptions.now);
   const media = createInMemoryMediaClient(music);
+  const lyrics = createInMemoryLyricsClient(adapterOptions.now);
   return {
     persistenceMode: 'memory',
     notes: createInMemoryNotesRepository(adapterOptions),
@@ -90,6 +94,7 @@ export function createInMemoryServiceRegistry(
     audio,
     scanner,
     media,
+    lyrics,
     musicEvents,
     settings: createInMemorySettingsRepository(adapterOptions),
     themes: createInMemoryThemesRepository(initialThemes),
@@ -109,6 +114,7 @@ export function createSqliteServiceRegistry(
     audio: createAudioEngineClient(invoker),
     scanner: createScannerClient(invoker),
     media: createMediaClient(invoker),
+    lyrics: createLyricsClient(invoker),
     musicEvents: createTauriMusicEventBus(),
     settings: createSqliteSettingsRepository(invoker),
     themes: createSqliteThemesRepository(invoker),

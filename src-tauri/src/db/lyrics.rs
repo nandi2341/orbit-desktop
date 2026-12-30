@@ -4,7 +4,7 @@ use crate::error::{AppError, AppResult};
 use crate::lyrics::models::{
     validate_lyrics_input, LyricsFormat, LyricsInstrumentalEvidence, LyricsProvenance,
     LyricsSourceKind, LyricsStatus, LyricsSyncKind, LyricsUpsertOutcome, ParsedLyrics,
-    TrackLyricsRecord, UpsertTrackLyricsInput,
+    TrackLyricsRecord, UpsertTrackLyricsInput, MAX_LYRICS_OFFSET_MS, MIN_LYRICS_OFFSET_MS,
 };
 use crate::validation::now_utc_iso;
 
@@ -258,6 +258,39 @@ pub fn apply_lyrics_if_unprotected(
     tx.commit()
         .map_err(|err| AppError::from_sqlite(err, ENTITY))?;
     Ok(LyricsUpsertOutcome::Saved(record))
+}
+
+pub fn set_lyrics_offset(
+    conn: &mut Connection,
+    track_id: &str,
+    offset_ms: i64,
+) -> AppResult<TrackLyricsRecord> {
+    let trimmed = track_id.trim();
+    if trimmed.is_empty() {
+        return Err(AppError::validation(
+            ENTITY,
+            "trackId",
+            "Track ID is required.",
+        ));
+    }
+    if !(MIN_LYRICS_OFFSET_MS..=MAX_LYRICS_OFFSET_MS).contains(&offset_ms) {
+        return Err(AppError::validation(
+            ENTITY,
+            "offsetMs",
+            "Lyrics offset must be between -60000 and 60000 milliseconds.",
+        ));
+    }
+    let now = now_utc_iso();
+    let updated = conn
+        .execute(
+            "UPDATE music_track_lyrics SET offset_ms = ?1, updated_at = ?2 WHERE track_id = ?3",
+            params![offset_ms, now, trimmed],
+        )
+        .map_err(|err| AppError::from_sqlite(err, ENTITY))?;
+    if updated == 0 {
+        return Err(AppError::not_found(ENTITY, trimmed));
+    }
+    get_track_lyrics(conn, trimmed)?.ok_or_else(|| AppError::not_found(ENTITY, trimmed))
 }
 
 pub fn set_lyrics_protection(

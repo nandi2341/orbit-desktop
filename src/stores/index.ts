@@ -6,6 +6,12 @@ export {
   type MusicLibraryState,
 } from './musicLibraryStore.ts';
 export { usePlaybackStore, type PlaybackState } from './playbackStore.ts';
+export {
+  useLyricsStore,
+  type LyricsLoadState,
+  type LyricsSearchState,
+  type LyricsState,
+} from './lyricsStore.ts';
 export { useAppStore } from './appStore.ts';
 export {
   useCalendarStore,

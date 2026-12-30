@@ -1,11 +1,16 @@
+use std::path::Path;
+
 use serde::{Deserialize, Serialize};
 use tauri::State;
 
-use crate::db::{lyrics as lyrics_db, AppDatabaseState};
+use crate::db::{lyrics as lyrics_db, media as media_db, AppDatabaseState};
 use crate::error::{AppError, AppResult};
 use crate::lyrics::{
-    persist_provider_candidate, LyricsLookupQuery, LyricsProviderCoordinator, ProviderDescriptor,
+    parse_lyrics_auto, persist_provider_candidate, resolve_local_lyrics, LyricsFormat,
+    LyricsLookupQuery, LyricsMetadata, LyricsProviderCoordinator, LyricsSourceKind, LyricsStatus,
+    LyricsSyncKind, ParsedLyrics, ParsedLyricsDocument, ProviderDescriptor,
     ProviderLyricsCandidate, ProviderPersistOutcome, ProviderRequestResult, TrackLyricsRecord,
+    UpsertTrackLyricsInput,
 };
 
 async fn run_blocking<T: Send + 'static>(f: impl FnOnce() -> T + Send + 'static) -> AppResult<T> {
@@ -19,6 +24,22 @@ async fn run_blocking<T: Send + 'static>(f: impl FnOnce() -> T + Send + 'static)
 pub struct ApplyProviderCandidateResult {
     pub outcome: String,
     pub record: Option<TrackLyricsRecord>,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
+#[serde(rename_all = "camelCase")]
+pub struct LocalLyricsResolutionDto {
+    pub track_id: String,
+    pub status: LyricsStatus,
+    pub sync_kind: LyricsSyncKind,
+    pub raw_format: Option<LyricsFormat>,
+    pub source_kind: LyricsSourceKind,
+    pub source_ref: Option<String>,
+    pub raw_text: Option<String>,
+    pub parsed: Option<ParsedLyrics>,
+    pub metadata: LyricsMetadata,
+    pub warnings: Vec<String>,
+    pub status_detail: Option<String>,
 }
 
 #[tauri::command]
@@ -38,6 +59,116 @@ pub async fn lyrics_get_track(
         db_state
             .database()?
             .with_conn(|conn| lyrics_db::get_track_lyrics(conn, &track_id))
+    })
+    .await?
+}
+
+#[tauri::command]
+pub async fn lyrics_parse_text(
+    raw_text: String,
+    extension_hint: Option<String>,
+) -> AppResult<ParsedLyricsDocument> {
+    run_blocking(move || {
+        parse_lyrics_auto(&raw_text, extension_hint.as_deref())
+            .map_err(|err| err.to_app_error("MusicTrackLyrics"))
+    })
+    .await?
+}
+
+#[tauri::command]
+pub async fn lyrics_resolve_local(
+    db: State<'_, AppDatabaseState>,
+    track_id: String,
+) -> AppResult<LocalLyricsResolutionDto> {
+    let db_state = db.inner().clone();
+    run_blocking(move || {
+        let primary_path = db_state
+            .database()?
+            .with_conn(|conn| media_db::get_primary_asset_path(conn, &track_id))?;
+        let Some(audio_path) = primary_path else {
+            return Ok(LocalLyricsResolutionDto {
+                track_id,
+                status: LyricsStatus::Unavailable,
+                sync_kind: LyricsSyncKind::None,
+                raw_format: None,
+                source_kind: LyricsSourceKind::Embedded,
+                source_ref: None,
+                raw_text: None,
+                parsed: None,
+                metadata: LyricsMetadata::default(),
+                warnings: Vec::new(),
+                status_detail: Some("No local audio file is linked to this track.".to_string()),
+            });
+        };
+        let resolved = resolve_local_lyrics(&track_id, Path::new(&audio_path));
+        Ok(LocalLyricsResolutionDto {
+            track_id: resolved.track_id,
+            status: resolved.status,
+            sync_kind: resolved.sync_kind,
+            raw_format: resolved.raw_format,
+            source_kind: resolved.source_kind,
+            source_ref: resolved.source_ref,
+            raw_text: resolved.raw_text,
+            parsed: resolved.parsed,
+            metadata: resolved.metadata,
+            warnings: resolved.warnings,
+            status_detail: resolved.status_detail,
+        })
+    })
+    .await?
+}
+
+#[tauri::command]
+pub async fn lyrics_save_local(
+    db: State<'_, AppDatabaseState>,
+    input: UpsertTrackLyricsInput,
+) -> AppResult<TrackLyricsRecord> {
+    let db_state = db.inner().clone();
+    run_blocking(move || {
+        db_state
+            .database()?
+            .with_conn_mut(|conn| lyrics_db::upsert_track_lyrics(conn, &input))
+    })
+    .await?
+}
+
+#[tauri::command]
+pub async fn lyrics_set_offset(
+    db: State<'_, AppDatabaseState>,
+    track_id: String,
+    offset_ms: i64,
+) -> AppResult<TrackLyricsRecord> {
+    let db_state = db.inner().clone();
+    run_blocking(move || {
+        db_state
+            .database()?
+            .with_conn_mut(|conn| lyrics_db::set_lyrics_offset(conn, &track_id, offset_ms))
+    })
+    .await?
+}
+
+#[tauri::command]
+pub async fn lyrics_set_protection(
+    db: State<'_, AppDatabaseState>,
+    track_id: String,
+    lock_auto_overwrite: bool,
+) -> AppResult<TrackLyricsRecord> {
+    let db_state = db.inner().clone();
+    run_blocking(move || {
+        db_state.database()?.with_conn_mut(|conn| {
+            lyrics_db::set_lyrics_protection(conn, &track_id, lock_auto_overwrite)
+        })
+    })
+    .await?
+}
+
+#[tauri::command]
+pub async fn lyrics_delete(db: State<'_, AppDatabaseState>, track_id: String) -> AppResult<bool> {
+    let db_state = db.inner().clone();
+    run_blocking(move || {
+        db_state
+            .database()?
+            .with_conn_mut(|conn| lyrics_db::delete_track_lyrics(conn, &track_id))
     })
     .await?
 }

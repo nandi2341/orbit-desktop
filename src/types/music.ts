@@ -38,6 +38,7 @@ export type MusicViewKey =
   | 'artists'
   | 'playlists'
   | 'queue'
+  | 'lyrics'
   | 'sources';
 
 export type MusicSortDirection = 'asc' | 'desc';

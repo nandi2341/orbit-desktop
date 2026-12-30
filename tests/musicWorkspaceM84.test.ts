@@ -54,7 +54,7 @@ describe('M.8.4 Sources, Folders/Scanner, Duplicates & Track Metadata flows', ()
     expect(formatBytes(5 * 1024 * 1024)).toBe('5.0 MB');
     expect(formatBytes(2 * 1024 * 1024 * 1024)).toBe('2.00 GB');
 
-    expect(MUSIC_SUB_NAV_ITEMS).toHaveLength(7);
+    expect(MUSIC_SUB_NAV_ITEMS).toHaveLength(8);
     for (const item of MUSIC_SUB_NAV_ITEMS) {
       expect(item.availableInM82).toBe(true);
     }
@@ -66,9 +66,9 @@ describe('M.8.4 Sources, Folders/Scanner, Duplicates & Track Metadata flows', ()
       'artists',
       'playlists',
       'queue',
+      'lyrics',
       'sources',
     ]);
-    expect(keys.join(',')).not.toContain('lyrics');
   });
 
   it('isolates source volume/mute and pauses playback without autoplaying when switching sources', async () => {

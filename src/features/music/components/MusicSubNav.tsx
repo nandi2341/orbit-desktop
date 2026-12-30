@@ -1,4 +1,5 @@
 import {
+  AlignLeft,
   Disc3,
   HardDrive,
   Home,
@@ -26,13 +27,14 @@ const VIEW_ICONS: Record<MusicViewKey, LucideIcon> = {
   artists: Users,
   playlists: ListMusic,
   queue: ListVideo,
+  lyrics: AlignLeft,
   sources: HardDrive,
 };
 
 /**
  * Left sub-navigation rail inside the Music Workspace container, aligned with
- * `music-home.jpg` and `music-library.jpg`. All seven Music sub-views are active
- * destinations with no placeholder links (R-24, R-26).
+ * `music-home.jpg` and `music-library.jpg`. All eight Music sub-views are active
+ * destinations with no placeholder links (R-24, R-26, M.7.5).
  */
 export function MusicSubNav({
   activeSubView,
