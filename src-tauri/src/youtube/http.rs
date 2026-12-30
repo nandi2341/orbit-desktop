@@ -424,44 +424,158 @@ pub fn validate_googlevideo_url(
     })
 }
 
-/// Downloads an HTTPS `*.googlevideo.com` audio stream directly to `dest_path` using a bounded
-/// 16 KiB buffer (low RAM footprint, cancellable, enforces `max_bytes` cap).
-/// Sends an explicit HTTP `Range` header because YouTube `gvs 1.0` CDN rejects or stalls
-/// non-ranged full GET requests on `itag=251` `audio/webm` streams.
-pub fn download_https_stream_to_file(
-    raw_url: &str,
+pub const MAX_STREAM_REDIRECTS: usize = 2;
+pub const MAX_TRANSIENT_RETRIES: usize = 1;
+
+/// Outcome of a single low-level HTTP stream download attempt.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum StreamAttemptOutcome {
+    Complete(u64),
+    Redirect(String),
+    Forbidden,
+}
+
+/// Validates a redirect target URL against `*.googlevideo.com` (resolving absolute-path redirects
+/// against the current HTTPS origin when needed). Rejects non-HTTPS, credentials, or off-host hops.
+pub fn resolve_and_validate_stream_redirect(
+    current_url: &str,
+    location: &str,
+    verify_dns: bool,
+) -> YouTubeResult<ValidatedProviderTarget> {
+    let trimmed = location.trim();
+    if trimmed.is_empty() {
+        return Err(YouTubeError::new(
+            YouTubeErrorCode::InvalidResponse,
+            "Redirect response missing Location header.",
+        ));
+    }
+    let next_url = if trimmed.contains("://") {
+        trimmed.to_string()
+    } else if trimmed.starts_with('/') {
+        let after_scheme = current_url.strip_prefix("https://").ok_or_else(|| {
+            YouTubeError::new(
+                YouTubeErrorCode::SecurityRejected,
+                "Current stream URL is not HTTPS.",
+            )
+        })?;
+        let origin_end = after_scheme.find('/').unwrap_or(after_scheme.len());
+        format!("https://{}{}", &after_scheme[..origin_end], trimmed)
+    } else {
+        return Err(YouTubeError::new(
+            YouTubeErrorCode::SecurityRejected,
+            "Unsupported relative redirect Location.",
+        ));
+    };
+    validate_googlevideo_url(&next_url, verify_dns)
+}
+
+/// Executes a bounded-redirect, 1× transient-retry loop using any attempt runner
+/// (enabling deterministic unit testing of redirect limits, off-host rejection, 403, and retries).
+pub fn execute_stream_download_policy(
+    initial_url: &str,
+    verify_dns: bool,
+    token: &CancellationToken,
+    mut attempt_fn: impl FnMut(&ValidatedProviderTarget, &CancellationToken) -> YouTubeResult<StreamAttemptOutcome>,
+) -> YouTubeResult<u64> {
+    let mut target = validate_googlevideo_url(initial_url, verify_dns)?;
+    let mut redirects_used = 0usize;
+    let mut retries_used = 0usize;
+
+    loop {
+        if token.is_cancelled() {
+            return Err(YouTubeError::new(
+                YouTubeErrorCode::Cancelled,
+                "Audio stream download was cancelled.",
+            ));
+        }
+
+        match attempt_fn(&target, token) {
+            Ok(StreamAttemptOutcome::Complete(bytes)) => return Ok(bytes),
+            Ok(StreamAttemptOutcome::Forbidden) => {
+                return Err(YouTubeError::new(
+                    YouTubeErrorCode::Forbidden,
+                    "CDN rejected stream request with HTTP 403.",
+                ));
+            }
+            Ok(StreamAttemptOutcome::Redirect(location)) => {
+                if redirects_used >= MAX_STREAM_REDIRECTS {
+                    return Err(YouTubeError::new(
+                        YouTubeErrorCode::SecurityRejected,
+                        "Audio stream exceeded maximum allowed redirects.",
+                    ));
+                }
+                redirects_used += 1;
+                target = resolve_and_validate_stream_redirect(&target.url, &location, verify_dns)?;
+            }
+            Err(err)
+                if matches!(err.code, YouTubeErrorCode::Network | YouTubeErrorCode::Timeout)
+                    && retries_used < MAX_TRANSIENT_RETRIES
+                    && !token.is_cancelled() =>
+            {
+                retries_used += 1;
+                continue;
+            }
+            Err(err) => return Err(err),
+        }
+    }
+}
+
+fn parse_status_and_location(header_bytes: &[u8]) -> (Option<u16>, Option<String>) {
+    let text = String::from_utf8_lossy(header_bytes);
+    let mut status = None;
+    let mut location = None;
+    for (idx, raw_line) in text.lines().enumerate() {
+        let line = raw_line.trim_end_matches('\r');
+        if idx == 0 {
+            let mut parts = line.split_whitespace();
+            if let Some(proto) = parts.next() {
+                if proto.starts_with("HTTP/") {
+                    status = parts.next().and_then(|s| s.parse::<u16>().ok());
+                }
+            }
+            continue;
+        }
+        if let Some((name, val)) = line.split_once(':') {
+            if name.trim().eq_ignore_ascii_case("location") {
+                let v = val.trim();
+                if !v.is_empty() {
+                    location = Some(v.to_string());
+                }
+            }
+        }
+    }
+    (status, location)
+}
+
+fn download_stream_once(
+    target: &ValidatedProviderTarget,
     dest_path: &Path,
     expected_size_bytes: Option<u64>,
     max_bytes: u64,
     connect_timeout_secs: u32,
     total_timeout_secs: u32,
     token: &CancellationToken,
-) -> YouTubeResult<u64> {
-    if token.is_cancelled() {
-        return Err(YouTubeError::new(
-            YouTubeErrorCode::Cancelled,
-            "Audio stream download was cancelled.",
-        ));
-    }
-
-    let target = validate_googlevideo_url(raw_url, true)?;
-
+) -> YouTubeResult<StreamAttemptOutcome> {
     let range_header = match expected_size_bytes.filter(|&n| n > 0) {
         Some(len) => format!("Range: bytes=0-{}", len - 1),
         None => "Range: bytes=0-".to_string(),
     };
+
+    let header_path = dest_path.with_extension("hdr");
+    let _ = fs::remove_file(&header_path);
 
     let mut cmd = Command::new(curl_executable());
     apply_no_window(&mut cmd);
     cmd.args([
         "--silent",
         "--show-error",
-        "--fail",
         "--max-redirs",
         "0",
         "--proto",
         "=https",
         "--tlsv1.2",
+        "--dump-header",
+        &header_path.to_string_lossy(),
         "--header",
         &range_header,
         "--connect-timeout",
@@ -479,6 +593,7 @@ pub fn download_https_stream_to_file(
     cmd.stderr(Stdio::piped());
 
     let mut file = File::create(dest_path).map_err(|err| {
+        let _ = fs::remove_file(&header_path);
         YouTubeError::with_details(
             YouTubeErrorCode::IoError,
             "Could not create temporary stream cache file.",
@@ -488,6 +603,7 @@ pub fn download_https_stream_to_file(
 
     let mut child = cmd.spawn().map_err(|_| {
         let _ = fs::remove_file(dest_path);
+        let _ = fs::remove_file(&header_path);
         YouTubeError::new(
             YouTubeErrorCode::Network,
             "Could not start system curl client for audio download.",
@@ -500,6 +616,7 @@ pub fn download_https_stream_to_file(
             let _ = child.kill();
             let _ = child.wait();
             let _ = fs::remove_file(dest_path);
+            let _ = fs::remove_file(&header_path);
             return Err(YouTubeError::new(
                 YouTubeErrorCode::Network,
                 "Could not capture curl stdout pipe for audio download.",
@@ -512,6 +629,7 @@ pub fn download_https_stream_to_file(
         let _ = orphan.kill();
         let _ = orphan.wait();
         let _ = fs::remove_file(dest_path);
+        let _ = fs::remove_file(&header_path);
         return Err(YouTubeError::new(
             YouTubeErrorCode::Cancelled,
             "Audio stream download was cancelled.",
@@ -588,6 +706,10 @@ pub fn download_https_stream_to_file(
         None
     };
 
+    let header_bytes = fs::read(&header_path).unwrap_or_default();
+    let _ = fs::remove_file(&header_path);
+    let (status_code, location) = parse_status_and_location(&header_bytes);
+
     if let Some(err) = read_err {
         let _ = fs::remove_file(dest_path);
         return Err(err);
@@ -628,13 +750,66 @@ pub fn download_https_stream_to_file(
         };
     }
 
-    if written == 0 {
-        let _ = fs::remove_file(dest_path);
-        return Err(YouTubeError::new(
-            YouTubeErrorCode::InvalidResponse,
-            "Audio stream download returned zero bytes.",
-        ));
+    match status_code {
+        Some(301 | 302 | 303 | 307 | 308) => {
+            let _ = fs::remove_file(dest_path);
+            let loc = location.ok_or_else(|| {
+                YouTubeError::new(
+                    YouTubeErrorCode::InvalidResponse,
+                    "CDN redirect response missing Location header.",
+                )
+            })?;
+            Ok(StreamAttemptOutcome::Redirect(loc))
+        }
+        Some(403) => {
+            let _ = fs::remove_file(dest_path);
+            Ok(StreamAttemptOutcome::Forbidden)
+        }
+        Some(code) if !(200..300).contains(&code) => {
+            let _ = fs::remove_file(dest_path);
+            Err(YouTubeError::with_details(
+                YouTubeErrorCode::Network,
+                format!("CDN returned HTTP {code} while downloading audio stream."),
+                code.to_string(),
+            ))
+        }
+        _ => {
+            if written == 0 {
+                let _ = fs::remove_file(dest_path);
+                return Err(YouTubeError::new(
+                    YouTubeErrorCode::InvalidResponse,
+                    "Audio stream download returned zero bytes.",
+                ));
+            }
+            Ok(StreamAttemptOutcome::Complete(written))
+        }
     }
+}
 
-    Ok(written)
+/// Downloads an HTTPS `*.googlevideo.com` audio stream directly to `dest_path` using a bounded
+/// 16 KiB buffer (low RAM footprint, cancellable, enforces `max_bytes` cap).
+/// Sends an explicit HTTP `Range` header because YouTube `gvs 1.0` CDN rejects or stalls
+/// non-ranged full GET requests on `itag=251` `audio/webm` streams.
+/// Follows up to `MAX_STREAM_REDIRECTS` (2) strictly validated `*.googlevideo.com` redirects
+/// and performs up to `MAX_TRANSIENT_RETRIES` (1) retry on transient network/timeout errors.
+pub fn download_https_stream_to_file(
+    raw_url: &str,
+    dest_path: &Path,
+    expected_size_bytes: Option<u64>,
+    max_bytes: u64,
+    connect_timeout_secs: u32,
+    total_timeout_secs: u32,
+    token: &CancellationToken,
+) -> YouTubeResult<u64> {
+    execute_stream_download_policy(raw_url, true, token, |target, tok| {
+        download_stream_once(
+            target,
+            dest_path,
+            expected_size_bytes,
+            max_bytes,
+            connect_timeout_secs,
+            total_timeout_secs,
+            tok,
+        )
+    })
 }

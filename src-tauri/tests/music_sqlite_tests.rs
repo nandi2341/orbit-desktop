@@ -54,11 +54,15 @@ fn fresh_v2_migration_seeds_baselines_and_enforces_fts5_rowid_compatibility() {
 
     db.with_conn_mut(|conn| {
         let sources = music::list_sources(conn)?;
-        assert_eq!(sources.len(), 3);
+        assert_eq!(sources.len(), 4);
         assert_eq!(sources[0].id, "local");
         assert!(sources[0].enabled);
-        assert!(!sources[1].enabled); // spotify optional/disabled
+        assert_eq!(sources[1].id, "youtube_music");
+        assert!(!sources[1].enabled); // youtube_music optional/disabled by default
+        assert_eq!(sources[2].id, "windows_media");
         assert!(!sources[2].enabled); // windows_media optional/disabled
+        assert_eq!(sources[3].id, "spotify");
+        assert!(!sources[3].enabled); // spotify deprecated/disabled
 
         let settings = music::get_music_settings(conn)?;
         assert_eq!(settings.active_source_id, "local");

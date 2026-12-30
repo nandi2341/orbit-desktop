@@ -18,6 +18,7 @@ pub mod scanner;
 pub mod scanner_commands;
 pub mod validation;
 pub mod youtube;
+pub mod youtube_commands;
 
 use std::sync::Arc;
 use tauri::{Emitter, Manager, RunEvent};
@@ -30,11 +31,14 @@ use crate::media::{validate_artwork_cache_key, MediaMetadataService, ARTWORK_PRO
 use crate::playback_coordinator::{PlaybackCoordinator, DEFAULT_SOURCE_ID};
 use crate::playback_runtime::PlaybackRuntime;
 use crate::scanner::{LibraryScannerService, LibraryWatcherService, StabilityConfig};
+use crate::youtube::YouTubeMusicService;
+use crate::youtube_commands::YouTubeSearchState;
 
 pub const AUDIO_STATE_EVENT: &str = "orbit://audio-state";
 pub const PLAYBACK_STATE_EVENT: &str = "orbit://playback-state";
 pub const SCAN_PROGRESS_EVENT: &str = "orbit://scan-progress";
 pub const ARTWORK_CACHE_DIRNAME: &str = "artwork_cache";
+pub const STREAM_CACHE_DIRNAME: &str = "stream_cache";
 
 pub fn run() {
     let app = tauri::Builder::default()
@@ -81,28 +85,34 @@ pub fn run() {
                 .expect("valid 404 response")
         })
         .setup(|app| {
-            let (db_state, artwork_dir) = match app.path().app_data_dir() {
+            let (db_state, artwork_dir, stream_cache_dir) = match app.path().app_data_dir() {
                 Ok(app_dir) => {
                     let db_path = app_dir.join(DATABASE_FILENAME);
                     let cache_dir = app_dir.join(ARTWORK_CACHE_DIRNAME);
+                    let st_dir = app_dir.join(STREAM_CACHE_DIRNAME);
                     let db = match Database::open_at(&db_path) {
                         Ok(db) => AppDatabaseState::ready(db),
                         Err(err) => AppDatabaseState::failed(err),
                     };
-                    (db, cache_dir)
+                    (db, cache_dir, st_dir)
                 }
                 Err(_) => (
                     AppDatabaseState::failed(AppError::storage(
                         "Could not resolve the per-user application data directory.",
                     )),
                     std::env::temp_dir().join("orbit_artwork_fallback"),
+                    std::env::temp_dir().join("orbit_stream_cache_fallback"),
                 ),
             };
             let media_service = MediaMetadataService::new(db_state.clone(), artwork_dir);
             let lyrics_coordinator = LyricsProviderCoordinator::default();
+            let youtube_service = YouTubeMusicService::new(&db_state, stream_cache_dir)
+                .map_err(|e| std::io::Error::other(e.message))?;
             app.manage(db_state.clone());
             app.manage(media_service.clone());
             app.manage(lyrics_coordinator);
+            app.manage(youtube_service.clone());
+            app.manage(YouTubeSearchState::default());
 
             // Recover any leftover 'queued'/'running' scan jobs and load persisted settings.
             let (watcher_enabled, active_source_id) = if let Ok(db) = db_state.database() {
@@ -130,7 +140,8 @@ pub fn run() {
                 })),
             );
             let coordinator =
-                PlaybackCoordinator::new(db_state.clone(), Arc::new(audio_engine.clone()));
+                PlaybackCoordinator::new(db_state.clone(), Arc::new(audio_engine.clone()))
+                    .with_youtube(Arc::new(youtube_service));
             let pb_emitter = app.handle().clone();
             let playback_runtime = PlaybackRuntime::spawn(
                 coordinator.clone(),
@@ -307,6 +318,18 @@ pub fn run() {
             lyrics_commands::lyrics_provider_cancel,
             lyrics_commands::lyrics_provider_cancel_track,
             lyrics_commands::lyrics_apply_provider_candidate,
+            youtube_commands::youtube_get_ytdlp_status,
+            youtube_commands::youtube_set_ytdlp_custom_path,
+            youtube_commands::youtube_search_songs,
+            youtube_commands::youtube_cancel_search,
+            youtube_commands::youtube_get_cache_stats,
+            youtube_commands::youtube_clear_cache,
+            youtube_commands::youtube_upsert_track,
+            youtube_commands::youtube_list_saved_tracks,
+            youtube_commands::youtube_get_external_track,
+            youtube_commands::youtube_play_track,
+            youtube_commands::youtube_enqueue_track,
+            youtube_commands::youtube_add_to_playlist,
         ])
         .build(tauri::generate_context!())
         .expect("error while building ORBIT desktop application");
@@ -315,6 +338,12 @@ pub fn run() {
         if matches!(event, RunEvent::Exit) {
             if let Some(lyrics_coord) = app_handle.try_state::<LyricsProviderCoordinator>() {
                 lyrics_coord.cancel_all();
+            }
+            if let Some(yt_search) = app_handle.try_state::<YouTubeSearchState>() {
+                yt_search.cancel();
+            }
+            if let Some(yt_svc) = app_handle.try_state::<YouTubeMusicService>() {
+                yt_svc.shutdown();
             }
             if let Some(watcher) = app_handle.try_state::<LibraryWatcherService>() {
                 watcher.shutdown();

@@ -38,6 +38,7 @@ macro_rules! db_string_enum {
 db_string_enum! {
     pub enum MusicSourceType {
         Local => "local",
+        YoutubeMusic => "youtube_music",
         Spotify => "spotify",
         WindowsMedia => "windows_media",
     }

@@ -56,7 +56,18 @@ fn ensure_session_row(tx: &Transaction<'_>, source_id: &str, now: &str) -> AppRe
     Ok(())
 }
 
-fn map_availability_from_track(in_library: bool, file_status: &str) -> PlaybackItemAvailability {
+fn map_availability_from_track(
+    source_id: &str,
+    in_library: bool,
+    file_status: &str,
+) -> PlaybackItemAvailability {
+    if source_id == "youtube_music" {
+        return if file_status == "ready" {
+            PlaybackItemAvailability::Ready
+        } else {
+            PlaybackItemAvailability::Unavailable
+        };
+    }
     if !in_library {
         return PlaybackItemAvailability::Unavailable;
     }
@@ -79,10 +90,10 @@ fn load_track_snapshot(
     Option<String>,
     PlaybackItemAvailability,
 )> {
-    let row: Option<(String, String, Option<i64>, bool, String, Option<String>)> = tx
+    let row: Option<(String, String, String, Option<i64>, bool, String, Option<String>)> = tx
         .query_row(
             r#"
-            SELECT t.title, t.artist_name, t.duration_ms, t.in_library, t.file_status,
+            SELECT t.source_id, t.title, t.artist_name, t.duration_ms, t.in_library, t.file_status,
                    (SELECT a.file_path FROM music_file_assets a
                     WHERE a.track_id = t.id ORDER BY a.is_primary DESC, a.created_at ASC LIMIT 1)
             FROM music_tracks t
@@ -94,19 +105,20 @@ fn load_track_snapshot(
                     r.get(0)?,
                     r.get(1)?,
                     r.get(2)?,
-                    r.get::<_, i64>(3)? != 0,
-                    r.get(4)?,
+                    r.get(3)?,
+                    r.get::<_, i64>(4)? != 0,
                     r.get(5)?,
+                    r.get(6)?,
                 ))
             },
         )
         .optional()
         .map_err(|err| AppError::from_sqlite(err, TRACK_ENTITY))?;
 
-    let (title, artist, duration_ms, in_library, file_status, file_path) =
+    let (source_id, title, artist, duration_ms, in_library, file_status, file_path) =
         row.ok_or_else(|| AppError::not_found(TRACK_ENTITY, track_id))?;
 
-    let availability = map_availability_from_track(in_library, &file_status);
+    let availability = map_availability_from_track(&source_id, in_library, &file_status);
     Ok((title, artist, duration_ms, file_path, availability))
 }
 

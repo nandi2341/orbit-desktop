@@ -3,17 +3,62 @@ use std::path::PathBuf;
 use std::sync::{Arc, Mutex};
 
 use crate::audio::{AudioEngine, AudioEngineSnapshot, AudioPlaybackState};
-use crate::db::{media as media_db, music, playback, AppDatabaseState};
+use crate::db::{media as media_db, music, playback, youtube as yt_db, AppDatabaseState};
 use crate::error::{AppError, AppResult};
+use crate::lyrics::http::CancellationToken;
 use crate::music_models::{UpdateMusicSettingsInput, UpdateMusicSourcePreferenceInput};
 use crate::playback_models::{
     PlaybackCoordinatorSnapshot, PlaybackEndedReason, PlaybackTransitionResult, QueueLane,
     RepeatMode, RuntimeEventOutcome, SourceSwitchResult,
 };
 use crate::validation::new_id;
+use crate::youtube::{PreparedYouTubeStream, YouTubeMusicService};
 
 pub const DEFAULT_SOURCE_ID: &str = "local";
+pub const YOUTUBE_MUSIC_SOURCE_ID: &str = yt_db::YOUTUBE_MUSIC_SOURCE_ID;
 pub const CHECKPOINT_INTERVAL_MS: u64 = 5_000;
+pub const PRE_RESOLVE_LEAD_MS: u64 = 20_000;
+
+/// Minimal port abstracting `YouTubeMusicService` so coordinator cancellation,
+/// loading state, fallback duration, and pre-resolve can be tested deterministically.
+pub trait YouTubePlaybackPort: Send + Sync {
+    fn begin_active_token(&self) -> CancellationToken;
+    fn cancel_active(&self);
+    fn prepare_track(
+        &self,
+        video_id: &str,
+        duration_hint_ms: Option<u64>,
+        token: &CancellationToken,
+    ) -> AppResult<PreparedYouTubeStream>;
+    fn pre_resolve_next(&self, video_id: String);
+}
+
+impl YouTubePlaybackPort for YouTubeMusicService {
+    fn begin_active_token(&self) -> CancellationToken {
+        self.begin_active_token()
+    }
+
+    fn cancel_active(&self) {
+        self.cancel_active();
+    }
+
+    fn prepare_track(
+        &self,
+        video_id: &str,
+        duration_hint_ms: Option<u64>,
+        token: &CancellationToken,
+    ) -> AppResult<PreparedYouTubeStream> {
+        self.prepare_track_for_playback(video_id, duration_hint_ms, token)
+    }
+
+    fn pre_resolve_next(&self, video_id: String) {
+        self.pre_resolve_next(video_id);
+    }
+}
+
+fn uses_native_audio_engine(source_id: &str) -> bool {
+    source_id == DEFAULT_SOURCE_ID || source_id == YOUTUBE_MUSIC_SOURCE_ID
+}
 
 /// Minimal port abstracting M.3 `AudioEngine` so M.4 Coordinator logic can be
 /// tested deterministically without real audio hardware.
@@ -59,10 +104,12 @@ impl PlaybackAudioPort for AudioEngine {
 
 struct RuntimeState {
     source_id: String,
+    load_generation: u64,
     active_instance_id: Option<String>,
     handled_end_instance_id: Option<String>,
     current_track_id: Option<String>,
     current_file_path: Option<String>,
+    current_duration_ms: Option<u64>,
     is_playing: bool,
     position_ms: u64,
     accumulated_play_ms: u64,
@@ -75,10 +122,12 @@ impl Default for RuntimeState {
     fn default() -> Self {
         Self {
             source_id: DEFAULT_SOURCE_ID.to_string(),
+            load_generation: 0,
             active_instance_id: None,
             handled_end_instance_id: None,
             current_track_id: None,
             current_file_path: None,
+            current_duration_ms: None,
             is_playing: false,
             position_ms: 0,
             accumulated_play_ms: 0,
@@ -93,6 +142,7 @@ impl Default for RuntimeState {
 pub struct PlaybackCoordinator {
     db: AppDatabaseState,
     audio: Arc<dyn PlaybackAudioPort>,
+    youtube: Option<Arc<dyn YouTubePlaybackPort>>,
     runtime: Arc<Mutex<RuntimeState>>,
 }
 
@@ -101,8 +151,104 @@ impl PlaybackCoordinator {
         Self {
             db,
             audio,
+            youtube: None,
             runtime: Arc::new(Mutex::new(RuntimeState::default())),
         }
+    }
+
+    pub fn with_youtube(mut self, youtube: Arc<dyn YouTubePlaybackPort>) -> Self {
+        self.youtube = Some(youtube);
+        self
+    }
+
+    fn bump_load_generation(&self) -> u64 {
+        if let Some(yt) = self.youtube.as_ref() {
+            yt.cancel_active();
+        }
+        self.runtime
+            .lock()
+            .map(|mut rt| {
+                rt.load_generation = rt.load_generation.wrapping_add(1);
+                rt.load_generation
+            })
+            .unwrap_or(0)
+    }
+
+    fn apply_duration_fallback(
+        mut snap: AudioEngineSnapshot,
+        fallback_duration_ms: Option<u64>,
+    ) -> AudioEngineSnapshot {
+        if snap.duration_ms.is_none() {
+            snap.duration_ms = fallback_duration_ms;
+        }
+        if let Some(track) = snap.track.as_mut() {
+            if track.duration_ms.is_none() {
+                track.duration_ms = fallback_duration_ms;
+            }
+        }
+        snap
+    }
+
+    fn resolve_track_media(
+        &self,
+        track_id: &str,
+        file_path_hint: Option<&str>,
+    ) -> AppResult<(String, Option<u64>, u64)> {
+        let external = self
+            .db
+            .database()?
+            .with_conn(|conn| yt_db::get_external_track_by_track_id(conn, track_id))?;
+
+        if let Some(ext) = external {
+            let yt = self.youtube.as_ref().ok_or_else(|| {
+                AppError::file_unavailable(
+                    "YouTubeMusic",
+                    "YouTube Music playback service is not initialized.",
+                )
+            })?;
+            let token = yt.begin_active_token();
+            let gen = self
+                .runtime
+                .lock()
+                .map(|mut rt| {
+                    rt.load_generation = rt.load_generation.wrapping_add(1);
+                    rt.load_generation
+                })
+                .unwrap_or(0);
+            let dur_hint = ext.duration_ms.filter(|&d| d > 0).map(|d| d as u64);
+            let prepared = yt.prepare_track(&ext.video_id, dur_hint, &token)?;
+            let stale = token.is_cancelled()
+                || self
+                    .runtime
+                    .lock()
+                    .map(|rt| rt.load_generation != gen)
+                    .unwrap_or(true);
+            if stale {
+                return Err(AppError::file_unavailable(
+                    "YouTubeStream",
+                    "Audio stream load was superseded by a newer track selection.",
+                ));
+            }
+            let path_str = prepared.file_path.to_string_lossy().to_string();
+            return Ok((path_str, prepared.duration_ms.or(dur_hint), gen));
+        }
+
+        // Local track: cancel any lingering YouTube resolve/download immediately.
+        let gen = self.bump_load_generation();
+        let resolved_path = match file_path_hint.map(str::trim).filter(|s| !s.is_empty()) {
+            Some(p) => p.to_string(),
+            None => self
+                .db
+                .database()?
+                .with_conn(|conn| media_db::get_primary_asset_path(conn, track_id))?
+                .ok_or_else(|| {
+                    AppError::file_unavailable(
+                        "MusicTrack",
+                        "Selected track has no associated local file asset.",
+                    )
+                })?,
+        };
+        Ok((resolved_path, None, gen))
     }
 
     fn begin_new_instance(rt: &mut RuntimeState, track_id: String) -> String {
@@ -150,7 +296,7 @@ impl PlaybackCoordinator {
             .unwrap_or_else(|_| AudioEngineSnapshot::default());
 
         // Apply persisted SQLite volume/mute to CPAL immediately on restore (never autoplay).
-        if source_id == DEFAULT_SOURCE_ID {
+        if uses_native_audio_engine(source_id) {
             if let Ok(sources) = self.db.database()?.with_conn(music::list_sources) {
                 if let Some(src) = sources.into_iter().find(|s| s.id == source_id) {
                     let vol = (src.volume.clamp(0, 100) as f32) / 100.0;
@@ -291,6 +437,7 @@ impl PlaybackCoordinator {
                 .map_err(|_| AppError::storage("Playback coordinator lock unavailable."))?;
             rt.source_id = source_id.to_string();
             rt.current_file_path = Some(file_path.to_string());
+            rt.current_duration_ms = audio_snap.duration_ms;
             rt.position_ms = 0;
             rt.is_playing = start_playing;
             Self::begin_new_instance(&mut rt, track_id.to_string())
@@ -329,9 +476,9 @@ impl PlaybackCoordinator {
         })
     }
 
-    /// Resolves an optional caller-supplied file path, falling back to the track's
-    /// primary `music_file_assets` path in SQLite (prevents stale frontend paths and
-    /// avoids an extra `music_track_get` IPC round-trip per click).
+    /// Resolves an optional caller-supplied file path, falling back to either
+    /// YouTube Music on-demand stream resolution (`StreamUrlCache` -> `yt-dlp` -> `StreamFileCache`)
+    /// or the track's primary local `music_file_assets` path in SQLite.
     pub fn select_track_or_resolve(
         &self,
         source_id: &str,
@@ -340,26 +487,37 @@ impl PlaybackCoordinator {
         file_path: Option<&str>,
         start_playing: bool,
     ) -> AppResult<PlaybackTransitionResult> {
-        let resolved_path = match file_path.map(str::trim).filter(|s| !s.is_empty()) {
-            Some(p) => p.to_string(),
-            None => self
-                .db
-                .database()?
-                .with_conn(|conn| media_db::get_primary_asset_path(conn, track_id))?
-                .ok_or_else(|| {
-                    AppError::file_unavailable(
-                        "MusicTrack",
-                        "Selected track has no associated local file asset.",
-                    )
-                })?,
-        };
-        self.select_track_directly(
+        let (resolved_path, fallback_dur_ms, gen) =
+            self.resolve_track_media(track_id, file_path)?;
+
+        // Guard against race if another track selection arrived while preparing.
+        let is_stale = self
+            .runtime
+            .lock()
+            .map(|rt| rt.load_generation != gen)
+            .unwrap_or(true);
+        if is_stale {
+            return Err(AppError::file_unavailable(
+                "YouTubeStream",
+                "Audio stream load was superseded by a newer track selection.",
+            ));
+        }
+
+        let mut res = self.select_track_directly(
             source_id,
             track_id,
             queue_item_id,
             &resolved_path,
             start_playing,
-        )
+        )?;
+        if let Some(snap) = res.audio.take() {
+            let patched = Self::apply_duration_fallback(snap, fallback_dur_ms);
+            if let Ok(mut rt) = self.runtime.lock() {
+                rt.current_duration_ms = patched.duration_ms;
+            }
+            res.audio = Some(patched);
+        }
+        Ok(res)
     }
 
     pub fn play_current(&self, source_id: &str) -> AppResult<PlaybackCoordinatorSnapshot> {
@@ -430,7 +588,7 @@ impl PlaybackCoordinator {
         delta_ms: u64,
         position_ms: u64,
     ) -> AppResult<bool> {
-        let (inst, total_played, should_checkpoint, is_playing) = {
+        let (inst, total_played, should_checkpoint, is_playing, duration_ms) = {
             let mut rt = self
                 .runtime
                 .lock()
@@ -450,11 +608,41 @@ impl PlaybackCoordinator {
                 rt.accumulated_play_ms,
                 do_cp,
                 rt.is_playing,
+                rt.current_duration_ms,
             )
         };
 
         if !is_playing {
             return Ok(false);
+        }
+
+        // Pre-resolve the next YouTube Music queue track ~15–20s before EOF so transitions feel instant.
+        if let (Some(yt), Some(dur)) = (self.youtube.as_ref(), duration_ms) {
+            let remaining = dur.saturating_sub(position_ms);
+            if dur > PRE_RESOLVE_LEAD_MS && remaining <= PRE_RESOLVE_LEAD_MS {
+                if let Ok(db) = self.db.database() {
+                    if let Ok(q) = db.with_conn(|conn| playback::get_queue_snapshot(conn, source_id))
+                    {
+                        let next_track_id = q
+                            .priority_items
+                            .first()
+                            .and_then(|i| i.track_id.clone())
+                            .or_else(|| {
+                                q.regular_items
+                                    .iter()
+                                    .find(|i| !i.played_in_cycle)
+                                    .and_then(|i| i.track_id.clone())
+                            });
+                        if let Some(next_tid) = next_track_id {
+                            if let Ok(Some(ext)) = db.with_conn(|conn| {
+                                yt_db::get_external_track_by_track_id(conn, &next_tid)
+                            }) {
+                                yt.pre_resolve_next(ext.video_id);
+                            }
+                        }
+                    }
+                }
+            }
         }
 
         let mut counted_now = false;
@@ -501,6 +689,7 @@ impl PlaybackCoordinator {
     }
 
     pub fn stop_current(&self, source_id: &str) -> AppResult<PlaybackCoordinatorSnapshot> {
+        let _ = self.bump_load_generation();
         let _ = self.audio.stop()?;
         let (inst, played_ms) = {
             let mut rt = self
@@ -578,7 +767,8 @@ impl PlaybackCoordinator {
         let mut paused_previous = false;
         let mut save_pos = prev_pos;
         if prev_source_id != target_id {
-            if prev_source_id == DEFAULT_SOURCE_ID {
+            let _ = self.bump_load_generation();
+            if uses_native_audio_engine(&prev_source_id) {
                 if let Ok(snap) = self.audio.pause() {
                     save_pos = snap.position_ms;
                     paused_previous = was_playing;
@@ -613,8 +803,8 @@ impl PlaybackCoordinator {
             )
         })?;
 
-        // Apply independent saved volume when activating local audio output.
-        if target_id == DEFAULT_SOURCE_ID {
+        // Apply independent saved volume when activating native audio output.
+        if uses_native_audio_engine(target_id) {
             let vol = (target_source.volume.clamp(0, 100) as f32) / 100.0;
             let _ = self.audio.set_volume(vol, target_source.muted);
         }
@@ -649,8 +839,8 @@ impl PlaybackCoordinator {
             )
         })?;
 
-        // Only push to the native audio engine if local source is the one being changed.
-        if source_id == DEFAULT_SOURCE_ID {
+        // Push to native audio engine only when changing the currently active native source.
+        if uses_native_audio_engine(source_id) && self.active_source_id() == source_id {
             let norm = (updated.volume.clamp(0, 100) as f32) / 100.0;
             let _ = self.audio.set_volume(norm, updated.muted);
         }
@@ -678,8 +868,8 @@ impl PlaybackCoordinator {
             )
         };
 
-        // Ignore native engine events while a non-local source is selected.
-        if active_source != DEFAULT_SOURCE_ID {
+        // Ignore native engine events while a non-native source (e.g. windows_media/deprecated spotify) is selected.
+        if !uses_native_audio_engine(&active_source) {
             return Ok(RuntimeEventOutcome {
                 transitioned: false,
                 state_changed: false,
@@ -1353,24 +1543,37 @@ impl PlaybackCoordinator {
         if !item.availability.is_playable() {
             return Ok(None);
         }
-        let (Some(track_id), Some(path)) =
-            (item.track_id.as_deref(), item.file_path_snapshot.as_deref())
+        let Some(track_id) = item.track_id.as_deref() else {
+            return Ok(None);
+        };
+        let Ok((path, fallback_dur_ms, gen)) =
+            self.resolve_track_media(track_id, item.file_path_snapshot.as_deref())
         else {
             return Ok(None);
         };
-        let Ok(mut loaded) = self.audio.load_track(path) else {
+        let is_stale = self
+            .runtime
+            .lock()
+            .map(|rt| rt.load_generation != gen)
+            .unwrap_or(true);
+        if is_stale {
+            return Ok(None);
+        }
+        let Ok(mut loaded) = self.audio.load_track(&path) else {
             return Ok(None);
         };
         if should_play {
             loaded = self.audio.play().unwrap_or(loaded);
         }
+        loaded = Self::apply_duration_fallback(loaded, fallback_dur_ms);
 
         let new_inst = {
             let mut rt = self
                 .runtime
                 .lock()
                 .map_err(|_| AppError::storage("Playback coordinator lock unavailable."))?;
-            rt.current_file_path = Some(path.to_string());
+            rt.current_file_path = Some(path.clone());
+            rt.current_duration_ms = loaded.duration_ms;
             rt.position_ms = 0;
             rt.is_playing = should_play;
             Self::begin_new_instance(&mut rt, track_id.to_string())

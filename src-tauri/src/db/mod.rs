@@ -9,6 +9,7 @@ pub mod scanner;
 pub mod settings;
 pub mod tasks;
 pub mod themes;
+pub mod youtube;
 
 use rusqlite::backup::Backup;
 use rusqlite::Connection;

@@ -285,14 +285,14 @@ fn fresh_database_reaches_v7_with_strict_lyrics_table_and_indexes() {
     let dir = TempDbDir::new("fresh-v7");
     let db = Database::open_at(&dir.db_path()).expect("open fresh v7 db");
 
-    assert_eq!(migrations::LATEST_SCHEMA_VERSION, 7);
-    assert_eq!(db.health().schema_version, Some(7));
+    assert_eq!(migrations::LATEST_SCHEMA_VERSION, 8);
+    assert_eq!(db.health().schema_version, Some(migrations::LATEST_SCHEMA_VERSION));
 
     db.with_conn(|conn| {
         let user_version: i64 = conn
             .query_row("PRAGMA user_version", [], |r| r.get(0))
             .unwrap();
-        assert_eq!(user_version, 7);
+        assert_eq!(user_version, migrations::LATEST_SCHEMA_VERSION);
 
         let table_sql: String = conn
             .query_row(
@@ -370,9 +370,12 @@ fn existing_v6_database_migrates_to_v7_with_backup_and_preserves_tracks_rowids_a
         seeded
     };
 
-    // Reopen through normal startup path; must take pre-migration backup and upgrade v6 -> v7.
-    let upgraded = Database::open_at(&db_path).expect("upgrade v6 to v7");
-    assert_eq!(upgraded.health().schema_version, Some(7));
+    // Reopen through normal startup path; must take pre-migration backup and upgrade to latest schema.
+    let upgraded = Database::open_at(&db_path).expect("upgrade v6 to latest");
+    assert_eq!(
+        upgraded.health().schema_version,
+        Some(migrations::LATEST_SCHEMA_VERSION)
+    );
 
     let backup_dir = dir.path.join("backups");
     let backups: Vec<String> = fs::read_dir(&backup_dir)
@@ -382,8 +385,12 @@ fn existing_v6_database_migrates_to_v7_with_backup_and_preserves_tracks_rowids_a
     assert!(
         backups
             .iter()
-            .any(|name| name.starts_with("orbit-pre-migration-v6-to-v7-")),
-        "expected pre-migration v6->v7 backup, found: {backups:?}"
+            .any(|name| name.starts_with(&format!(
+                "orbit-pre-migration-v6-to-v{}-",
+                migrations::LATEST_SCHEMA_VERSION
+            ))),
+        "expected pre-migration v6->v{} backup, found: {backups:?}",
+        migrations::LATEST_SCHEMA_VERSION
     );
 
     upgraded
@@ -412,7 +419,7 @@ fn existing_v6_database_migrates_to_v7_with_backup_and_preserves_tracks_rowids_a
             let ver: i64 = conn
                 .query_row("PRAGMA user_version", [], |r| r.get(0))
                 .unwrap();
-            assert_eq!(ver, 7);
+            assert_eq!(ver, migrations::LATEST_SCHEMA_VERSION);
             Ok(())
         })
         .unwrap();
@@ -422,7 +429,7 @@ fn existing_v6_database_migrates_to_v7_with_backup_and_preserves_tracks_rowids_a
         .with_conn_mut(|conn| {
             lyrics::upsert_track_lyrics(conn, &sample_available_input(&track_id))?;
             let ver = migrations::run_migrations(conn)?;
-            assert_eq!(ver, 7);
+            assert_eq!(ver, migrations::LATEST_SCHEMA_VERSION);
             let fetched = lyrics::get_track_lyrics(conn, &track_id)?.expect("lyrics preserved");
             assert_eq!(fetched.status, LyricsStatus::Available);
             Ok(())
@@ -438,7 +445,7 @@ fn failed_v7_migration_rolls_back_without_partial_schema() {
 
     db.with_conn_mut(|conn| {
         conn.execute_batch(
-            "DROP TABLE music_track_lyrics; DELETE FROM schema_migrations WHERE version = 7; PRAGMA user_version = 6;",
+            "DROP TABLE music_track_lyrics; DELETE FROM schema_migrations WHERE version >= 7; PRAGMA user_version = 6;",
         )
         .unwrap();
 

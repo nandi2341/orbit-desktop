@@ -152,6 +152,12 @@ impl StreamUrlCache {
         self.len() == 0
     }
 
+    pub fn remove(&self, video_id: &str) {
+        if let Ok(mut guard) = self.entries.lock() {
+            guard.remove(video_id);
+        }
+    }
+
     pub fn clear(&self) {
         if let Ok(mut guard) = self.entries.lock() {
             guard.clear();
@@ -223,7 +229,7 @@ pub fn parse_ytdlp_print_output(
 /// On-demand audio stream resolver backed by `yt-dlp` and a short-TTL in-memory cache.
 pub struct YouTubeStreamResolver {
     cache: StreamUrlCache,
-    explicit_executable: Option<PathBuf>,
+    explicit_executable: Mutex<Option<PathBuf>>,
     format_selector: String,
     timeout: Duration,
 }
@@ -238,15 +244,25 @@ impl YouTubeStreamResolver {
     pub fn new() -> Self {
         Self {
             cache: StreamUrlCache::default(),
-            explicit_executable: None,
+            explicit_executable: Mutex::new(None),
             format_selector: DEFAULT_FORMAT_SELECTOR.to_string(),
             timeout: Duration::from_secs(DEFAULT_RESOLVE_TIMEOUT_SECS),
         }
     }
 
-    pub fn with_executable(mut self, path: PathBuf) -> Self {
-        self.explicit_executable = Some(path);
+    pub fn with_executable(self, path: PathBuf) -> Self {
+        self.set_custom_executable(Some(path));
         self
+    }
+
+    pub fn set_custom_executable(&self, path: Option<PathBuf>) {
+        if let Ok(mut guard) = self.explicit_executable.lock() {
+            *guard = path;
+        }
+    }
+
+    pub fn custom_executable(&self) -> Option<PathBuf> {
+        self.explicit_executable.lock().ok().and_then(|g| g.clone())
     }
 
     pub fn with_timeout(mut self, timeout: Duration) -> Self {
@@ -258,10 +274,68 @@ impl YouTubeStreamResolver {
         &self.cache
     }
 
-    fn resolve_executable(&self) -> YouTubeResult<PathBuf> {
-        if let Some(ref p) = self.explicit_executable {
+    pub fn invalidate(&self, video_id: &str) {
+        self.cache.remove(video_id);
+    }
+
+    /// Detects `yt-dlp` (custom path if configured, otherwise `PATH`) and runs `--version`
+    /// directly without a shell (`Command::new(path).arg("--version")`).
+    pub fn probe_status(&self) -> crate::youtube::models::YtdlpStatus {
+        let custom = self.custom_executable();
+        let (exe_result, source) = if let Some(ref p) = custom {
             if p.is_file() {
-                return Ok(p.clone());
+                (Ok(p.clone()), Some("custom".to_string()))
+            } else {
+                (Err(YouTubeError::ytdlp_not_found()), None)
+            }
+        } else {
+            match detect_ytdlp_executable() {
+                Ok(p) => (Ok(p), Some("path".to_string())),
+                Err(e) => (Err(e), None),
+            }
+        };
+
+        let custom_str = custom.map(|p| p.to_string_lossy().to_string());
+        match exe_result {
+            Ok(exe) => {
+                let mut cmd = Command::new(&exe);
+                apply_no_window(&mut cmd);
+                cmd.arg("--version");
+                cmd.stdin(Stdio::null());
+                cmd.stdout(Stdio::piped());
+                cmd.stderr(Stdio::null());
+                let version = cmd.output().ok().and_then(|out| {
+                    if out.status.success() {
+                        let s = String::from_utf8_lossy(&out.stdout).trim().to_string();
+                        (!s.is_empty()).then_some(s)
+                    } else {
+                        None
+                    }
+                });
+                crate::youtube::models::YtdlpStatus {
+                    available: true,
+                    source,
+                    version,
+                    custom_path: custom_str,
+                    error_code: None,
+                    error_message: None,
+                }
+            }
+            Err(err) => crate::youtube::models::YtdlpStatus {
+                available: false,
+                source: None,
+                version: None,
+                custom_path: custom_str,
+                error_code: Some(err.code.as_str().to_string()),
+                error_message: Some(err.message),
+            },
+        }
+    }
+
+    fn resolve_executable(&self) -> YouTubeResult<PathBuf> {
+        if let Some(p) = self.custom_executable() {
+            if p.is_file() {
+                return Ok(p);
             }
             return Err(YouTubeError::ytdlp_not_found());
         }

@@ -5,7 +5,7 @@ use std::collections::HashSet;
 use crate::error::{AppError, AppResult};
 use crate::validation::now_utc_iso;
 
-pub const LATEST_SCHEMA_VERSION: i64 = 7;
+pub const LATEST_SCHEMA_VERSION: i64 = 8;
 
 struct Migration {
     version: i64,
@@ -775,6 +775,77 @@ CREATE INDEX IF NOT EXISTS idx_music_track_lyrics_protected
     WHERE user_edited = 1 OR lock_auto_overwrite = 1;
 "#,
     },
+    Migration {
+        version: 8,
+        name: "008_youtube_music_sources_and_external_tracks",
+        sql: r#"
+CREATE TABLE music_sources_v8 (
+    id TEXT PRIMARY KEY NOT NULL CHECK (length(trim(id)) > 0),
+    source_type TEXT NOT NULL CHECK (source_type IN ('local', 'youtube_music', 'spotify', 'windows_media')),
+    display_name TEXT NOT NULL CHECK (length(trim(display_name)) > 0),
+    enabled INTEGER NOT NULL DEFAULT 0 CHECK (enabled IN (0, 1)),
+    status TEXT NOT NULL DEFAULT 'disconnected'
+        CHECK (status IN ('ready', 'connected', 'disconnected', 'unavailable', 'error')),
+    last_error TEXT NULL,
+    created_at TEXT NOT NULL,
+    updated_at TEXT NOT NULL,
+    artwork_cache_key TEXT NULL
+) STRICT;
+
+INSERT INTO music_sources_v8 (id, source_type, display_name, enabled, status, last_error, created_at, updated_at, artwork_cache_key)
+SELECT
+    id,
+    source_type,
+    display_name,
+    CASE WHEN id = 'spotify' THEN 0 ELSE enabled END,
+    CASE WHEN id = 'spotify' THEN 'unavailable' ELSE status END,
+    CASE
+        WHEN id = 'spotify' AND last_error IS NULL THEN 'Deprecated: replaced by YouTube Music.'
+        ELSE last_error
+    END,
+    created_at,
+    updated_at,
+    artwork_cache_key
+FROM music_sources;
+
+DROP TABLE music_sources;
+ALTER TABLE music_sources_v8 RENAME TO music_sources;
+
+CREATE UNIQUE INDEX IF NOT EXISTS idx_music_sources_type
+    ON music_sources (source_type);
+
+-- Dedicated 1:1 external track metadata table keeping YouTube Music strictly isolated
+-- from local library folders, file assets, and scanner/watcher workflows.
+-- Stream URLs (*.googlevideo.com) and stream_cache temp paths are strictly forbidden.
+CREATE TABLE IF NOT EXISTS music_external_tracks (
+    track_id TEXT PRIMARY KEY NOT NULL
+        REFERENCES music_tracks(id) ON DELETE CASCADE,
+    provider TEXT NOT NULL CHECK (provider IN ('youtube_music')),
+    external_id TEXT NOT NULL CHECK (length(trim(external_id)) = 11),
+    thumbnail_url TEXT NULL CHECK (
+        thumbnail_url IS NULL
+        OR (
+            thumbnail_url LIKE 'https://%'
+            AND lower(thumbnail_url) NOT LIKE '%googlevideo.com%'
+            AND lower(thumbnail_url) NOT LIKE '%stream_cache%'
+        )
+    ),
+    artwork_cache_key TEXT NULL,
+    created_at TEXT NOT NULL,
+    updated_at TEXT NOT NULL,
+    UNIQUE (provider, external_id)
+) STRICT;
+
+CREATE INDEX IF NOT EXISTS idx_music_external_tracks_provider
+    ON music_external_tracks (provider, created_at DESC);
+
+CREATE TABLE IF NOT EXISTS music_youtube_settings (
+    id INTEGER PRIMARY KEY NOT NULL CHECK (id = 1),
+    ytdlp_custom_path TEXT NULL,
+    updated_at TEXT NOT NULL
+) STRICT;
+"#,
+    },
 ];
 
 pub fn ensure_migrations_table(conn: &Connection) -> AppResult<()> {
@@ -880,7 +951,7 @@ fn seed_baseline_config_rows(tx: &Transaction<'_>, timestamp: &str) -> AppResult
     Ok(())
 }
 
-fn seed_music_baseline_rows(tx: &Transaction<'_>, timestamp: &str) -> AppResult<()> {
+fn seed_music_baseline_rows_v2(tx: &Transaction<'_>, timestamp: &str) -> AppResult<()> {
     let sources = [
         ("local", "local", "ORBIT Local Audio Library", 1_i64, "ready"),
         ("spotify", "spotify", "Spotify", 0_i64, "disconnected"),
@@ -949,8 +1020,104 @@ fn seed_music_baseline_rows(tx: &Transaction<'_>, timestamp: &str) -> AppResult<
     Ok(())
 }
 
-fn seed_music_playback_baseline_rows(tx: &Transaction<'_>, timestamp: &str) -> AppResult<()> {
+fn seed_music_playback_baseline_rows_v3(tx: &Transaction<'_>, timestamp: &str) -> AppResult<()> {
     for source_id in ["local", "spotify", "windows_media"] {
+        tx.execute(
+            r#"
+            INSERT OR IGNORE INTO music_queue_sessions
+                (source_id, current_queue_item_id, current_track_id, current_snapshot_title,
+                 current_snapshot_artist, current_snapshot_duration_ms, position_ms,
+                 shuffle_enabled, repeat_mode, cycle_generation, history_pointer_id, updated_at)
+            VALUES (?1, NULL, NULL, NULL, '', NULL, 0, 0, 'off', 0, NULL, ?2)
+            "#,
+            params![source_id, timestamp],
+        )
+        .map_err(|err| AppError::from_sqlite(err, "music_queue_sessions seed"))?;
+    }
+    Ok(())
+}
+
+fn seed_music_baseline_rows(tx: &Transaction<'_>, timestamp: &str) -> AppResult<()> {
+    let sources = [
+        ("local", "local", "ORBIT Local Audio Library", 1_i64, "ready"),
+        ("youtube_music", "youtube_music", "YouTube Music", 0_i64, "disconnected"),
+        ("spotify", "spotify", "Spotify (Deprecated)", 0_i64, "unavailable"),
+        (
+            "windows_media",
+            "windows_media",
+            "Windows Media Session",
+            0_i64,
+            "unavailable",
+        ),
+    ];
+
+    for (id, source_type, display_name, enabled, status) in sources {
+        tx.execute(
+            r#"
+            INSERT OR IGNORE INTO music_sources
+                (id, source_type, display_name, enabled, status, last_error, created_at, updated_at)
+            VALUES (?1, ?2, ?3, ?4, ?5, NULL, ?6, ?7)
+            "#,
+            params![id, source_type, display_name, enabled, status, timestamp, timestamp],
+        )
+        .map_err(|err| AppError::from_sqlite(err, "music_sources seed"))?;
+
+        tx.execute(
+            r#"
+            INSERT OR IGNORE INTO music_source_preferences (source_id, volume, muted, updated_at)
+            VALUES (?1, 100, 0, ?2)
+            "#,
+            params![id, timestamp],
+        )
+        .map_err(|err| AppError::from_sqlite(err, "music_source_preferences seed"))?;
+    }
+
+    tx.execute(
+        r#"
+        INSERT OR IGNORE INTO music_settings
+            (id, active_source_id, eco_mode, crossfade_enabled, crossfade_duration_ms,
+             watcher_enabled, windows_media_enabled, output_device_id, library_view_mode, updated_at)
+        VALUES (1, 'local', 'auto', 0, 0, 1, 0, NULL, 'list', ?1)
+        "#,
+        params![timestamp],
+    )
+    .map_err(|err| AppError::from_sqlite(err, "music_settings seed"))?;
+
+    let view_defaults = [
+        ("home", "recent", "desc", "grid"),
+        ("library", "title", "asc", "list"),
+        ("albums", "title", "asc", "grid"),
+        ("artists", "name", "asc", "grid"),
+        ("playlists", "name", "asc", "grid"),
+        ("queue", "position", "asc", "list"),
+        ("sources", "name", "asc", "list"),
+    ];
+
+    for (view_key, sort_by, sort_dir, layout_mode) in view_defaults {
+        tx.execute(
+            r#"
+            INSERT OR IGNORE INTO music_view_preferences (view_key, sort_by, sort_dir, layout_mode, updated_at)
+            VALUES (?1, ?2, ?3, ?4, ?5)
+            "#,
+            params![view_key, sort_by, sort_dir, layout_mode, timestamp],
+        )
+        .map_err(|err| AppError::from_sqlite(err, "music_view_preferences seed"))?;
+    }
+
+    tx.execute(
+        r#"
+        INSERT OR IGNORE INTO music_youtube_settings (id, ytdlp_custom_path, updated_at)
+        VALUES (1, NULL, ?1)
+        "#,
+        params![timestamp],
+    )
+    .map_err(|err| AppError::from_sqlite(err, "music_youtube_settings seed"))?;
+
+    Ok(())
+}
+
+fn seed_music_playback_baseline_rows(tx: &Transaction<'_>, timestamp: &str) -> AppResult<()> {
+    for source_id in ["local", "youtube_music", "spotify", "windows_media"] {
         tx.execute(
             r#"
             INSERT OR IGNORE INTO music_queue_sessions
@@ -998,43 +1165,73 @@ pub fn run_migrations(conn: &mut Connection) -> AppResult<i64> {
     ensure_migrations_table(conn)?;
 
     for migration in MIGRATIONS {
-        let tx = conn
-            .transaction_with_behavior(rusqlite::TransactionBehavior::Immediate)
-            .map_err(|err| AppError::from_sqlite(err, "migration transaction"))?;
-
-        let applied = applied_versions(&tx)?;
-        if applied.contains(&migration.version) {
-            continue;
+        let needs_fk_suspend = migration.version == 8;
+        if needs_fk_suspend {
+            conn.execute_batch("PRAGMA foreign_keys = OFF;")
+                .map_err(|err| AppError::from_sqlite(err, "disable foreign keys for v8 rebuild"))?;
         }
 
-        tx.execute_batch(migration.sql)
-            .map_err(|err| AppError::from_sqlite(err, migration.name))?;
+        let step_result: AppResult<()> = (|| {
+            let tx = conn
+                .transaction_with_behavior(rusqlite::TransactionBehavior::Immediate)
+                .map_err(|err| AppError::from_sqlite(err, "migration transaction"))?;
 
-        let timestamp = now_utc_iso();
-        if migration.version == 1 {
-            seed_baseline_config_rows(&tx, &timestamp)?;
+            let applied = applied_versions(&tx)?;
+            if applied.contains(&migration.version) {
+                return Ok(());
+            }
+
+            tx.execute_batch(migration.sql)
+                .map_err(|err| AppError::from_sqlite(err, migration.name))?;
+
+            let timestamp = now_utc_iso();
+            if migration.version == 1 {
+                seed_baseline_config_rows(&tx, &timestamp)?;
+            }
+            if migration.version == 2 {
+                seed_music_baseline_rows_v2(&tx, &timestamp)?;
+            }
+            if migration.version == 3 {
+                seed_music_playback_baseline_rows_v3(&tx, &timestamp)?;
+            }
+            if migration.version == 8 {
+                seed_music_baseline_rows(&tx, &timestamp)?;
+                seed_music_playback_baseline_rows(&tx, &timestamp)?;
+            }
+
+            tx.execute(
+                "INSERT INTO schema_migrations (version, name, applied_at) VALUES (?1, ?2, ?3)",
+                params![migration.version, migration.name, timestamp],
+            )
+            .map_err(|err| AppError::from_sqlite(err, "schema_migrations"))?;
+
+            // `PRAGMA user_version` does not accept bound parameters in SQLite;
+            // `migration.version` is a compile-time constant integer literal.
+            let pragma_sql = format!("PRAGMA user_version = {}", migration.version);
+            tx.execute_batch(&pragma_sql)
+                .map_err(|err| AppError::from_sqlite(err, "schema version update"))?;
+
+            tx.commit()
+                .map_err(|err| AppError::from_sqlite(err, "migration commit"))?;
+            Ok(())
+        })();
+
+        if needs_fk_suspend {
+            let _ = conn.execute_batch("PRAGMA foreign_keys = ON;");
         }
-        if migration.version == 2 {
-            seed_music_baseline_rows(&tx, &timestamp)?;
+        step_result?;
+
+        if needs_fk_suspend {
+            let fk_violation: Option<String> = conn
+                .query_row("PRAGMA foreign_key_check;", [], |r| r.get::<_, String>(0))
+                .optional()
+                .map_err(|err| AppError::from_sqlite(err, "v8 foreign_key_check"))?;
+            if let Some(table) = fk_violation {
+                return Err(AppError::storage(format!(
+                    "Database integrity check found broken foreign key in {table} after v8 migration."
+                )));
+            }
         }
-        if migration.version == 3 {
-            seed_music_playback_baseline_rows(&tx, &timestamp)?;
-        }
-
-        tx.execute(
-            "INSERT INTO schema_migrations (version, name, applied_at) VALUES (?1, ?2, ?3)",
-            params![migration.version, migration.name, timestamp],
-        )
-        .map_err(|err| AppError::from_sqlite(err, "schema_migrations"))?;
-
-        // `PRAGMA user_version` does not accept bound parameters in SQLite;
-        // `migration.version` is a compile-time constant integer literal.
-        let pragma_sql = format!("PRAGMA user_version = {}", migration.version);
-        tx.execute_batch(&pragma_sql)
-            .map_err(|err| AppError::from_sqlite(err, "schema version update"))?;
-
-        tx.commit()
-            .map_err(|err| AppError::from_sqlite(err, "migration commit"))?;
     }
 
     current_schema_version(conn)

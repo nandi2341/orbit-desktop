@@ -100,7 +100,12 @@ pub fn list_sources(conn: &Connection) -> AppResult<Vec<MusicSourceRecord>> {
                    COALESCE(p.volume, 100), COALESCE(p.muted, 0), s.created_at, s.updated_at
             FROM music_sources s
             LEFT JOIN music_source_preferences p ON p.source_id = s.id
-            ORDER BY CASE s.source_type WHEN 'local' THEN 0 WHEN 'spotify' THEN 1 ELSE 2 END ASC
+            ORDER BY CASE s.source_type
+                WHEN 'local' THEN 0
+                WHEN 'youtube_music' THEN 1
+                WHEN 'windows_media' THEN 2
+                ELSE 3
+            END ASC
             "#,
         )
         .map_err(|err| AppError::from_sqlite(err, SOURCE_ENTITY))?;
@@ -1062,6 +1067,9 @@ pub fn list_tracks(
     if let Some(source_id) = f.source_id.as_deref().map(str::trim).filter(|s| !s.is_empty()) {
         clauses.push("t.source_id = ?".to_string());
         binds.push(Value::Text(source_id.to_string()));
+    } else {
+        // Keep external YouTube Music tracks strictly isolated from local library listings.
+        clauses.push("t.source_id != 'youtube_music'".to_string());
     }
     if let Some(folder_opt) = f.folder_id {
         match folder_opt {
@@ -1760,7 +1768,8 @@ pub fn add_playlist_entry(
         return Err(AppError::not_found(PLAYLIST_ENTITY, &input.playlist_id));
     }
 
-    let (title, artist_name, duration_ms, in_library, file_status): (
+    let (source_id, title, artist_name, duration_ms, in_library, file_status): (
+        String,
         String,
         String,
         Option<i64>,
@@ -1768,9 +1777,18 @@ pub fn add_playlist_entry(
         String,
     ) = tx
         .query_row(
-            "SELECT title, artist_name, duration_ms, in_library, file_status FROM music_tracks WHERE id = ?1",
+            "SELECT source_id, title, artist_name, duration_ms, in_library, file_status FROM music_tracks WHERE id = ?1",
             params![input.track_id],
-            |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?, r.get::<_, i64>(3)? != 0, r.get(4)?)),
+            |r| {
+                Ok((
+                    r.get(0)?,
+                    r.get(1)?,
+                    r.get(2)?,
+                    r.get(3)?,
+                    r.get::<_, i64>(4)? != 0,
+                    r.get(5)?,
+                ))
+            },
         )
         .optional()
         .map_err(|err| AppError::from_sqlite(err, TRACK_ENTITY))?
@@ -1784,7 +1802,9 @@ pub fn add_playlist_entry(
         )
         .map_err(|err| AppError::from_sqlite(err, PLAYLIST_ENTRY_ENTITY))?;
 
-    let availability = if !in_library {
+    let availability = if source_id == "youtube_music" && file_status == "ready" {
+        MusicPlaylistEntryAvailability::Ready
+    } else if !in_library {
         MusicPlaylistEntryAvailability::Unavailable
     } else if file_status == "missing" {
         MusicPlaylistEntryAvailability::Missing

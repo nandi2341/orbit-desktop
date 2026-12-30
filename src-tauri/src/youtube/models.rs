@@ -11,6 +11,7 @@ pub enum YouTubeErrorCode {
     Cancelled,
     Timeout,
     Network,
+    Forbidden,
     SecurityRejected,
     InvalidResponse,
     ProcessFailed,
@@ -26,6 +27,7 @@ impl YouTubeErrorCode {
             Self::Cancelled => "CANCELLED",
             Self::Timeout => "TIMEOUT",
             Self::Network => "NETWORK_ERROR",
+            Self::Forbidden => "FORBIDDEN",
             Self::SecurityRejected => "SECURITY_REJECTED",
             Self::InvalidResponse => "INVALID_RESPONSE",
             Self::ProcessFailed => "PROCESS_FAILED",
@@ -117,6 +119,17 @@ pub struct StreamCacheStats {
     pub entry_count: usize,
     pub total_bytes: u64,
     pub max_bytes: u64,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
+#[serde(rename_all = "camelCase")]
+pub struct YtdlpStatus {
+    pub available: bool,
+    pub source: Option<String>, // "custom" | "path" | None
+    pub version: Option<String>,
+    pub custom_path: Option<String>,
+    pub error_code: Option<String>,
+    pub error_message: Option<String>,
 }
 
 /// Validates a YouTube video ID strictly (`[A-Za-z0-9_-]{11}`) to prevent CLI or URL injection.
