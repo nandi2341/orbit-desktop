@@ -1,6 +1,7 @@
 import { useEffect } from 'react';
 import { Heart, ListEnd, ListStart, Pause, Play, SlidersHorizontal } from 'lucide-react';
 import { Badge, Button } from '../../../components/ui/index.ts';
+import { useAppStore } from '../../../stores/appStore.ts';
 import { useMusicLibraryStore } from '../../../stores/musicLibraryStore.ts';
 import type { MusicTrack, ResolvedArtwork } from '../../../types/index.ts';
 import { cn } from '../../../utils/cn.ts';
@@ -38,6 +39,8 @@ export function TrackRow({
   const statusMeta = MUSIC_FILE_STATUS_META[track.fileStatus];
   const playable = statusMeta.playable;
   const resolveTrackArtwork = useMusicLibraryStore((s) => s.resolveTrackArtwork);
+  const openAlbumById = useMusicLibraryStore((s) => s.openAlbumById);
+  const navigate = useAppStore((s) => s.navigate);
   const artSrc = artwork ? (artwork.isPlaceholder ? null : artwork.protocolUrl) : undefined;
 
   // Lazily resolve Track -> Album -> Source artwork only when the track lacks a cached entry.
@@ -121,8 +124,25 @@ export function TrackRow({
       </div>
 
       {/* Middle: Album (hidden on narrow windows) */}
-      <div className="hidden min-w-0 truncate text-xs text-text-muted lg:block">
-        {track.albumTitle || 'Unknown album'}
+      <div className="hidden min-w-0 lg:block">
+        {track.albumId ? (
+          <button
+            type="button"
+            onClick={(e) => {
+              e.stopPropagation();
+              openAlbumById(track.albumId!);
+              navigate('music');
+            }}
+            title={`Open album: ${track.albumTitle || 'Unknown album'}`}
+            className="block max-w-full cursor-pointer truncate border-0 bg-transparent p-0 text-left text-xs text-text-muted hover:text-text-primary hover:underline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-focus-ring"
+          >
+            {track.albumTitle || 'Unknown album'}
+          </button>
+        ) : (
+          <span className="block truncate text-xs text-text-muted">
+            {track.albumTitle || 'Unknown album'}
+          </span>
+        )}
       </div>
 
       {/* Right: Favorite, duration, Play Next, Add to Queue */}

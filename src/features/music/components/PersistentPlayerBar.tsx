@@ -1,3 +1,4 @@
+import { useEffect, useState } from 'react';
 import {
   AlertCircle,
   AlignLeft,
@@ -16,9 +17,11 @@ import {
 } from 'lucide-react';
 import { Button } from '../../../components/ui/index.ts';
 import { toggleMusicOverlayView } from '../../../hooks/usePlaybackShortcuts.ts';
+import { getServices } from '../../../services/index.ts';
 import { useAppStore } from '../../../stores/appStore.ts';
 import { useMusicLibraryStore } from '../../../stores/musicLibraryStore.ts';
 import { usePlaybackStore } from '../../../stores/playbackStore.ts';
+import type { MusicFileStatus } from '../../../types/index.ts';
 import { cn } from '../../../utils/cn.ts';
 import {
   clampSeekMs,
@@ -27,7 +30,9 @@ import {
   nextRepeatMode,
   repeatLabel,
 } from '../musicHelpers.ts';
+import { TrackMoreMenu } from './MoreActionsMenu.tsx';
 import { MusicArtwork } from './MusicArtwork.tsx';
+import { TrackMetadataModal } from './TrackMetadataModal.tsx';
 
 /**
  * Isolated seek/time component subscribing strictly to position and duration so
@@ -74,14 +79,70 @@ function PlayerProgressBar({ disabled }: { disabled: boolean }) {
  */
 export function PersistentPlayerBar() {
   const activeRoute = useAppStore((s) => s.activeRoute);
+  const navigate = useAppStore((s) => s.navigate);
   const activeSubView = useMusicLibraryStore((s) => s.activeSubView);
+  const openAlbumById = useMusicLibraryStore((s) => s.openAlbumById);
+  const openArtistById = useMusicLibraryStore((s) => s.openArtistById);
   const toggleFavorite = useMusicLibraryStore((s) => s.toggleFavorite);
   const currentTrackId = usePlaybackStore((s) => s.queue?.currentTrackId ?? null);
-  const trackIsFav = useMusicLibraryStore((s) =>
-    currentTrackId
-      ? (s.tracksPage.items.find((t) => t.id === currentTrackId)?.isFavorite ?? false)
-      : false,
+  const loadedTrack = useMusicLibraryStore((s) =>
+    currentTrackId ? s.tracksPage.items.find((t) => t.id === currentTrackId) ?? null : null,
   );
+  const trackIsFav = loadedTrack?.isFavorite ?? false;
+
+  const [resolvedMeta, setResolvedMeta] = useState<{
+    trackId: string;
+    albumId: string | null;
+    artistId: string | null;
+    fileStatus: MusicFileStatus;
+    isFavorite: boolean;
+  } | null>(null);
+  const [editingTrackId, setEditingTrackId] = useState<string | null>(null);
+
+  useEffect(() => {
+    if (!currentTrackId) {
+      setResolvedMeta(null);
+      return;
+    }
+    if (loadedTrack) {
+      setResolvedMeta({
+        trackId: loadedTrack.id,
+        albumId: loadedTrack.albumId,
+        artistId: loadedTrack.artistId,
+        fileStatus: loadedTrack.fileStatus,
+        isFavorite: loadedTrack.isFavorite,
+      });
+      return;
+    }
+    let cancelled = false;
+    void getServices()
+      .music.getTrackById(currentTrackId)
+      .then((detail) => {
+        if (cancelled || !detail) return;
+        setResolvedMeta({
+          trackId: detail.id,
+          albumId: detail.albumId,
+          artistId: detail.artistId,
+          fileStatus: detail.fileStatus,
+          isFavorite: detail.isFavorite,
+        });
+      })
+      .catch(() => {});
+    return () => {
+      cancelled = true;
+    };
+  }, [currentTrackId, loadedTrack]);
+
+  const effectiveAlbumId =
+    loadedTrack?.albumId ?? (resolvedMeta?.trackId === currentTrackId ? resolvedMeta.albumId : null);
+  const effectiveArtistId =
+    loadedTrack?.artistId ?? (resolvedMeta?.trackId === currentTrackId ? resolvedMeta.artistId : null);
+  const effectiveFileStatus: MusicFileStatus =
+    loadedTrack?.fileStatus ??
+    (resolvedMeta?.trackId === currentTrackId ? resolvedMeta.fileStatus : 'ready');
+  const effectiveIsFavorite =
+    loadedTrack?.isFavorite ??
+    (resolvedMeta?.trackId === currentTrackId ? resolvedMeta.isFavorite : trackIsFav);
   const currentTitle = usePlaybackStore((s) => s.queue?.currentSnapshotTitle ?? null);
   const currentArtist = usePlaybackStore((s) => s.queue?.currentSnapshotArtist ?? '');
   const shuffleEnabled = usePlaybackStore((s) => s.queue?.shuffleEnabled ?? false);
@@ -152,7 +213,7 @@ export function PersistentPlayerBar() {
       ) : null}
 
       <div className="flex flex-col gap-2 px-4 py-2.5 md:grid md:grid-cols-[minmax(0,1fr)_minmax(280px,1.5fr)_minmax(0,1fr)] md:items-center md:gap-4">
-        {/* Left: Track artwork, metadata, favorite */}
+        {/* Left: Track artwork, clickable metadata, favorite, more actions */}
         <div className="flex min-w-0 items-center gap-3">
           <MusicArtwork
             src={artwork?.isPlaceholder ? null : artwork?.protocolUrl}
@@ -160,35 +221,86 @@ export function PersistentPlayerBar() {
             size="md"
           />
           <div className="min-w-0 flex-1">
-            <div className="truncate text-[13px] font-semibold text-text-primary">
-              {currentTitle ?? 'No track selected'}
-            </div>
-            <div className="truncate text-[11px] text-text-secondary">
-              {hasTrack
-                ? `${currentArtist || 'Unknown artist'} · ${stateLabel}`
-                : 'Select a track from Your Library'}
+            {currentTitle && effectiveAlbumId ? (
+              <button
+                type="button"
+                onClick={() => {
+                  openAlbumById(effectiveAlbumId);
+                  navigate('music');
+                }}
+                title={`Open album for ${currentTitle}`}
+                className="block max-w-full cursor-pointer truncate border-0 bg-transparent p-0 text-left text-[13px] font-semibold text-text-primary hover:underline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-focus-ring"
+              >
+                {currentTitle}
+              </button>
+            ) : (
+              <div className="truncate text-[13px] font-semibold text-text-primary">
+                {currentTitle ?? 'No track selected'}
+              </div>
+            )}
+            <div className="flex min-w-0 items-center text-[11px] text-text-secondary">
+              {hasTrack ? (
+                <>
+                  {effectiveArtistId ? (
+                    <button
+                      type="button"
+                      onClick={() => {
+                        openArtistById(effectiveArtistId);
+                        navigate('music');
+                      }}
+                      title={`Open artist: ${currentArtist || 'Unknown artist'}`}
+                      className="min-w-0 cursor-pointer truncate border-0 bg-transparent p-0 text-left text-[11px] text-text-secondary hover:text-text-primary hover:underline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-focus-ring"
+                    >
+                      {currentArtist || 'Unknown artist'}
+                    </button>
+                  ) : (
+                    <span className="truncate">{currentArtist || 'Unknown artist'}</span>
+                  )}
+                  <span className="shrink-0 whitespace-pre"> · {stateLabel}</span>
+                </>
+              ) : (
+                <span className="truncate">Select a track from Your Library</span>
+              )}
             </div>
           </div>
           {currentTrackId ? (
-            <Button
-              variant="ghost"
-              size="sm"
-              iconOnly
-              onClick={() => {
-                void toggleFavorite(currentTrackId);
-              }}
-              aria-pressed={trackIsFav}
-              aria-label={trackIsFav ? 'Remove from favorites' : 'Add to favorites'}
-              title={trackIsFav ? 'Remove from favorites (F)' : 'Add to favorites (F)'}
-              className={cn('h-8 w-8 shrink-0', trackIsFav && 'text-danger')}
-            >
-              <Heart
-                size={15}
-                strokeWidth={1.9}
-                fill={trackIsFav ? 'currentColor' : 'none'}
-                aria-hidden="true"
+            <div className="flex shrink-0 items-center gap-0.5">
+              <Button
+                variant="ghost"
+                size="sm"
+                iconOnly
+                onClick={() => {
+                  void toggleFavorite(currentTrackId);
+                }}
+                aria-pressed={effectiveIsFavorite}
+                aria-label={effectiveIsFavorite ? 'Remove from favorites' : 'Add to favorites'}
+                title={effectiveIsFavorite ? 'Remove from favorites (F)' : 'Add to favorites (F)'}
+                className={cn('h-8 w-8 shrink-0', effectiveIsFavorite && 'text-danger')}
+              >
+                <Heart
+                  size={15}
+                  strokeWidth={1.9}
+                  fill={effectiveIsFavorite ? 'currentColor' : 'none'}
+                  aria-hidden="true"
+                />
+              </Button>
+              <TrackMoreMenu
+                track={{
+                  id: currentTrackId,
+                  title: currentTitle ?? 'Untitled',
+                  isFavorite: effectiveIsFavorite,
+                  fileStatus: effectiveFileStatus,
+                }}
+                preferredPlacement="top"
+                onEditMetadata={(id) => setEditingTrackId(id)}
+                onFavoriteToggled={(id, nextFav) => {
+                  setResolvedMeta((prev) =>
+                    prev && prev.trackId === id ? { ...prev, isFavorite: nextFav } : prev,
+                  );
+                }}
+                className="h-8 w-8"
               />
-            </Button>
+            </div>
           ) : null}
         </div>
 
@@ -368,6 +480,10 @@ export function PersistentPlayerBar() {
           </span>
         </div>
       </div>
+      <TrackMetadataModal
+        trackId={editingTrackId}
+        onClose={() => setEditingTrackId(null)}
+      />
     </section>
   );
 }

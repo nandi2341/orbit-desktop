@@ -110,6 +110,8 @@ export interface MusicLibraryState {
   initialized: boolean;
   activeSubView: MusicViewKey;
   subSidebarCollapsed: boolean;
+  pendingAlbumId: EntityId | null;
+  pendingArtistId: EntityId | null;
   settings: MusicSettings | null;
   viewPreferences: Partial<Record<MusicViewKey, MusicViewPreference>>;
   folders: MusicFolder[];
@@ -133,6 +135,9 @@ export interface MusicLibraryState {
 
   hydrate: () => Promise<void>;
   setSubView: (view: MusicViewKey) => void;
+  openAlbumById: (albumId: EntityId) => void;
+  openArtistById: (artistId: EntityId) => void;
+  clearPendingDetail: () => void;
   toggleSubSidebar: () => void;
   setSubSidebarCollapsed: (collapsed: boolean) => void;
   upsertViewPreference: (input: UpsertMusicViewPreferenceInput) => Promise<void>;
@@ -197,6 +202,8 @@ export const useMusicLibraryStore = create<MusicLibraryState>((set, get) => ({
   initialized: false,
   activeSubView: 'home',
   subSidebarCollapsed: readSubSidebarCollapsed(),
+  pendingAlbumId: null,
+  pendingArtistId: null,
   settings: null,
   viewPreferences: {},
   folders: [],
@@ -275,6 +282,11 @@ export const useMusicLibraryStore = create<MusicLibraryState>((set, get) => ({
   },
 
   setSubView: (view) => set({ activeSubView: view }),
+  openAlbumById: (albumId) =>
+    set({ activeSubView: 'albums', pendingAlbumId: albumId, pendingArtistId: null }),
+  openArtistById: (artistId) =>
+    set({ activeSubView: 'artists', pendingArtistId: artistId, pendingAlbumId: null }),
+  clearPendingDetail: () => set({ pendingAlbumId: null, pendingArtistId: null }),
   toggleSubSidebar: () => {
     const next = !get().subSidebarCollapsed;
     writeSubSidebarCollapsed(next);

@@ -26,6 +26,8 @@ export function MusicAlbumsView({ onEditMetadata }: MusicAlbumsViewProps = {}) {
   const error = useMusicLibraryStore((s) => s.error);
   const artworkByTrackId = useMusicLibraryStore((s) => s.artworkByTrackId);
   const loadAlbumsPage = useMusicLibraryStore((s) => s.loadAlbumsPage);
+  const pendingAlbumId = useMusicLibraryStore((s) => s.pendingAlbumId);
+  const clearPendingDetail = useMusicLibraryStore((s) => s.clearPendingDetail);
   const toggleFavorite = useMusicLibraryStore((s) => s.toggleFavorite);
   const clearError = useMusicLibraryStore((s) => s.clearError);
 
@@ -73,6 +75,34 @@ export function MusicAlbumsView({ onEditMetadata }: MusicAlbumsViewProps = {}) {
       reqSeqRef.current++;
     };
   }, []);
+
+  useEffect(() => {
+    if (!pendingAlbumId) return;
+    let cancelled = false;
+    async function resolveAndOpen(albumId: string) {
+      const cached = albumsPage.items.find((a) => a.id === albumId);
+      if (cached) {
+        clearPendingDetail();
+        void openAlbum(cached);
+        return;
+      }
+      try {
+        const res = await getServices().music.listAlbums({ limit: 500, offset: 0 });
+        if (cancelled) return;
+        const found = res.items.find((a) => a.id === albumId);
+        clearPendingDetail();
+        if (found) {
+          void openAlbum(found);
+        }
+      } catch {
+        if (!cancelled) clearPendingDetail();
+      }
+    }
+    void resolveAndOpen(pendingAlbumId);
+    return () => {
+      cancelled = true;
+    };
+  }, [pendingAlbumId, albumsPage.items, clearPendingDetail]);
 
   function handlePlayTrack(trackId: string) {
     if (currentTrackId === trackId) {

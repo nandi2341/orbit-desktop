@@ -26,19 +26,24 @@ import { AddToPlaylistMenu } from './AddToPlaylistMenu.tsx';
 function computePortalCoords(
   anchor: HTMLElement | null,
   menuWidth = 224,
-  menuHeight = 260,
+  menuHeight = 220,
+  preferredPlacement: 'bottom' | 'top' = 'bottom',
 ): { top: number; left: number } {
   if (!anchor || typeof window === 'undefined') return { top: 80, left: 80 };
   const rect = anchor.getBoundingClientRect();
   const margin = 8;
-  let left = rect.right - menuWidth;
+  let left = preferredPlacement === 'top' ? rect.left : rect.right - menuWidth;
   if (left < margin) left = Math.max(margin, rect.left);
   if (left + menuWidth > window.innerWidth - margin) {
     left = Math.max(margin, window.innerWidth - menuWidth - margin);
   }
-  let top = rect.bottom + 6;
-  if (top + menuHeight > window.innerHeight - margin) {
-    top = Math.max(margin, rect.top - menuHeight - 6);
+  const fitsBelow = rect.bottom + 6 + menuHeight <= window.innerHeight - margin;
+  const fitsAbove = rect.top - 6 - menuHeight >= margin;
+  let top: number;
+  if (preferredPlacement === 'top') {
+    top = fitsAbove || !fitsBelow ? Math.max(margin, rect.top - menuHeight - 6) : rect.bottom + 6;
+  } else {
+    top = fitsBelow || !fitsAbove ? rect.bottom + 6 : Math.max(margin, rect.top - menuHeight - 6);
   }
   return { top, left };
 }
@@ -48,12 +53,16 @@ function AnchoredPortal({
   anchorRef,
   onClose,
   menuWidth = 240,
+  preferredPlacement = 'bottom',
+  layoutKey,
   children,
 }: {
   open: boolean;
   anchorRef: { current: HTMLElement | null };
   onClose: () => void;
   menuWidth?: number;
+  preferredPlacement?: 'bottom' | 'top';
+  layoutKey?: string;
   children: ReactNode;
 }) {
   const menuRef = useRef<HTMLDivElement>(null);
@@ -61,11 +70,23 @@ function AnchoredPortal({
 
   useLayoutEffect(() => {
     if (!open) return;
-    setCoords(computePortalCoords(anchorRef.current, menuWidth));
-  }, [open, anchorRef, menuWidth]);
+    const measuredH = menuRef.current?.getBoundingClientRect().height ?? 220;
+    const measuredW = menuRef.current?.getBoundingClientRect().width ?? menuWidth;
+    setCoords(computePortalCoords(anchorRef.current, measuredW, measuredH, preferredPlacement));
+  }, [open, anchorRef, menuWidth, preferredPlacement, layoutKey]);
 
   useEffect(() => {
     if (!open) return;
+    const el = menuRef.current;
+    const reposition = () => {
+      const measuredH = menuRef.current?.getBoundingClientRect().height ?? 220;
+      const measuredW = menuRef.current?.getBoundingClientRect().width ?? menuWidth;
+      setCoords(computePortalCoords(anchorRef.current, measuredW, measuredH, preferredPlacement));
+    };
+    const observer =
+      el && typeof ResizeObserver !== 'undefined' ? new ResizeObserver(reposition) : null;
+    if (el && observer) observer.observe(el);
+
     function handleOutside(event: MouseEvent) {
       const target = event.target as Node | null;
       if (!target) return;
@@ -80,20 +101,18 @@ function AnchoredPortal({
         anchorRef.current?.focus();
       }
     }
-    function handleScrollOrResize() {
-      setCoords(computePortalCoords(anchorRef.current, menuWidth));
-    }
     document.addEventListener('mousedown', handleOutside, true);
     document.addEventListener('keydown', handleKey);
-    window.addEventListener('resize', handleScrollOrResize);
-    window.addEventListener('scroll', handleScrollOrResize, true);
+    window.addEventListener('resize', reposition);
+    window.addEventListener('scroll', reposition, true);
     return () => {
+      observer?.disconnect();
       document.removeEventListener('mousedown', handleOutside, true);
       document.removeEventListener('keydown', handleKey);
-      window.removeEventListener('resize', handleScrollOrResize);
-      window.removeEventListener('scroll', handleScrollOrResize, true);
+      window.removeEventListener('resize', reposition);
+      window.removeEventListener('scroll', reposition, true);
     };
-  }, [open, anchorRef, onClose, menuWidth]);
+  }, [open, anchorRef, onClose, menuWidth, preferredPlacement]);
 
   if (!open || typeof document === 'undefined') return null;
 
@@ -167,11 +186,13 @@ export function TrackMoreMenu({
   track,
   onEditMetadata,
   onFavoriteToggled,
+  preferredPlacement = 'bottom',
   className,
 }: {
   track: Pick<MusicTrack, 'id' | 'title' | 'isFavorite' | 'fileStatus'>;
   onEditMetadata?: (trackId: string) => void;
   onFavoriteToggled?: (trackId: string, nextFav: boolean) => void;
+  preferredPlacement?: 'bottom' | 'top';
   className?: string;
 }) {
   const [open, setOpen] = useState(false);
@@ -211,7 +232,14 @@ export function TrackMoreMenu({
         <MoreVertical size={14} strokeWidth={1.9} aria-hidden="true" />
       </button>
 
-      <AnchoredPortal open={open} anchorRef={btnRef} onClose={close} menuWidth={mode === 'playlist' ? 240 : 210}>
+      <AnchoredPortal
+        open={open}
+        anchorRef={btnRef}
+        onClose={close}
+        menuWidth={mode === 'playlist' ? 240 : 210}
+        preferredPlacement={preferredPlacement}
+        layoutKey={mode}
+      >
         {mode === 'playlist' ? (
           <AddToPlaylistMenu
             trackIds={[track.id]}

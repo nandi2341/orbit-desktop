@@ -1,15 +1,85 @@
-import { useEffect, useRef, useState } from 'react';
-import { AlertCircle, ArrowLeft, ImagePlus, Users } from 'lucide-react';
+import { useEffect, useMemo, useRef, useState } from 'react';
+import {
+  AlertCircle,
+  ArrowDownAZ,
+  ArrowLeft,
+  ArrowUpAZ,
+  ImagePlus,
+  Users,
+} from 'lucide-react';
 import { Badge, Button } from '../../../components/ui/index.ts';
 import { getServices, isRepositoryError } from '../../../services/index.ts';
 import { DEFAULT_LIBRARY_PAGE_SIZE, useMusicLibraryStore } from '../../../stores/musicLibraryStore.ts';
 import { usePlaybackStore } from '../../../stores/playbackStore.ts';
-import type { MusicAlbumSummary, MusicArtistSummary, MusicTrack } from '../../../types/index.ts';
+import type {
+  MusicAlbumSummary,
+  MusicArtistSummary,
+  MusicSortDirection,
+  MusicTrack,
+} from '../../../types/index.ts';
 import { pluralize } from '../musicHelpers.ts';
 import { ArtistArtworkModal } from './ArtistArtworkModal.tsx';
 import { CollectionMoreMenu } from './MoreActionsMenu.tsx';
 import { MusicArtwork } from './MusicArtwork.tsx';
 import { TrackRow } from './TrackRow.tsx';
+
+type ArtistAlbumSortBy = 'year' | 'title' | 'track_count';
+type ArtistTrackSortBy = 'title' | 'album' | 'duration' | 'created_at';
+
+interface ArtistDetailSortPrefs {
+  albumBy: ArtistAlbumSortBy;
+  albumDir: MusicSortDirection;
+  trackBy: ArtistTrackSortBy;
+  trackDir: MusicSortDirection;
+}
+
+const ARTIST_SORT_STORAGE_KEY = 'orbit.music.artistDetailSort';
+const VALID_ALBUM_SORTS: readonly ArtistAlbumSortBy[] = ['year', 'title', 'track_count'];
+const VALID_TRACK_SORTS: readonly ArtistTrackSortBy[] = ['title', 'album', 'duration', 'created_at'];
+const DEFAULT_SORT_PREFS: ArtistDetailSortPrefs = {
+  albumBy: 'year',
+  albumDir: 'desc',
+  trackBy: 'title',
+  trackDir: 'asc',
+};
+
+function readSortPrefs(): ArtistDetailSortPrefs {
+  try {
+    if (typeof window === 'undefined' || !window.localStorage) return DEFAULT_SORT_PREFS;
+    const raw = window.localStorage.getItem(ARTIST_SORT_STORAGE_KEY);
+    if (!raw) return DEFAULT_SORT_PREFS;
+    const parsed = JSON.parse(raw) as Partial<ArtistDetailSortPrefs>;
+    return {
+      albumBy: VALID_ALBUM_SORTS.includes(parsed.albumBy as ArtistAlbumSortBy)
+        ? (parsed.albumBy as ArtistAlbumSortBy)
+        : DEFAULT_SORT_PREFS.albumBy,
+      albumDir: parsed.albumDir === 'asc' || parsed.albumDir === 'desc'
+        ? parsed.albumDir
+        : DEFAULT_SORT_PREFS.albumDir,
+      trackBy: VALID_TRACK_SORTS.includes(parsed.trackBy as ArtistTrackSortBy)
+        ? (parsed.trackBy as ArtistTrackSortBy)
+        : DEFAULT_SORT_PREFS.trackBy,
+      trackDir: parsed.trackDir === 'asc' || parsed.trackDir === 'desc'
+        ? parsed.trackDir
+        : DEFAULT_SORT_PREFS.trackDir,
+    };
+  } catch {
+    return DEFAULT_SORT_PREFS;
+  }
+}
+
+function writeSortPrefs(prefs: ArtistDetailSortPrefs): void {
+  try {
+    if (typeof window === 'undefined' || !window.localStorage) return;
+    window.localStorage.setItem(ARTIST_SORT_STORAGE_KEY, JSON.stringify(prefs));
+  } catch {
+    // Ignore storage quota or restricted environment errors.
+  }
+}
+
+function compareText(a: string, b: string): number {
+  return a.localeCompare(b, undefined, { sensitivity: 'base' });
+}
 
 /**
  * Paginated Artists circular grid and artist detail view (associated albums + tracks)
@@ -25,6 +95,9 @@ export function MusicArtistsView({ onEditMetadata }: MusicArtistsViewProps = {})
   const error = useMusicLibraryStore((s) => s.error);
   const artworkByTrackId = useMusicLibraryStore((s) => s.artworkByTrackId);
   const loadArtistsPage = useMusicLibraryStore((s) => s.loadArtistsPage);
+  const pendingArtistId = useMusicLibraryStore((s) => s.pendingArtistId);
+  const clearPendingDetail = useMusicLibraryStore((s) => s.clearPendingDetail);
+  const openAlbumById = useMusicLibraryStore((s) => s.openAlbumById);
   const setSubView = useMusicLibraryStore((s) => s.setSubView);
   const toggleFavorite = useMusicLibraryStore((s) => s.toggleFavorite);
   const clearError = useMusicLibraryStore((s) => s.clearError);
@@ -42,7 +115,66 @@ export function MusicArtistsView({ onEditMetadata }: MusicArtistsViewProps = {})
   const [detailLoading, setDetailLoading] = useState(false);
   const [detailError, setDetailError] = useState<string | null>(null);
   const [editingArtwork, setEditingArtwork] = useState(false);
+  const [sortPrefs, setSortPrefs] = useState<ArtistDetailSortPrefs>(() => readSortPrefs());
   const reqSeqRef = useRef(0);
+
+  function updateSortPrefs(patch: Partial<ArtistDetailSortPrefs>) {
+    setSortPrefs((prev) => {
+      const next = { ...prev, ...patch };
+      writeSortPrefs(next);
+      return next;
+    });
+  }
+
+  const sortedAlbums = useMemo(() => {
+    const dir = sortPrefs.albumDir === 'asc' ? 1 : -1;
+    return [...artistAlbums].sort((a, b) => {
+      if (sortPrefs.albumBy === 'year') {
+        const aHas = typeof a.year === 'number' && Number.isFinite(a.year);
+        const bHas = typeof b.year === 'number' && Number.isFinite(b.year);
+        // Always push missing years to the end regardless of sort direction.
+        if (aHas !== bHas) return aHas ? -1 : 1;
+        if (aHas && bHas && a.year !== b.year) return ((a.year ?? 0) - (b.year ?? 0)) * dir;
+      } else if (sortPrefs.albumBy === 'track_count') {
+        if (a.trackCount !== b.trackCount) return (a.trackCount - b.trackCount) * dir;
+      } else {
+        const cmp = compareText(a.title, b.title);
+        if (cmp !== 0) return cmp * dir;
+      }
+      return compareText(a.title, b.title);
+    });
+  }, [artistAlbums, sortPrefs.albumBy, sortPrefs.albumDir]);
+
+  const sortedTracks = useMemo(() => {
+    const dir = sortPrefs.trackDir === 'asc' ? 1 : -1;
+    return [...artistTracks].sort((a, b) => {
+      if (sortPrefs.trackBy === 'album') {
+        const albumCmp = compareText(a.albumTitle || '', b.albumTitle || '');
+        if (albumCmp !== 0) return albumCmp * dir;
+        const aNum = a.trackNumber ?? Number.MAX_SAFE_INTEGER;
+        const bNum = b.trackNumber ?? Number.MAX_SAFE_INTEGER;
+        if (aNum !== bNum) return aNum - bNum;
+      } else if (sortPrefs.trackBy === 'duration') {
+        const aHas = typeof a.durationMs === 'number' && Number.isFinite(a.durationMs);
+        const bHas = typeof b.durationMs === 'number' && Number.isFinite(b.durationMs);
+        if (aHas !== bHas) return aHas ? -1 : 1;
+        if (aHas && bHas && a.durationMs !== b.durationMs) {
+          return ((a.durationMs ?? 0) - (b.durationMs ?? 0)) * dir;
+        }
+      } else if (sortPrefs.trackBy === 'created_at') {
+        const aTs = Date.parse(a.createdAt || '');
+        const bTs = Date.parse(b.createdAt || '');
+        const aHas = Number.isFinite(aTs);
+        const bHas = Number.isFinite(bTs);
+        if (aHas !== bHas) return aHas ? -1 : 1;
+        if (aHas && bHas && aTs !== bTs) return (aTs - bTs) * dir;
+      } else {
+        const cmp = compareText(a.title, b.title);
+        if (cmp !== 0) return cmp * dir;
+      }
+      return compareText(a.title, b.title);
+    });
+  }, [artistTracks, sortPrefs.trackBy, sortPrefs.trackDir]);
 
   async function openArtist(artist: MusicArtistSummary) {
     const seq = ++reqSeqRef.current;
@@ -77,6 +209,34 @@ export function MusicArtistsView({ onEditMetadata }: MusicArtistsViewProps = {})
       reqSeqRef.current++;
     };
   }, []);
+
+  useEffect(() => {
+    if (!pendingArtistId) return;
+    let cancelled = false;
+    async function resolveAndOpen(artistId: string) {
+      const cached = artistsPage.items.find((a) => a.id === artistId);
+      if (cached) {
+        clearPendingDetail();
+        void openArtist(cached);
+        return;
+      }
+      try {
+        const res = await getServices().music.listArtists({ limit: 500, offset: 0 });
+        if (cancelled) return;
+        const found = res.items.find((a) => a.id === artistId);
+        clearPendingDetail();
+        if (found) {
+          void openArtist(found);
+        }
+      } catch {
+        if (!cancelled) clearPendingDetail();
+      }
+    }
+    void resolveAndOpen(pendingArtistId);
+    return () => {
+      cancelled = true;
+    };
+  }, [pendingArtistId, artistsPage.items, clearPendingDetail]);
 
   function handlePlayTrack(trackId: string) {
     if (currentTrackId === trackId) {
@@ -191,35 +351,96 @@ export function MusicArtistsView({ onEditMetadata }: MusicArtistsViewProps = {})
           </div>
         ) : (
           <>
-            {artistAlbums.length > 0 ? (
+            {sortedAlbums.length > 0 ? (
               <section aria-labelledby="artist-albums-heading" className="flex flex-col gap-2.5">
-                <div className="flex items-center justify-between gap-2">
+                <div className="flex flex-wrap items-center justify-between gap-2">
                   <h3 id="artist-albums-heading" className="m-0 text-sm font-semibold text-text-primary">
                     Albums
                   </h3>
-                  <Button variant="ghost" size="sm" onClick={() => setSubView('albums')}>
-                    Browse all albums
-                  </Button>
+                  <div className="flex flex-wrap items-center gap-2">
+                    <div className="flex items-center gap-1">
+                      <label htmlFor="artist-albums-sort" className="sr-only">
+                        Sort albums by
+                      </label>
+                      <select
+                        id="artist-albums-sort"
+                        value={sortPrefs.albumBy}
+                        onChange={(e) =>
+                          updateSortPrefs({ albumBy: e.target.value as ArtistAlbumSortBy })
+                        }
+                        className="h-7 rounded-sm border border-border-subtle bg-bg/70 px-2 text-xs text-text-primary focus-visible:border-accent-border focus-visible:outline-2 focus-visible:outline-offset-0 focus-visible:outline-focus-ring"
+                      >
+                        <option value="year">Year</option>
+                        <option value="title">Title</option>
+                        <option value="track_count">Track count</option>
+                      </select>
+                      <Button
+                        variant="ghost"
+                        size="sm"
+                        iconOnly
+                        onClick={() =>
+                          updateSortPrefs({
+                            albumDir: sortPrefs.albumDir === 'asc' ? 'desc' : 'asc',
+                          })
+                        }
+                        aria-label={`Sort albums ${sortPrefs.albumDir === 'asc' ? 'descending' : 'ascending'}`}
+                        title={sortPrefs.albumDir === 'asc' ? 'Ascending' : 'Descending'}
+                        className="h-7 w-7"
+                      >
+                        {sortPrefs.albumDir === 'asc' ? (
+                          <ArrowDownAZ size={14} strokeWidth={1.9} aria-hidden="true" />
+                        ) : (
+                          <ArrowUpAZ size={14} strokeWidth={1.9} aria-hidden="true" />
+                        )}
+                      </Button>
+                    </div>
+                    <Button variant="ghost" size="sm" onClick={() => setSubView('albums')}>
+                      Browse all albums
+                    </Button>
+                  </div>
                 </div>
                 <div className="grid grid-cols-2 gap-3 sm:grid-cols-3 lg:grid-cols-5">
-                  {artistAlbums.map((album) => (
+                  {sortedAlbums.map((album) => (
                     <div
                       key={album.id}
-                      className="flex flex-col gap-1.5 rounded-lg border border-border-subtle bg-bg/40 p-2"
+                      className="group relative rounded-lg border border-border-subtle bg-bg/40 transition-colors duration-[var(--duration-fast)] hover:border-border-strong hover:bg-surface-hover"
                     >
-                      <MusicArtwork
-                        cacheKey={album.artworkCacheKey}
-                        alt={`${album.title} artwork`}
-                        size="card"
-                        variant="album"
+                      <button
+                        type="button"
+                        onClick={() => openAlbumById(album.id)}
+                        className="flex w-full cursor-pointer flex-col gap-1.5 rounded-lg p-2 text-left focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-focus-ring"
+                      >
+                        <MusicArtwork
+                          cacheKey={album.artworkCacheKey}
+                          alt={`${album.title} artwork`}
+                          size="card"
+                          variant="album"
+                        />
+                        <div className="min-w-0 pr-6">
+                          <div className="truncate text-xs font-semibold text-text-primary">
+                            {album.title}
+                          </div>
+                          <div className="text-[11px] text-text-muted tabular-nums">
+                            {album.year ? `${album.year} · ` : ''}
+                            {album.trackCount} {pluralize(album.trackCount, 'track')}
+                          </div>
+                        </div>
+                      </button>
+                      <CollectionMoreMenu
+                        label={album.title}
+                        loadTracks={async () =>
+                          (
+                            await getServices().music.listTracks({
+                              albumId: album.id,
+                              sortBy: 'title',
+                              sortDir: 'asc',
+                              limit: 200,
+                              offset: 0,
+                            })
+                          ).items
+                        }
+                        className="absolute right-1.5 bottom-1.5"
                       />
-                      <div className="truncate text-xs font-semibold text-text-primary">
-                        {album.title}
-                      </div>
-                      <div className="text-[11px] text-text-muted tabular-nums">
-                        {album.year ? `${album.year} · ` : ''}
-                        {album.trackCount} {pluralize(album.trackCount, 'track')}
-                      </div>
                     </div>
                   ))}
                 </div>
@@ -227,16 +448,57 @@ export function MusicArtistsView({ onEditMetadata }: MusicArtistsViewProps = {})
             ) : null}
 
             <section aria-labelledby="artist-tracks-heading" className="flex flex-col gap-2">
-              <h3 id="artist-tracks-heading" className="m-0 text-sm font-semibold text-text-primary">
-                Tracks
-              </h3>
-              {artistTracks.length === 0 && !detailError ? (
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <h3 id="artist-tracks-heading" className="m-0 text-sm font-semibold text-text-primary">
+                  Tracks
+                </h3>
+                {sortedTracks.length > 0 ? (
+                  <div className="flex items-center gap-1">
+                    <label htmlFor="artist-tracks-sort" className="sr-only">
+                      Sort tracks by
+                    </label>
+                    <select
+                      id="artist-tracks-sort"
+                      value={sortPrefs.trackBy}
+                      onChange={(e) =>
+                        updateSortPrefs({ trackBy: e.target.value as ArtistTrackSortBy })
+                      }
+                      className="h-7 rounded-sm border border-border-subtle bg-bg/70 px-2 text-xs text-text-primary focus-visible:border-accent-border focus-visible:outline-2 focus-visible:outline-offset-0 focus-visible:outline-focus-ring"
+                    >
+                      <option value="title">Title</option>
+                      <option value="album">Album</option>
+                      <option value="duration">Duration</option>
+                      <option value="created_at">Date added</option>
+                    </select>
+                    <Button
+                      variant="ghost"
+                      size="sm"
+                      iconOnly
+                      onClick={() =>
+                        updateSortPrefs({
+                          trackDir: sortPrefs.trackDir === 'asc' ? 'desc' : 'asc',
+                        })
+                      }
+                      aria-label={`Sort tracks ${sortPrefs.trackDir === 'asc' ? 'descending' : 'ascending'}`}
+                      title={sortPrefs.trackDir === 'asc' ? 'Ascending' : 'Descending'}
+                      className="h-7 w-7"
+                    >
+                      {sortPrefs.trackDir === 'asc' ? (
+                        <ArrowDownAZ size={14} strokeWidth={1.9} aria-hidden="true" />
+                      ) : (
+                        <ArrowUpAZ size={14} strokeWidth={1.9} aria-hidden="true" />
+                      )}
+                    </Button>
+                  </div>
+                ) : null}
+              </div>
+              {sortedTracks.length === 0 && !detailError ? (
                 <div className="rounded-lg border border-border-subtle bg-bg/40 px-6 py-8 text-center text-xs text-text-secondary">
                   No indexed tracks found for this artist.
                 </div>
               ) : (
                 <div className="flex flex-col gap-1" role="list" aria-label={`${selectedArtist.name} tracks`}>
-                  {artistTracks.map((track) => (
+                  {sortedTracks.map((track) => (
                     <div key={track.id} role="listitem">
                       <TrackRow
                         track={track}
