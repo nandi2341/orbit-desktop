@@ -1,5 +1,6 @@
 import { forwardRef } from 'react';
-import { ChevronDown, Loader2, Music, Orbit, Timer } from 'lucide-react';
+import { ChevronDown, Loader2, Music, Timer } from 'lucide-react';
+import { OrbitLogoMark } from '../../../components/ui/OrbitLogoMark.tsx';
 import { usePlaybackStore } from '../../../stores/playbackStore.ts';
 import { useYouTubeStore } from '../../../stores/youtubeStore.ts';
 import { cn } from '../../../utils/cn.ts';
@@ -51,12 +52,7 @@ export const OrbitBarCompact = forwardRef<HTMLButtonElement, OrbitBarCompactProp
           className,
         )}
       >
-        <Orbit
-          size={16}
-          strokeWidth={1.9}
-          className="shrink-0 text-accent-secondary"
-          aria-hidden="true"
-        />
+        <OrbitLogoMark size={18} className="text-text-primary" />
 
         <span className="flex items-center gap-1.5">
           <span

@@ -1,10 +1,11 @@
-import { Orbit, PanelLeftClose, PanelLeftOpen } from 'lucide-react';
+import { PanelLeftClose, PanelLeftOpen } from 'lucide-react';
 import { ORBIT_ROUTES } from '../../app/routes.ts';
 import { useAppStore } from '../../stores/appStore.ts';
 import type { ModuleGroup, OrbitModuleMeta } from '../../types/app.ts';
 import { cn } from '../../utils/cn.ts';
 import { Button } from '../ui/Button.tsx';
 import { Divider } from '../ui/Divider.tsx';
+import { OrbitLogoMark } from '../ui/OrbitLogoMark.tsx';
 import { ROUTE_ICONS } from './routeIcons.tsx';
 
 const GROUP_LABELS: Record<ModuleGroup, string> = {
@@ -55,8 +56,8 @@ export function Sidebar() {
           )}
           title="ORBIT Dashboard"
         >
-          <span className="inline-flex h-8 w-8 shrink-0 items-center justify-center rounded-md border border-accent-border bg-accent-soft text-accent-secondary">
-            <Orbit size={17} strokeWidth={1.9} aria-hidden="true" />
+          <span className="inline-flex h-8 w-8 shrink-0 items-center justify-center rounded-md border border-accent-border bg-accent-soft text-text-primary">
+            <OrbitLogoMark size={22} />
           </span>
           {!collapsed ? (
             <span className="flex min-w-0 flex-col leading-tight">

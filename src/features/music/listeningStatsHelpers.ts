@@ -292,6 +292,129 @@ function drawCoverTile(
   ctx.restore();
 }
 
+function drawOrbitalCoreMark(
+  ctx: CanvasRenderingContext2D,
+  x: number,
+  y: number,
+  size: number,
+  bodyColor: string,
+  dotColor: string,
+): void {
+  const s = size / 64;
+  const cx = x + size / 2;
+  const cy = y + size / 2;
+  const angle = (-42 * Math.PI) / 180;
+
+  const paintOnContext = (target: CanvasRenderingContext2D, ox: number, oy: number, scale: number) => {
+    const unit = s * scale;
+    const tcx = ox + (size * scale) / 2;
+    const tcy = oy + (size * scale) / 2;
+
+    // Back half of the tilted orbital ring
+    target.save();
+    target.translate(tcx, tcy);
+    target.rotate(angle);
+    target.beginPath();
+    target.ellipse(0, 0, 22.5 * unit, 7.25 * unit, 0, Math.PI, Math.PI * 2);
+    target.strokeStyle = bodyColor;
+    target.lineWidth = 2.8 * unit;
+    target.lineCap = 'round';
+    target.stroke();
+    target.restore();
+
+    // Cut out the core footprint so the back ring stops cleanly behind the core
+    target.save();
+    target.globalCompositeOperation = 'destination-out';
+    target.beginPath();
+    target.arc(tcx, tcy, 14 * unit, 0, Math.PI * 2);
+    target.fill();
+    target.restore();
+
+    // Core sphere
+    target.save();
+    target.beginPath();
+    target.arc(tcx, tcy, 11.5 * unit, 0, Math.PI * 2);
+    target.fillStyle = bodyColor;
+    target.fill();
+
+    // Cut out the front ring passage across the core
+    target.globalCompositeOperation = 'destination-out';
+    target.translate(tcx, tcy);
+    target.rotate(angle);
+    target.beginPath();
+    target.ellipse(0, 0, 22.5 * unit, 7.25 * unit, 0, 0, Math.PI);
+    target.strokeStyle = bodyColor;
+    target.lineWidth = 6.2 * unit;
+    target.lineCap = 'round';
+    target.stroke();
+    target.restore();
+
+    // Front orbital arc and satellite dot
+    target.save();
+    target.translate(tcx, tcy);
+    target.rotate(angle);
+    target.beginPath();
+    target.ellipse(0, 0, 22.5 * unit, 7.25 * unit, 0, 0, Math.PI);
+    target.strokeStyle = bodyColor;
+    target.lineWidth = 2.8 * unit;
+    target.lineCap = 'round';
+    target.stroke();
+
+    target.beginPath();
+    target.arc((50.4 - 32) * unit, (27.8 - 32) * unit, 3.4 * unit, 0, Math.PI * 2);
+    target.fillStyle = dotColor;
+    target.fill();
+    target.restore();
+  };
+
+  if (typeof document !== 'undefined') {
+    const scale = 2;
+    const offscreen = document.createElement('canvas');
+    offscreen.width = Math.ceil(size * scale);
+    offscreen.height = Math.ceil(size * scale);
+    const offCtx = offscreen.getContext('2d');
+    if (offCtx) {
+      paintOnContext(offCtx, 0, 0, scale);
+      ctx.drawImage(offscreen, x, y, size, size);
+      return;
+    }
+  }
+
+  // Fallback when running outside a DOM canvas environment
+  ctx.save();
+  ctx.translate(cx, cy);
+  ctx.rotate(angle);
+  ctx.beginPath();
+  ctx.ellipse(0, 0, 22.5 * s, 7.25 * s, 0, Math.PI, Math.PI * 2);
+  ctx.strokeStyle = bodyColor;
+  ctx.lineWidth = 2.8 * s;
+  ctx.lineCap = 'round';
+  ctx.stroke();
+  ctx.restore();
+
+  ctx.save();
+  ctx.beginPath();
+  ctx.arc(cx, cy, 11.5 * s, 0, Math.PI * 2);
+  ctx.fillStyle = bodyColor;
+  ctx.fill();
+  ctx.restore();
+
+  ctx.save();
+  ctx.translate(cx, cy);
+  ctx.rotate(angle);
+  ctx.beginPath();
+  ctx.ellipse(0, 0, 22.5 * s, 7.25 * s, 0, 0, Math.PI);
+  ctx.strokeStyle = bodyColor;
+  ctx.lineWidth = 2.8 * s;
+  ctx.lineCap = 'round';
+  ctx.stroke();
+  ctx.beginPath();
+  ctx.arc((50.4 - 32) * s, (27.8 - 32) * s, 3.4 * s, 0, Math.PI * 2);
+  ctx.fillStyle = dotColor;
+  ctx.fill();
+  ctx.restore();
+}
+
 /**
  * Pure HTML5 Canvas 2D renderer producing an offline PNG share card
  * matching ORBIT's active Light/Dark semantic theme tokens.
@@ -342,17 +465,29 @@ export function renderListeningStatsShareCard(
 
   let cursorY = isStory ? 112 : 84;
 
-  // Top brand row
+  // Top brand row (inline Orbital Core vector mark, 100% offline & untainted)
+  const headerMarkSize = isStory ? 38 : 30;
+  const headerLineH = isStory ? 30 : 24;
+  drawOrbitalCoreMark(
+    ctx,
+    pad,
+    cursorY - (headerMarkSize - headerLineH) / 2,
+    headerMarkSize,
+    palette.textPrimary,
+    palette.accent,
+  );
+  const brandTextX = pad + headerMarkSize + (isStory ? 12 : 10);
+
   ctx.textBaseline = 'top';
   ctx.textAlign = 'left';
   ctx.fillStyle = palette.accent;
-  ctx.font = `700 ${isStory ? 30 : 24}px ${palette.fontSans}`;
-  ctx.fillText('ORBIT', pad, cursorY);
+  ctx.font = `700 ${headerLineH}px ${palette.fontSans}`;
+  ctx.fillText('ORBIT', brandTextX, cursorY);
   const orbitWidth = ctx.measureText('ORBIT').width;
 
   ctx.fillStyle = palette.textSecondary;
-  ctx.font = `500 ${isStory ? 30 : 24}px ${palette.fontSans}`;
-  ctx.fillText(' · Listening Stats', pad + orbitWidth, cursorY);
+  ctx.font = `500 ${headerLineH}px ${palette.fontSans}`;
+  ctx.fillText(' · Listening Stats', brandTextX + orbitWidth, cursorY);
 
   const periodTag = `${getRangeLabel(summary.range)} · ${getSourceFilterLabel(summary.sourceFilter)}`;
   ctx.textAlign = 'right';
@@ -521,17 +656,31 @@ export function renderListeningStatsShareCard(
     });
   }
 
-  // Footer
+  // Footer watermark with Orbital Core mark
+  const footerMarkSize = isStory ? 24 : 20;
+  const footerBottomY = dims.height - (isStory ? 72 : 48);
+  drawOrbitalCoreMark(
+    ctx,
+    pad,
+    footerBottomY - footerMarkSize + 2,
+    footerMarkSize,
+    palette.textMuted,
+    palette.accent,
+  );
   ctx.textBaseline = 'bottom';
   ctx.textAlign = 'left';
   ctx.fillStyle = palette.textMuted;
   ctx.font = `500 ${isStory ? 20 : 16}px ${palette.fontSans}`;
-  ctx.fillText('Local-first · Generated offline by ORBIT', pad, dims.height - (isStory ? 72 : 48));
+  ctx.fillText(
+    'Local-first · Generated offline by ORBIT',
+    pad + footerMarkSize + 10,
+    footerBottomY,
+  );
 
   ctx.textAlign = 'right';
   ctx.fillText(
     `${summary.uniqueArtists} artists · ${summary.uniqueAlbums} albums`,
     dims.width - pad,
-    dims.height - (isStory ? 72 : 48),
+    footerBottomY,
   );
 }

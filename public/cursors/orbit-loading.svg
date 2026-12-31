@@ -1,0 +1,26 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 32 32" width="32" height="32">
+  <defs>
+    <linearGradient id="g-load-ring" x1="15%" y1="10%" x2="85%" y2="90%">
+      <stop offset="0%" stop-color="#38BDF8" stop-opacity="0.25" />
+      <stop offset="55%" stop-color="#60A5FA" stop-opacity="0.9" />
+      <stop offset="100%" stop-color="#C084FC" stop-opacity="1" />
+    </linearGradient>
+    <radialGradient id="g-load-dot" cx="35%" cy="35%" r="65%">
+      <stop offset="0%" stop-color="#FFFFFF" />
+      <stop offset="45%" stop-color="#38BDF8" />
+      <stop offset="100%" stop-color="#2563EB" />
+    </radialGradient>
+    <filter id="f-load-glow" x="-30%" y="-30%" width="160%" height="160%">
+      <feGaussianBlur stdDeviation="1.15" result="b" />
+      <feMerge>
+        <feMergeNode in="b" />
+        <feMergeNode in="SourceGraphic" />
+      </feMerge>
+    </filter>
+  </defs>
+
+  <g filter="url(#f-load-glow)">
+    <circle cx="16" cy="16" r="10.2" fill="none" stroke="url(#g-load-ring)" stroke-width="1.65" />
+    <circle cx="23.2" cy="8.8" r="2.9" fill="url(#g-load-dot)" />
+  </g>
+</svg>

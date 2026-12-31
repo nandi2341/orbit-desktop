@@ -6,3 +6,5 @@ export { Card } from './Card.tsx';
 export type { CardPadding, CardProps, CardVariant } from './Card.tsx';
 export { Divider } from './Divider.tsx';
 export type { DividerProps } from './Divider.tsx';
+export { OrbitLogoMark } from './OrbitLogoMark.tsx';
+export type { OrbitLogoMarkProps } from './OrbitLogoMark.tsx';

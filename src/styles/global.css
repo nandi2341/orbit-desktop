@@ -36,12 +36,56 @@
     overflow: hidden;
   }
 
-  button,
-  a {
-    cursor: pointer;
+  :root {
+    cursor: url('/cursors/orbit-default.svg') 5 4, auto;
   }
 
-  button:disabled {
+  a,
+  [role='link'] {
+    cursor: url('/cursors/orbit-link.svg') 5 4, pointer;
+  }
+
+  button,
+  [role='button'],
+  select,
+  summary {
+    cursor: url('/cursors/orbit-button.svg') 16 16, pointer;
+  }
+
+  [aria-busy='true'],
+  .cursor-progress {
+    cursor: url('/cursors/orbit-loading.svg') 16 16, progress;
+  }
+
+  .cursor-nesw-resize {
+    cursor: url('/cursors/orbit-resize.svg') 16 16, nesw-resize;
+  }
+
+  input[type='text'],
+  input[type='search'],
+  textarea,
+  [contenteditable='true'] {
+    cursor: url('/cursors/orbit-text.svg') 16 16, text;
+  }
+
+  [draggable='true'] {
+    cursor: grab;
+  }
+
+  [draggable='true']:active {
+    cursor: grabbing;
+  }
+
+  :is(a, [role='link'], button, [role='button'], select, summary)
+    *:not(input, textarea, select, [contenteditable='true'], :disabled, [aria-disabled='true']) {
+    cursor: inherit;
+  }
+
+  button:disabled,
+  input:disabled,
+  select:disabled,
+  textarea:disabled,
+  [aria-disabled='true'] {
     cursor: not-allowed;
   }
 
@@ -70,6 +114,28 @@
 }
 
 @layer utilities {
+  /* Progressive Orbit utility overrides so custom cursors beat Tailwind defaults */
+  .cursor-progress {
+    cursor: url('/cursors/orbit-loading.svg') 16 16, progress;
+  }
+
+  .cursor-nesw-resize {
+    cursor: url('/cursors/orbit-resize.svg') 16 16, nesw-resize;
+  }
+
+  :is(a, [role='link']).cursor-pointer {
+    cursor: url('/cursors/orbit-link.svg') 5 4, pointer;
+  }
+
+  :is(button, [role='button'], select, summary).cursor-pointer {
+    cursor: url('/cursors/orbit-button.svg') 16 16, pointer;
+  }
+
+  :is(button, input, select, textarea):disabled,
+  [aria-disabled='true'] {
+    cursor: not-allowed;
+  }
+
   /*
    * Restrained glass surface for small chrome elements only.
    * Uses a solid high-opacity fallback and low blur radius to protect

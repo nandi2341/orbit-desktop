@@ -1,0 +1,34 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 32 32" width="32" height="32">
+  <defs>
+    <linearGradient id="po-lnk-stroke" x1="10%" y1="10%" x2="90%" y2="90%">
+      <stop offset="0%" stop-color="#F0F9FF" />
+      <stop offset="45%" stop-color="#22D3EE" />
+      <stop offset="100%" stop-color="#A855F7" />
+    </linearGradient>
+    <linearGradient id="po-lnk-fill" x1="0%" y1="0%" x2="100%" y2="100%">
+      <stop offset="0%" stop-color="#1E3A5F" stop-opacity="0.92" />
+      <stop offset="100%" stop-color="#0F172A" stop-opacity="0.96" />
+    </linearGradient>
+    <radialGradient id="po-lnk-dot" cx="35%" cy="35%" r="65%">
+      <stop offset="0%" stop-color="#FFFFFF" />
+      <stop offset="55%" stop-color="#38BDF8" />
+      <stop offset="100%" stop-color="#6366F1" />
+    </radialGradient>
+    <filter id="po-lnk-glow" x="-25%" y="-25%" width="150%" height="150%">
+      <feGaussianBlur stdDeviation="0.8" result="b" />
+      <feMerge>
+        <feMergeNode in="b" />
+        <feMergeNode in="SourceGraphic" />
+      </feMerge>
+    </filter>
+  </defs>
+
+  
+  <path d="M 5.5 4.5 L 21 15 L 14 16.8 L 10.2 23.5 Z" fill="url(#po-lnk-fill)" stroke="url(#po-lnk-stroke)" stroke-width="1.6" stroke-linejoin="round" filter="url(#po-lnk-glow)" />
+
+  
+  <g filter="url(#po-lnk-glow)">
+    <path d="M 15.8 5.8 A 9 9 0 0 1 24.4 12.2" fill="none" stroke="url(#po-lnk-stroke)" stroke-width="1.35" stroke-linecap="round" opacity="0.9" />
+    <circle cx="21.8" cy="7.6" r="2.2" fill="url(#po-lnk-dot)" />
+  </g>
+</svg>

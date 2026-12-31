@@ -10,7 +10,6 @@ import {
   LayoutDashboard,
   Loader2,
   Music,
-  Orbit,
   Pause,
   Play,
   RotateCcw,
@@ -21,7 +20,7 @@ import {
   VolumeX,
   X,
 } from 'lucide-react';
-import { Button } from '../../../components/ui/index.ts';
+import { Button, OrbitLogoMark } from '../../../components/ui/index.ts';
 import { isSqlitePersistence } from '../../../services/registry.ts';
 import { useNotesStore } from '../../../stores/notesStore.ts';
 import { usePlaybackStore } from '../../../stores/playbackStore.ts';
@@ -221,8 +220,8 @@ export function OrbitBarExpanded({
       {/* Header: ORBIT mark, clock/date, tasks preview meter, collapse button */}
       <div className="flex items-center justify-between gap-3">
         <div className="flex min-w-0 items-center gap-2.5">
-          <span className="inline-flex h-8 w-8 shrink-0 items-center justify-center rounded-md border border-accent-secondary-border bg-accent-secondary-soft text-accent-secondary">
-            <Orbit size={18} strokeWidth={1.9} aria-hidden="true" />
+          <span className="inline-flex h-8 w-8 shrink-0 items-center justify-center rounded-md border border-accent-secondary-border bg-accent-secondary-soft text-text-primary">
+            <OrbitLogoMark size={22} />
           </span>
           <div className="min-w-0 leading-tight">
             <div className="text-lg font-bold tracking-[-0.02em] text-text-primary tabular-nums">
