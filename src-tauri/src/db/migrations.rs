@@ -5,7 +5,7 @@ use std::collections::HashSet;
 use crate::error::{AppError, AppResult};
 use crate::validation::now_utc_iso;
 
-pub const LATEST_SCHEMA_VERSION: i64 = 8;
+pub const LATEST_SCHEMA_VERSION: i64 = 9;
 
 struct Migration {
     version: i64,
@@ -844,6 +844,43 @@ CREATE TABLE IF NOT EXISTS music_youtube_settings (
     ytdlp_custom_path TEXT NULL,
     updated_at TEXT NOT NULL
 ) STRICT;
+"#,
+    },
+    Migration {
+        version: 9,
+        name: "009_music_listening_events",
+        sql: r#"
+-- Combined listening history events for Local + YouTube Music statistics.
+-- Uses `ON DELETE SET NULL` with metadata snapshots so deleting a track never breaks stats.
+-- Stream URLs (`googlevideo.com`, `http(s)://`) and `stream_cache` paths are strictly forbidden.
+CREATE TABLE IF NOT EXISTS music_listening_events (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    track_id TEXT NULL REFERENCES music_tracks(id) ON DELETE SET NULL,
+    source_id TEXT NOT NULL CHECK (length(trim(source_id)) > 0),
+    title_snapshot TEXT NOT NULL CHECK (length(trim(title_snapshot)) > 0),
+    artist_snapshot TEXT NOT NULL DEFAULT '',
+    album_snapshot TEXT NOT NULL DEFAULT '',
+    genre_snapshot TEXT NULL,
+    artwork_cache_key TEXT NULL CHECK (
+        artwork_cache_key IS NULL
+        OR (
+            lower(artwork_cache_key) NOT LIKE '%googlevideo.com%'
+            AND lower(artwork_cache_key) NOT LIKE '%stream_cache%'
+            AND lower(artwork_cache_key) NOT LIKE 'http://%'
+            AND lower(artwork_cache_key) NOT LIKE 'https://%'
+        )
+    ),
+    duration_ms INTEGER NULL CHECK (duration_ms IS NULL OR duration_ms >= 0),
+    started_at INTEGER NOT NULL CHECK (started_at >= 0),
+    ended_at INTEGER NOT NULL CHECK (ended_at >= started_at),
+    listened_ms INTEGER NOT NULL CHECK (listened_ms >= 0),
+    completed INTEGER NOT NULL DEFAULT 0 CHECK (completed IN (0, 1))
+) STRICT;
+
+CREATE INDEX IF NOT EXISTS idx_music_listening_events_started_at
+    ON music_listening_events (started_at);
+CREATE INDEX IF NOT EXISTS idx_music_listening_events_source_started_at
+    ON music_listening_events (source_id, started_at);
 "#,
     },
 ];

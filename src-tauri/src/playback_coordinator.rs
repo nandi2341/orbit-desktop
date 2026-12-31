@@ -3,7 +3,7 @@ use std::path::PathBuf;
 use std::sync::{Arc, Mutex};
 
 use crate::audio::{AudioEngine, AudioEngineSnapshot, AudioPlaybackState};
-use crate::db::{media as media_db, music, playback, youtube as yt_db, AppDatabaseState};
+use crate::db::{listening_stats, media as media_db, music, playback, youtube as yt_db, AppDatabaseState};
 use crate::error::{AppError, AppResult};
 use crate::lyrics::http::CancellationToken;
 use crate::music_models::{UpdateMusicSettingsInput, UpdateMusicSourcePreferenceInput};
@@ -116,6 +116,11 @@ struct RuntimeState {
     checkpoint_elapsed_ms: u64,
     play_counted_for_instance: bool,
     restored_paused: bool,
+    session_started_at_ms: Option<i64>,
+    active_listened_ms: u64,
+    session_flushed: bool,
+    session_source_id: Option<String>,
+    session_track_id: Option<String>,
 }
 
 impl Default for RuntimeState {
@@ -134,6 +139,11 @@ impl Default for RuntimeState {
             checkpoint_elapsed_ms: 0,
             play_counted_for_instance: false,
             restored_paused: false,
+            session_started_at_ms: None,
+            active_listened_ms: 0,
+            session_flushed: false,
+            session_source_id: None,
+            session_track_id: None,
         }
     }
 }
@@ -255,12 +265,63 @@ impl PlaybackCoordinator {
         let inst = new_id("pbi");
         rt.active_instance_id = Some(inst.clone());
         rt.handled_end_instance_id = None;
-        rt.current_track_id = Some(track_id);
+        rt.current_track_id = Some(track_id.clone());
         rt.accumulated_play_ms = 0;
         rt.checkpoint_elapsed_ms = 0;
         rt.play_counted_for_instance = false;
         rt.restored_paused = false;
+        rt.session_started_at_ms = rt.is_playing.then(listening_stats::now_epoch_ms);
+        rt.active_listened_ms = 0;
+        rt.session_flushed = false;
+        rt.session_source_id = Some(rt.source_id.clone());
+        rt.session_track_id = Some(track_id);
         inst
+    }
+
+    fn flush_listening_event(&self) {
+        let pending = {
+            let Ok(mut rt) = self.runtime.lock() else {
+                return;
+            };
+            if rt.session_flushed || rt.active_listened_ms == 0 {
+                rt.session_flushed = true;
+                rt.active_listened_ms = 0;
+                rt.session_started_at_ms = None;
+                return;
+            }
+            let Some(track_id) = rt.session_track_id.clone().or_else(|| rt.current_track_id.clone())
+            else {
+                rt.session_flushed = true;
+                rt.active_listened_ms = 0;
+                rt.session_started_at_ms = None;
+                return;
+            };
+            let ended_at = listening_stats::now_epoch_ms();
+            let started_at = rt.session_started_at_ms.unwrap_or(ended_at).min(ended_at);
+            let listened_ms = rt.active_listened_ms;
+            let fallback_source_id = rt
+                .session_source_id
+                .clone()
+                .unwrap_or_else(|| rt.source_id.clone());
+            let fallback_duration_ms = rt.current_duration_ms;
+
+            rt.session_flushed = true;
+            rt.active_listened_ms = 0;
+            rt.session_started_at_ms = None;
+
+            listening_stats::RecordListeningEventInput {
+                track_id,
+                fallback_source_id,
+                fallback_duration_ms,
+                started_at,
+                ended_at,
+                listened_ms,
+            }
+        };
+
+        let _ = self.db.database().and_then(|db| {
+            db.with_conn_mut(|conn| listening_stats::record_listening_event(conn, &pending))
+        });
     }
 
     fn flush_instance_progress(
@@ -363,6 +424,11 @@ impl PlaybackCoordinator {
         rt.active_instance_id = None;
         rt.handled_end_instance_id = None;
         rt.restored_paused = true;
+        rt.session_started_at_ms = None;
+        rt.active_listened_ms = 0;
+        rt.session_flushed = false;
+        rt.session_source_id = Some(source_id.to_string());
+        rt.session_track_id = queue.current_track_id.clone();
 
         Ok(PlaybackCoordinatorSnapshot {
             queue,
@@ -423,6 +489,7 @@ impl PlaybackCoordinator {
             prev_played,
             Some(PlaybackEndedReason::Switched),
         );
+        self.flush_listening_event();
 
         // Attempt audio load first — if it fails, do NOT record Navigation History!
         let mut audio_snap = self.audio.load_track(file_path)?;
@@ -534,11 +601,24 @@ impl PlaybackCoordinator {
                 ));
             };
             let existing = rt.active_instance_id.clone();
+            rt.is_playing = true;
+            rt.restored_paused = false;
             let inst = existing
                 .clone()
                 .unwrap_or_else(|| Self::begin_new_instance(&mut rt, tid.clone()));
-            rt.is_playing = true;
-            rt.restored_paused = false;
+            if rt.session_flushed {
+                rt.session_flushed = false;
+                rt.active_listened_ms = 0;
+                rt.session_started_at_ms = Some(listening_stats::now_epoch_ms());
+                rt.session_source_id = Some(source_id.to_string());
+                rt.session_track_id = Some(tid.clone());
+            } else {
+                rt.session_started_at_ms
+                    .get_or_insert_with(listening_stats::now_epoch_ms);
+                rt.session_source_id
+                    .get_or_insert_with(|| source_id.to_string());
+                rt.session_track_id.get_or_insert_with(|| tid.clone());
+            }
             (inst, tid, existing.is_some())
         };
 
@@ -598,6 +678,9 @@ impl PlaybackCoordinator {
             }
             rt.position_ms = position_ms;
             rt.accumulated_play_ms = rt.accumulated_play_ms.saturating_add(delta_ms);
+            rt.active_listened_ms = rt.active_listened_ms.saturating_add(delta_ms);
+            rt.session_started_at_ms
+                .get_or_insert_with(listening_stats::now_epoch_ms);
             rt.checkpoint_elapsed_ms = rt.checkpoint_elapsed_ms.saturating_add(delta_ms);
             let do_cp = rt.checkpoint_elapsed_ms >= CHECKPOINT_INTERVAL_MS;
             if do_cp {
@@ -681,6 +764,13 @@ impl PlaybackCoordinator {
         self.runtime.lock().map(|rt| rt.is_playing).unwrap_or(false)
     }
 
+    pub fn active_listened_ms(&self) -> u64 {
+        self.runtime
+            .lock()
+            .map(|rt| rt.active_listened_ms)
+            .unwrap_or(0)
+    }
+
     pub fn current_audio_position_ms(&self) -> u64 {
         self.audio
             .get_state()
@@ -706,6 +796,7 @@ impl PlaybackCoordinator {
             played_ms,
             Some(PlaybackEndedReason::Stopped),
         );
+        self.flush_listening_event();
         self.db
             .database()?
             .with_conn_mut(|conn| playback::checkpoint_session_position(conn, source_id, 0))?;
@@ -781,6 +872,7 @@ impl PlaybackCoordinator {
                 prev_played,
                 Some(PlaybackEndedReason::Switched),
             );
+            self.flush_listening_event();
             let _ = self.db.database()?.with_conn_mut(|conn| {
                 playback::checkpoint_session_position(conn, &prev_source_id, save_pos)
             });
@@ -926,6 +1018,9 @@ impl PlaybackCoordinator {
                     let ended = matches!(snap.state, AudioPlaybackState::Stopped)
                         .then_some(PlaybackEndedReason::Stopped);
                     self.flush_instance_progress(active_inst.as_deref(), played_ms, ended);
+                    if matches!(snap.state, AudioPlaybackState::Stopped) {
+                        self.flush_listening_event();
+                    }
                     let _ = self.db.database().and_then(|db| {
                         db.with_conn_mut(|conn| {
                             playback::checkpoint_session_position(
@@ -958,6 +1053,7 @@ impl PlaybackCoordinator {
                     played_ms,
                     Some(PlaybackEndedReason::Error),
                 );
+                self.flush_listening_event();
                 let _ = self.db.database().and_then(|db| {
                     db.with_conn_mut(|conn| {
                         playback::checkpoint_session_position(
@@ -1046,6 +1142,7 @@ impl PlaybackCoordinator {
             played_ms,
             Some(PlaybackEndedReason::Stopped),
         );
+        self.flush_listening_event();
         let _ = self.db.database().and_then(|db| {
             db.with_conn_mut(|conn| playback::checkpoint_session_position(conn, source_id, pos_ms))
         });
@@ -1112,6 +1209,7 @@ impl PlaybackCoordinator {
             prev_played,
             Some(PlaybackEndedReason::Natural),
         );
+        self.flush_listening_event();
 
         let queue = self
             .db
@@ -1170,6 +1268,7 @@ impl PlaybackCoordinator {
             prev_played,
             Some(PlaybackEndedReason::Skipped),
         );
+        self.flush_listening_event();
         self.advance_forward(source_id, was_playing, "manual_next")
     }
 
@@ -1261,6 +1360,7 @@ impl PlaybackCoordinator {
                 continue;
             }
             if let Ok(mut loaded) = self.audio.load_track(path) {
+                self.flush_listening_event();
                 if was_playing {
                     loaded = self.audio.play().unwrap_or(loaded);
                 }

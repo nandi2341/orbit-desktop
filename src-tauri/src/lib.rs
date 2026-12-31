@@ -3,6 +3,7 @@ pub mod audio_commands;
 pub mod commands;
 pub mod db;
 pub mod error;
+pub mod listening_stats_commands;
 pub mod lyrics;
 pub mod lyrics_commands;
 pub mod media;
@@ -337,6 +338,8 @@ pub fn run() {
             youtube_commands::youtube_play_track,
             youtube_commands::youtube_enqueue_track,
             youtube_commands::youtube_add_to_playlist,
+            listening_stats_commands::music_get_listening_stats_summary,
+            listening_stats_commands::music_get_listening_stats,
         ])
         .build(tauri::generate_context!())
         .expect("error while building ORBIT desktop application");

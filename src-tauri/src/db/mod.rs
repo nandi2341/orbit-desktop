@@ -1,4 +1,5 @@
 pub mod calendar;
+pub mod listening_stats;
 pub mod lyrics;
 pub mod media;
 pub mod migrations;
