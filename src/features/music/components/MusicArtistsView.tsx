@@ -664,7 +664,7 @@ export function MusicArtistsView({ onEditMetadata }: MusicArtistsViewProps = {})
                 No recent YouTube Music artists yet
               </h3>
               <p className="m-0 max-w-sm text-xs text-text-secondary">
-                Play songs from the YouTube Music search tab to see their artists here (up to 20).
+                Play songs from YouTube Music search results to see their artists here (up to 20).
               </p>
               <Button
                 variant="secondary"

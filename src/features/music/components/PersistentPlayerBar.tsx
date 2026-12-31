@@ -18,6 +18,7 @@ import {
 } from 'lucide-react';
 import { Button } from '../../../components/ui/index.ts';
 import { toggleMusicOverlayView } from '../../../hooks/usePlaybackShortcuts.ts';
+import { useVolumeSlider } from '../../../hooks/useVolumeSlider.ts';
 import { getServices } from '../../../services/index.ts';
 import { useAppStore } from '../../../stores/appStore.ts';
 import { useMusicLibraryStore } from '../../../stores/musicLibraryStore.ts';
@@ -28,7 +29,6 @@ import { cn } from '../../../utils/cn.ts';
 import {
   clampSeekMs,
   formatDurationMs,
-  formatPlaybackStateLabel,
   nextRepeatMode,
   repeatLabel,
 } from '../musicHelpers.ts';
@@ -87,6 +87,8 @@ export function PersistentPlayerBar() {
   const activeRoute = useAppStore((s) => s.activeRoute);
   const navigate = useAppStore((s) => s.navigate);
   const activeSubView = useMusicLibraryStore((s) => s.activeSubView);
+  const listeningStatsOpen = useMusicLibraryStore((s) => s.listeningStatsOpen);
+  const searchOpen = useMusicLibraryStore((s) => s.searchOpen);
   const openAlbumById = useMusicLibraryStore((s) => s.openAlbumById);
   const openArtistById = useMusicLibraryStore((s) => s.openArtistById);
   const toggleFavorite = useMusicLibraryStore((s) => s.toggleFavorite);
@@ -157,9 +159,6 @@ export function PersistentPlayerBar() {
     (s) => (s.queue?.priorityItems.length ?? 0) + (s.queue?.regularItems.length ?? 0),
   );
   const audioState = usePlaybackStore((s) => s.audio.state);
-  const deviceDisconnected = usePlaybackStore((s) => s.audio.deviceDisconnected);
-  const volume = usePlaybackStore((s) => s.audio.volume);
-  const muted = usePlaybackStore((s) => s.audio.muted);
   const artwork = usePlaybackStore((s) => s.currentTrackArtwork);
   const notification = usePlaybackStore((s) => s.notification);
   const error = usePlaybackStore((s) => s.error);
@@ -169,14 +168,16 @@ export function PersistentPlayerBar() {
   const previous = usePlaybackStore((s) => s.previous);
   const setShuffle = usePlaybackStore((s) => s.setShuffle);
   const setRepeat = usePlaybackStore((s) => s.setRepeat);
-  const setVolumeDraft = usePlaybackStore((s) => s.setVolumeDraft);
-  const flushVolume = usePlaybackStore((s) => s.flushVolume);
   const toggleMute = usePlaybackStore((s) => s.toggleMute);
   const clearNotification = usePlaybackStore((s) => s.clearNotification);
   const clearError = usePlaybackStore((s) => s.clearError);
 
   const loadingYouTubeVideoId = useYouTubeStore((s) => s.loadingTrackVideoId);
+  const hasYouTubeOverlay = useYouTubeStore((s) => s.browseTarget !== null);
   const currentIsYouTube = isYouTubeTrackId(currentTrackId);
+  const volumeSlider = useVolumeSlider();
+  const volumePercent = volumeSlider.displayPercent;
+  const muted = volumeSlider.muted;
 
   async function handleTitleClick() {
     if (!currentTrackId || !currentTitle) return;
@@ -211,11 +212,8 @@ export function PersistentPlayerBar() {
   const hasTrack = Boolean(currentTrackId || currentTitle);
   const isPlaying = audioState === 'playing';
   const isStreamLoading = audioState === 'loading' || loadingYouTubeVideoId !== null;
-  const volumePercent = muted ? 0 : Math.round(volume * 100);
-  const stateLabel = isStreamLoading
-    ? 'Loading stream'
-    : formatPlaybackStateLabel(audioState, deviceDisconnected);
   const RepeatIcon = repeatMode === 'one' ? Repeat1 : Repeat;
+  const hasAnyOverlay = hasYouTubeOverlay || listeningStatsOpen || searchOpen;
 
   const bannerText = error ?? notification;
   const isErrorBanner = Boolean(error);
@@ -304,9 +302,6 @@ export function PersistentPlayerBar() {
                       YT Music
                     </span>
                   ) : null}
-                  <span className="hidden shrink-0 whitespace-pre text-text-muted lg:inline">
-                    · {stateLabel}
-                  </span>
                 </>
               ) : isStreamLoading ? (
                 <span className="truncate text-accent">Resolving audio stream...</span>
@@ -450,8 +445,8 @@ export function PersistentPlayerBar() {
         {/* Right: Lyrics & queue toggle shortcuts & independent source volume */}
         <div className="hidden min-w-0 items-center justify-end gap-2 md:flex">
           {(() => {
-            const isOnLyrics = activeRoute === 'music' && activeSubView === 'lyrics';
-            const isOnQueue = activeRoute === 'music' && activeSubView === 'queue';
+            const isOnLyrics = activeRoute === 'music' && activeSubView === 'lyrics' && !hasAnyOverlay;
+            const isOnQueue = activeRoute === 'music' && activeSubView === 'queue' && !hasAnyOverlay;
 
             return (
               <>
@@ -523,14 +518,22 @@ export function PersistentPlayerBar() {
             max={100}
             step={1}
             value={volumePercent}
+            onPointerDown={volumeSlider.handlePointerDown}
             onChange={(e) => {
-              setVolumeDraft(Number(e.target.value));
+              volumeSlider.handleChange(Number(e.target.value));
             }}
-            onPointerUp={() => void flushVolume()}
-            onKeyUp={() => void flushVolume()}
-            onBlur={() => void flushVolume()}
+            onPointerUp={volumeSlider.handlePointerUp}
+            onPointerCancel={volumeSlider.handlePointerCancel}
+            onKeyUp={volumeSlider.handleKeyUp}
+            onBlur={volumeSlider.handleBlur}
             aria-label="Playback volume"
-            className="h-1.5 w-24 shrink-0 cursor-pointer rounded-pill bg-surface-elevated accent-[var(--color-accent)]"
+            style={{
+              background: `linear-gradient(to right, var(--color-accent) ${volumePercent}%, var(--color-surface-elevated) ${volumePercent}%)`,
+            }}
+            className={cn(
+              'orbit-volume-slider h-1.5 w-24 shrink-0 cursor-pointer rounded-pill',
+              volumeSlider.isDragging && 'transition-none',
+            )}
           />
           <span className="w-8 shrink-0 text-right text-[11px] text-text-muted tabular-nums">
             {volumePercent}%

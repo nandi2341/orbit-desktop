@@ -30,6 +30,10 @@ export function MusicView() {
   const activeSubView = useMusicLibraryStore((s) => s.activeSubView);
   const subSidebarCollapsed = useMusicLibraryStore((s) => s.subSidebarCollapsed);
   const toggleSubSidebar = useMusicLibraryStore((s) => s.toggleSubSidebar);
+  const listeningStatsOpen = useMusicLibraryStore((s) => s.listeningStatsOpen);
+  const setListeningStatsOpen = useMusicLibraryStore((s) => s.setListeningStatsOpen);
+  const searchOpen = useMusicLibraryStore((s) => s.searchOpen);
+  const setSearchOpen = useMusicLibraryStore((s) => s.setSearchOpen);
   const libraryInit = useMusicLibraryStore((s) => s.initialized);
   const hydrateLibrary = useMusicLibraryStore((s) => s.hydrate);
   const setSubView = useMusicLibraryStore((s) => s.setSubView);
@@ -45,7 +49,6 @@ export function MusicView() {
   );
 
   const [editingTrackId, setEditingTrackId] = useState<string | null>(null);
-  const [listeningStatsOpen, setListeningStatsOpen] = useState(false);
 
   useEffect(() => {
     if (!playbackInit) {
@@ -60,24 +63,29 @@ export function MusicView() {
   const activeSourceLabel = activeSource?.displayName ?? 'Local Library';
   const modeLabel = isSqlitePersistence() ? 'Local SQLite' : 'In-memory preview';
 
-  // Ensure switching sub-views from any trigger dismisses YouTube detail and listening stats overlays.
+  // Ensure switching sub-views from any trigger dismisses YouTube detail, listening stats, and search overlays.
   useEffect(() => {
     closeBrowse();
     setListeningStatsOpen(false);
-  }, [activeSubView, closeBrowse]);
+    setSearchOpen(false);
+  }, [activeSubView, closeBrowse, setListeningStatsOpen, setSearchOpen]);
 
-  // Dismiss listening stats if a YouTube Album/Artist browse target opens.
+  // Dismiss listening stats and search if a YouTube Album/Artist browse target opens.
   useEffect(() => {
     if (browseTarget) {
       setListeningStatsOpen(false);
+      setSearchOpen(false);
     }
-  }, [browseTarget]);
+  }, [browseTarget, setListeningStatsOpen, setSearchOpen]);
+
+  const hasActiveOverlay = browseTarget !== null || listeningStatsOpen || searchOpen;
 
   return (
     <div className="flex w-full max-w-[1280px] flex-col gap-3">
       <div className="flex flex-col overflow-hidden rounded-xl border border-border-subtle bg-surface shadow-card md:min-h-[540px] md:flex-row">
         <MusicSubNav
           activeSubView={activeSubView}
+          hasActiveOverlay={hasActiveOverlay}
           activeSourceLabel={activeSourceLabel}
           queueCount={queueCount}
           collapsed={subSidebarCollapsed}
@@ -85,6 +93,7 @@ export function MusicView() {
           onSelect={(view) => {
             closeBrowse();
             setListeningStatsOpen(false);
+            setSearchOpen(false);
             setSubView(view);
           }}
         />

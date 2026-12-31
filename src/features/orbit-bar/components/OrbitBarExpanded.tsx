@@ -23,6 +23,7 @@ import {
 import { Button, OrbitLogoMark } from '../../../components/ui/index.ts';
 import { isSqlitePersistence } from '../../../services/registry.ts';
 import { useNotesStore } from '../../../stores/notesStore.ts';
+import { useVolumeSlider } from '../../../hooks/useVolumeSlider.ts';
 import { usePlaybackStore } from '../../../stores/playbackStore.ts';
 import { useTasksStore } from '../../../stores/tasksStore.ts';
 import { useYouTubeStore } from '../../../stores/youtubeStore.ts';
@@ -120,17 +121,15 @@ export function OrbitBarExpanded({
   );
   const audioState = usePlaybackStore((s) => s.audio.state);
   const deviceDisconnected = usePlaybackStore((s) => s.audio.deviceDisconnected);
-  const audioVolume = usePlaybackStore((s) => s.audio.volume);
-  const audioMuted = usePlaybackStore((s) => s.audio.muted);
   const playbackError = usePlaybackStore((s) => s.error);
   const artwork = usePlaybackStore((s) => s.currentTrackArtwork);
   const togglePlayPause = usePlaybackStore((s) => s.togglePlayPause);
   const previous = usePlaybackStore((s) => s.previous);
   const next = usePlaybackStore((s) => s.next);
-  const setVolumeDraft = usePlaybackStore((s) => s.setVolumeDraft);
-  const flushVolume = usePlaybackStore((s) => s.flushVolume);
   const toggleMute = usePlaybackStore((s) => s.toggleMute);
   const clearPlaybackError = usePlaybackStore((s) => s.clearError);
+  const volumeSlider = useVolumeSlider();
+  const audioMuted = volumeSlider.muted;
 
   const [captureMode, setCaptureMode] = useState<QuickCaptureMode>(null);
   const [captureTitle, setCaptureTitle] = useState('');
@@ -150,7 +149,7 @@ export function OrbitBarExpanded({
   const playbackStatusLabel = isStreamLoading
     ? 'Loading stream'
     : formatPlaybackStateLabel(audioState, deviceDisconnected);
-  const effectiveVolume = audioMuted ? 0 : clampVolumePercent(audioVolume * 100);
+  const effectiveVolume = volumeSlider.displayPercent;
   const tasksPercent = taskSummary.completionPercent;
 
   function openCapture(mode: 'note' | 'task') {
@@ -502,15 +501,22 @@ export function OrbitBarExpanded({
               max={100}
               step={1}
               value={effectiveVolume}
+              onPointerDown={volumeSlider.handlePointerDown}
               onChange={(event) => {
-                const nextVol = clampVolumePercent(Number(event.target.value));
-                setVolumeDraft(nextVol);
+                volumeSlider.handleChange(clampVolumePercent(Number(event.target.value)));
               }}
-              onPointerUp={() => void flushVolume()}
-              onKeyUp={() => void flushVolume()}
-              onBlur={() => void flushVolume()}
+              onPointerUp={volumeSlider.handlePointerUp}
+              onPointerCancel={volumeSlider.handlePointerCancel}
+              onKeyUp={volumeSlider.handleKeyUp}
+              onBlur={volumeSlider.handleBlur}
               aria-label="Playback volume"
-              className="h-1.5 w-full min-w-0 cursor-pointer rounded-pill bg-surface-elevated accent-[var(--color-accent-secondary)]"
+              style={{
+                background: `linear-gradient(to right, var(--color-accent-secondary) ${effectiveVolume}%, var(--color-surface-elevated) ${effectiveVolume}%)`,
+              }}
+              className={cn(
+                'orbit-volume-slider orbit-volume-slider-secondary h-1.5 w-full min-w-0 cursor-pointer rounded-pill',
+                volumeSlider.isDragging && 'transition-none',
+              )}
             />
 
             <span className="w-8 shrink-0 text-right text-[11px] font-medium text-text-secondary tabular-nums">

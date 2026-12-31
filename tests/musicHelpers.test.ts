@@ -8,6 +8,7 @@ import {
   MUSIC_SEARCH_DEBOUNCE_MS,
   MUSIC_SUB_NAV_ITEMS,
   MUSIC_TRACK_SORT_OPTIONS,
+  YOUTUBE_SEARCH_DEBOUNCE_MS,
 } from '../src/features/music/index.ts';
 import { buildArtworkProtocolUrl } from '../src/services/index.ts';
 
@@ -46,11 +47,12 @@ describe('M.8.2 Music Workspace helpers', () => {
     expect(formatPlaybackStateLabel('idle', false)).toBe('Ready');
   });
 
-  it('clamps seek bounds, exposes approved nav items including Phase 7 lyrics, and 300ms search debounce', () => {
+  it('clamps seek bounds, exposes approved nav items including Phase 7 lyrics, and unified search debounces', () => {
     expect(clampSeekMs(-500, 10_000)).toBe(0);
     expect(clampSeekMs(15_000, 10_000)).toBe(10_000);
     expect(clampSeekMs(4_000, 10_000)).toBe(4_000);
-    expect(MUSIC_SEARCH_DEBOUNCE_MS).toBe(300);
+    expect(MUSIC_SEARCH_DEBOUNCE_MS).toBe(150);
+    expect(YOUTUBE_SEARCH_DEBOUNCE_MS).toBe(400);
 
     const navKeys = MUSIC_SUB_NAV_ITEMS.map((i) => i.key);
     expect(navKeys).toEqual([

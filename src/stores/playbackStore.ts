@@ -48,9 +48,13 @@ function errorMessage(err: unknown, fallback: string): string {
 let hydrateSeq = 0;
 let artworkSeq = 0;
 let volumeDebounceTimer: ReturnType<typeof setTimeout> | null = null;
+let volumeLiveThrottleTimer: ReturnType<typeof setTimeout> | null = null;
+let pendingLiveVolume: { volume: number; muted: boolean } | null = null;
+let lastLiveVolumeSentAt = 0;
 let pendingVolumeCommit: { sourceId: EntityId; volume: number; muted: boolean } | null = null;
 let beforeUnloadAttached = false;
 const VOLUME_COMMIT_DEBOUNCE_MS = 250;
+const VOLUME_LIVE_THROTTLE_MS = 45;
 
 export interface PlaybackState {
   initialized: boolean;
@@ -71,6 +75,7 @@ export interface PlaybackState {
   currentTrackArtwork: ResolvedArtwork | null;
   devices: AudioDeviceInfo[];
   lastNonZeroVolume: number;
+  isDraggingVolume: boolean;
 
   hydrate: () => Promise<void>;
   applyPlaybackSnapshot: (snapshot: PlaybackCoordinatorSnapshot) => void;
@@ -78,7 +83,12 @@ export interface PlaybackState {
 
   selectTrack: (
     trackId: EntityId,
-    options?: { queueItemId?: EntityId | null; filePath?: string | null; startPlaying?: boolean },
+    options?: {
+      queueItemId?: EntityId | null;
+      filePath?: string | null;
+      startPlaying?: boolean;
+      sourceId?: EntityId;
+    },
   ) => Promise<void>;
   play: () => Promise<void>;
   pause: () => Promise<void>;
@@ -99,6 +109,9 @@ export interface PlaybackState {
 
   switchSource: (sourceId: EntityId) => Promise<void>;
   setSourceVolume: (sourceId: EntityId, volume: number, muted?: boolean) => Promise<void>;
+  setVolumeDragging: (dragging: boolean) => void;
+  setVolumeLive: (percent: number) => void;
+  commitVolume: (percent?: number) => Promise<void>;
   setVolumeDraft: (percent: number) => void;
   flushVolume: () => Promise<void>;
   toggleMute: () => Promise<void>;
@@ -131,6 +144,7 @@ export const usePlaybackStore = create<PlaybackState>((set, get) => ({
   currentTrackArtwork: null,
   devices: [],
   lastNonZeroVolume: DEFAULT_VOLUME_LEVEL,
+  isDraggingVolume: false,
 
   hydrate: async () => {
     const reqId = ++hydrateSeq;
@@ -249,7 +263,9 @@ export const usePlaybackStore = create<PlaybackState>((set, get) => ({
     set((state) => ({
       activeSourceId: snapshot.queue.sourceId,
       queue: snapshot.queue,
-      audio: snapshot.audio,
+      audio: state.isDraggingVolume
+        ? { ...snapshot.audio, volume: state.audio.volume, muted: state.audio.muted }
+        : snapshot.audio,
       playbackInstanceId: snapshot.playbackInstanceId,
       accumulatedPlayMs: snapshot.accumulatedPlayMs,
       playCountedForInstance: snapshot.playCountedForInstance,
@@ -273,14 +289,16 @@ export const usePlaybackStore = create<PlaybackState>((set, get) => ({
           ? snapshot.lastError.message
           : state.notification;
       return {
-        audio: snapshot,
+        audio: state.isDraggingVolume
+          ? { ...snapshot, volume: state.audio.volume, muted: state.audio.muted }
+          : snapshot,
         notification: nextNotification,
       };
     });
   },
 
   selectTrack: async (trackId, options = {}) => {
-    const sourceId = get().activeSourceId;
+    const sourceId = options.sourceId ?? get().activeSourceId;
     set({ error: null });
     try {
       const res = await getServices().playback.selectTrack({
@@ -291,6 +309,7 @@ export const usePlaybackStore = create<PlaybackState>((set, get) => ({
         startPlaying: options.startPlaying ?? true,
       });
       set((state) => ({
+        activeSourceId: res.queue.sourceId,
         queue: res.queue,
         audio: res.audio ?? state.audio,
         notification: res.notification,
@@ -512,6 +531,11 @@ export const usePlaybackStore = create<PlaybackState>((set, get) => ({
       clearTimeout(volumeDebounceTimer);
       volumeDebounceTimer = null;
     }
+    if (volumeLiveThrottleTimer) {
+      clearTimeout(volumeLiveThrottleTimer);
+      volumeLiveThrottleTimer = null;
+    }
+    pendingLiveVolume = null;
     pendingVolumeCommit = null;
     const clamped = Math.max(0, Math.min(100, Math.round(volume)));
     const nextMuted = muted ?? get().audio.muted;
@@ -536,7 +560,7 @@ export const usePlaybackStore = create<PlaybackState>((set, get) => ({
           s.id === sourceId ? { ...s, volume: savedVol, muted: savedMuted } : s,
         ),
         audio:
-          sourceId === 'local'
+          sourceId === state.activeSourceId && !state.isDraggingVolume
             ? { ...state.audio, volume: savedVol / 100, muted: savedMuted }
             : state.audio,
       }));
@@ -545,23 +569,77 @@ export const usePlaybackStore = create<PlaybackState>((set, get) => ({
     }
   },
 
-  setVolumeDraft: (percent) => {
+  setVolumeDragging: (dragging) => {
+    set({ isDraggingVolume: dragging });
+  },
+
+  setVolumeLive: (percent) => {
     const sourceId = get().activeSourceId;
     const clamped = Math.max(0, Math.min(100, Math.round(percent)));
     const nextMuted = clamped === 0;
+    const normalized = clamped / 100;
     const nextLastNonZero =
-      clamped > 0 ? clamped / 100 : get().lastNonZeroVolume || DEFAULT_VOLUME_LEVEL;
+      clamped > 0 ? normalized : get().lastNonZeroVolume || DEFAULT_VOLUME_LEVEL;
+
+    // Immediately reflect optimistic volume for every source (including YouTube Music).
     set((state) => ({
       lastNonZeroVolume: nextLastNonZero,
       sources: state.sources.map((s) =>
         s.id === sourceId ? { ...s, volume: clamped, muted: nextMuted } : s,
       ),
-      audio:
-        sourceId === 'local'
-          ? { ...state.audio, volume: clamped / 100, muted: nextMuted }
-          : state.audio,
+      audio: { ...state.audio, volume: normalized, muted: nextMuted },
     }));
+
     pendingVolumeCommit = { sourceId, volume: clamped, muted: nextMuted };
+    pendingLiveVolume = { volume: normalized, muted: nextMuted };
+
+    const sendLive = () => {
+      const next = pendingLiveVolume;
+      pendingLiveVolume = null;
+      if (!next) return;
+      lastLiveVolumeSentAt = Date.now();
+      void getServices().audio.setVolume(next.volume, next.muted).catch(() => {});
+    };
+
+    const elapsed = Date.now() - lastLiveVolumeSentAt;
+    if (elapsed >= VOLUME_LIVE_THROTTLE_MS) {
+      if (volumeLiveThrottleTimer) {
+        clearTimeout(volumeLiveThrottleTimer);
+        volumeLiveThrottleTimer = null;
+      }
+      sendLive();
+    } else if (!volumeLiveThrottleTimer) {
+      volumeLiveThrottleTimer = setTimeout(() => {
+        volumeLiveThrottleTimer = null;
+        sendLive();
+      }, Math.max(10, VOLUME_LIVE_THROTTLE_MS - elapsed));
+    }
+  },
+
+  commitVolume: async (percent) => {
+    if (volumeDebounceTimer) {
+      clearTimeout(volumeDebounceTimer);
+      volumeDebounceTimer = null;
+    }
+    if (volumeLiveThrottleTimer) {
+      clearTimeout(volumeLiveThrottleTimer);
+      volumeLiveThrottleTimer = null;
+    }
+    pendingLiveVolume = null;
+    const sourceId = get().activeSourceId;
+    const targetPercent =
+      percent !== undefined
+        ? Math.max(0, Math.min(100, Math.round(percent)))
+        : pendingVolumeCommit?.volume;
+    pendingVolumeCommit = null;
+    set({ isDraggingVolume: false });
+    if (targetPercent === undefined) return;
+    await get().setSourceVolume(sourceId, targetPercent, targetPercent === 0);
+  },
+
+  setVolumeDraft: (percent) => {
+    get().setVolumeLive(percent);
+    if (get().isDraggingVolume) return;
     if (volumeDebounceTimer) clearTimeout(volumeDebounceTimer);
     volumeDebounceTimer = setTimeout(() => {
       void get().flushVolume();
@@ -569,14 +647,7 @@ export const usePlaybackStore = create<PlaybackState>((set, get) => ({
   },
 
   flushVolume: async () => {
-    if (volumeDebounceTimer) {
-      clearTimeout(volumeDebounceTimer);
-      volumeDebounceTimer = null;
-    }
-    const pending = pendingVolumeCommit;
-    pendingVolumeCommit = null;
-    if (!pending) return;
-    await get().setSourceVolume(pending.sourceId, pending.volume, pending.muted);
+    await get().commitVolume();
   },
 
   toggleMute: async () => {

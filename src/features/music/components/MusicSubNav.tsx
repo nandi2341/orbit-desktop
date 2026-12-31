@@ -20,6 +20,7 @@ export interface MusicSubNavProps {
   activeSubView: MusicViewKey;
   activeSourceLabel: string;
   queueCount: number;
+  hasActiveOverlay?: boolean;
   collapsed?: boolean;
   onToggleCollapse?: () => void;
   onSelect: (view: MusicViewKey) => void;
@@ -45,6 +46,7 @@ export function MusicSubNav({
   activeSubView,
   activeSourceLabel,
   queueCount,
+  hasActiveOverlay = false,
   collapsed = false,
   onToggleCollapse,
   onSelect,
@@ -105,7 +107,7 @@ export function MusicSubNav({
         <ul className="m-0 flex list-none flex-row gap-1 overflow-x-auto p-0 md:flex-col md:overflow-visible">
           {primaryItems.map((item) => {
             const Icon = VIEW_ICONS[item.key];
-            const isActive = activeSubView === item.key;
+            const isActive = !hasActiveOverlay && activeSubView === item.key;
             const tooltip =
               collapsed && item.key === 'queue' && queueCount > 0
                 ? `${item.label} (${queueCount})`
@@ -167,7 +169,7 @@ export function MusicSubNav({
       <div className="mt-2 flex flex-row gap-1 border-t border-border-subtle pt-2 md:mt-3 md:flex-col md:pt-3">
         {footerItems.map((item) => {
           const Icon = VIEW_ICONS[item.key];
-          const isActive = activeSubView === item.key;
+          const isActive = !hasActiveOverlay && activeSubView === item.key;
           return (
             <button
               key={item.key}

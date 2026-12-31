@@ -499,7 +499,7 @@ export function MusicLyricsView({ onEditMetadata }: MusicLyricsViewProps = {}) {
         </div>
 
         <div className="flex items-center gap-2 text-xs text-text-secondary">
-          <span>Now Playing</span>
+          <span>Current Track</span>
           <Button
             variant="ghost"
             size="sm"

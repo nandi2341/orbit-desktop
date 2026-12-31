@@ -136,6 +136,40 @@
     cursor: not-allowed;
   }
 
+  .orbit-volume-slider {
+    -webkit-appearance: none;
+    appearance: none;
+    touch-action: none;
+  }
+
+  .orbit-volume-slider::-webkit-slider-runnable-track {
+    height: 6px;
+    border-radius: var(--radius-pill);
+    background: transparent;
+  }
+
+  .orbit-volume-slider::-webkit-slider-thumb {
+    -webkit-appearance: none;
+    appearance: none;
+    width: 12px;
+    height: 12px;
+    margin-top: -3px;
+    border-radius: var(--radius-pill);
+    border: 2px solid var(--color-surface);
+    background-color: var(--color-accent);
+    cursor: pointer;
+    transition: none;
+  }
+
+  .orbit-volume-slider:hover::-webkit-slider-thumb,
+  .orbit-volume-slider:focus-visible::-webkit-slider-thumb {
+    background-color: var(--color-text-primary);
+  }
+
+  .orbit-volume-slider-secondary::-webkit-slider-thumb {
+    background-color: var(--color-accent-secondary);
+  }
+
   /*
    * Restrained glass surface for small chrome elements only.
    * Uses a solid high-opacity fallback and low blur radius to protect

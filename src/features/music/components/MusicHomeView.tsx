@@ -5,6 +5,7 @@ import { getServices } from '../../../services/index.ts';
 import { useMusicLibraryStore } from '../../../stores/musicLibraryStore.ts';
 import { usePlaybackStore } from '../../../stores/playbackStore.ts';
 import type { ListeningStatsSummary } from '../../../types/index.ts';
+import { cn } from '../../../utils/cn.ts';
 import { formatListenedShort } from '../listeningStatsHelpers.ts';
 import { TrackMoreMenu } from './MoreActionsMenu.tsx';
 import { MusicArtwork } from './MusicArtwork.tsx';
@@ -202,6 +203,7 @@ export function MusicHomeView({
           <div className="grid grid-cols-2 gap-3 sm:grid-cols-3 lg:grid-cols-5 xl:grid-cols-6">
             {recentlyPlayed.slice(0, 6).map((entry) => {
               const art = artworkByTrackId[entry.trackId];
+              const isCurrent = currentTrackId === entry.trackId;
               const existingTrack = tracks.find((t) => t.id === entry.trackId);
               const menuTrack = existingTrack ?? {
                 id: entry.trackId,
@@ -212,7 +214,13 @@ export function MusicHomeView({
               return (
                 <div
                   key={entry.trackId}
-                  className="group relative flex flex-col gap-2 rounded-lg border border-transparent p-2 text-left transition-colors duration-[var(--duration-fast)] hover:border-border-subtle hover:bg-surface-hover"
+                  aria-current={isCurrent ? 'true' : undefined}
+                  className={cn(
+                    'group relative flex flex-col gap-2 rounded-lg border p-2 text-left transition-colors duration-[var(--duration-fast)]',
+                    isCurrent
+                      ? 'border-accent-border bg-accent-soft'
+                      : 'border-transparent hover:border-border-subtle hover:bg-surface-hover',
+                  )}
                 >
                   <div className="relative w-full">
                     <button
@@ -245,7 +253,12 @@ export function MusicHomeView({
                     onClick={() => handlePlayTrack(entry.trackId)}
                     className="min-w-0 text-left focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-focus-ring"
                   >
-                    <div className="truncate text-[13px] font-semibold text-text-primary">
+                    <div
+                      className={cn(
+                        'truncate text-[13px] font-semibold',
+                        isCurrent ? 'text-accent' : 'text-text-primary',
+                      )}
+                    >
                       {entry.snapshotTitle}
                     </div>
                     <div className="truncate text-xs text-text-secondary">

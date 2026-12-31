@@ -347,6 +347,7 @@ export function MusicLibraryView({ onEditMetadata }: MusicLibraryViewProps = {})
               <div
                 key={track.id}
                 role="listitem"
+                aria-current={isCurrent ? 'true' : undefined}
                 className={cn(
                   'group flex flex-col gap-2 rounded-lg border p-2.5 transition-colors duration-[var(--duration-fast)]',
                   isCurrent

@@ -110,6 +110,8 @@ export interface MusicLibraryState {
   initialized: boolean;
   activeSubView: MusicViewKey;
   subSidebarCollapsed: boolean;
+  listeningStatsOpen: boolean;
+  searchOpen: boolean;
   pendingAlbumId: EntityId | null;
   pendingArtistId: EntityId | null;
   settings: MusicSettings | null;
@@ -135,6 +137,8 @@ export interface MusicLibraryState {
 
   hydrate: () => Promise<void>;
   setSubView: (view: MusicViewKey) => void;
+  setListeningStatsOpen: (open: boolean) => void;
+  setSearchOpen: (open: boolean) => void;
   openAlbumById: (albumId: EntityId) => void;
   openArtistById: (artistId: EntityId) => void;
   clearPendingDetail: () => void;
@@ -202,6 +206,8 @@ export const useMusicLibraryStore = create<MusicLibraryState>((set, get) => ({
   initialized: false,
   activeSubView: 'home',
   subSidebarCollapsed: readSubSidebarCollapsed(),
+  listeningStatsOpen: false,
+  searchOpen: false,
   pendingAlbumId: null,
   pendingArtistId: null,
   settings: null,
@@ -282,10 +288,24 @@ export const useMusicLibraryStore = create<MusicLibraryState>((set, get) => ({
   },
 
   setSubView: (view) => set({ activeSubView: view }),
+  setListeningStatsOpen: (open) => set({ listeningStatsOpen: open }),
+  setSearchOpen: (open) => set({ searchOpen: open }),
   openAlbumById: (albumId) =>
-    set({ activeSubView: 'albums', pendingAlbumId: albumId, pendingArtistId: null }),
+    set({
+      activeSubView: 'albums',
+      listeningStatsOpen: false,
+      searchOpen: false,
+      pendingAlbumId: albumId,
+      pendingArtistId: null,
+    }),
   openArtistById: (artistId) =>
-    set({ activeSubView: 'artists', pendingArtistId: artistId, pendingAlbumId: null }),
+    set({
+      activeSubView: 'artists',
+      listeningStatsOpen: false,
+      searchOpen: false,
+      pendingArtistId: artistId,
+      pendingAlbumId: null,
+    }),
   clearPendingDetail: () => set({ pendingAlbumId: null, pendingArtistId: null }),
   toggleSubSidebar: () => {
     const next = !get().subSidebarCollapsed;

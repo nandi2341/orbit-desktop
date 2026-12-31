@@ -1,7 +1,27 @@
 export { MusicView } from './MusicView.tsx';
 export { PersistentPlayerBar } from './components/PersistentPlayerBar.tsx';
 export { MusicArtwork } from './components/MusicArtwork.tsx';
-export { MusicSearchBar, MUSIC_SEARCH_DEBOUNCE_MS } from './components/MusicSearchBar.tsx';
+export {
+  MusicSearchBar,
+  MUSIC_SEARCH_DEBOUNCE_MS,
+  YOUTUBE_SEARCH_DEBOUNCE_MS,
+  RECENT_SEARCHES_STORAGE_KEY,
+  MAX_RECENT_SEARCHES,
+  UnifiedSearchResults,
+  SEARCH_CATEGORY_CHIPS,
+  readRecentSearches,
+  addRecentSearch,
+  removeRecentSearch,
+  clearRecentSearches,
+  countLocalSearchHits,
+  deriveGenreMatches,
+  deriveYouTubeBrowseMatches,
+  type SearchStorageLike,
+  type UnifiedSearchCategory,
+  type UnifiedSearchFilter,
+  type UnifiedSearchResultsProps,
+  type DerivedGenreMatch,
+} from './components/MusicSearchBar.tsx';
 export { MusicSubNav } from './components/MusicSubNav.tsx';
 export { TrackRow } from './components/TrackRow.tsx';
 export { MusicHomeView } from './components/MusicHomeView.tsx';

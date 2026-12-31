@@ -18,7 +18,6 @@ import { isYouTubeTrackId, type QueueItem, type QueueLane, type RepeatMode } fro
 import { cn } from '../../../utils/cn.ts';
 import {
   formatDurationMs,
-  formatPlaybackStateLabel,
   moveItem,
   pluralize,
 } from '../musicHelpers.ts';
@@ -94,6 +93,7 @@ function QueueLaneList({
           <div
             key={item.id}
             role="listitem"
+            aria-current={isCurrent ? 'true' : undefined}
             data-queue-item-lane={lane}
             data-queue-item-index={idx}
             className={cn(
@@ -432,13 +432,16 @@ export function MusicQueueView() {
         </div>
       </div>
 
-      {/* Now Playing */}
-      <section aria-labelledby="queue-now-playing-heading" className="flex flex-col gap-2">
-        <h3 id="queue-now-playing-heading" className="m-0 text-sm font-semibold text-text-primary">
-          Now Playing
+      {/* Current Track */}
+      <section aria-labelledby="queue-current-track-heading" className="flex flex-col gap-2">
+        <h3 id="queue-current-track-heading" className="m-0 text-sm font-semibold text-text-primary">
+          Current Track
         </h3>
         {hasCurrent ? (
-          <div className="flex items-center gap-3 rounded-lg border border-accent-border bg-accent-soft p-3">
+          <div
+            aria-current="true"
+            className="flex items-center gap-3 rounded-lg border border-accent-border bg-accent-soft p-3"
+          >
             <MusicArtwork
               src={artwork?.isPlaceholder ? null : artwork?.protocolUrl}
               alt={`${queue?.currentSnapshotTitle ?? 'Current track'} artwork`}
@@ -449,8 +452,12 @@ export function MusicQueueView() {
                 {queue?.currentSnapshotTitle ?? 'Untitled'}
               </div>
               <div className="truncate text-xs text-text-secondary">
-                {queue?.currentSnapshotArtist || 'Unknown artist'} ·{' '}
-                {formatPlaybackStateLabel(audioState, deviceDisconnected)}
+                {queue?.currentSnapshotArtist || 'Unknown artist'}
+                {deviceDisconnected
+                  ? ' · Device disconnected'
+                  : audioState === 'paused'
+                    ? ' · Paused'
+                    : ''}
               </div>
             </div>
             <span className="shrink-0 text-xs text-text-muted tabular-nums">

@@ -316,6 +316,7 @@ export function MusicPlaylistsView() {
                 <div
                   key={entry.id}
                   role="listitem"
+                  aria-current={isCurrent ? 'true' : undefined}
                   data-reorder-index={idx}
                   className={cn(
                     'relative flex items-center justify-between gap-3 rounded-lg border px-3 py-2 transition-colors duration-[var(--duration-fast)]',

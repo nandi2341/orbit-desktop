@@ -39,15 +39,24 @@ export function toggleMusicOverlayView(target: 'lyrics' | 'queue'): void {
   const music = useMusicLibraryStore.getState();
   const yt = useYouTubeStore.getState();
   const hasYouTubeOverlay = yt.browseTarget !== null;
+  const hasListeningStatsOverlay = music.listeningStatsOpen;
+  const hasSearchOverlay = music.searchOpen;
+  const hasAnyOverlay = hasYouTubeOverlay || hasListeningStatsOverlay || hasSearchOverlay;
   const isOnLyrics =
-    app.activeRoute === 'music' && music.activeSubView === 'lyrics' && !hasYouTubeOverlay;
+    app.activeRoute === 'music' && music.activeSubView === 'lyrics' && !hasAnyOverlay;
   const isOnQueue =
-    app.activeRoute === 'music' && music.activeSubView === 'queue' && !hasYouTubeOverlay;
+    app.activeRoute === 'music' && music.activeSubView === 'queue' && !hasAnyOverlay;
   const isCurrentlyOnTarget = target === 'lyrics' ? isOnLyrics : isOnQueue;
 
-  // Always dismiss any open YouTube Album/Artist detail overlay so Lyrics/Queue displays cleanly.
+  // Always dismiss all active Music overlays so Lyrics/Queue displays in one click.
   if (hasYouTubeOverlay) {
     yt.closeBrowse();
+  }
+  if (hasListeningStatsOverlay) {
+    music.setListeningStatsOpen(false);
+  }
+  if (hasSearchOverlay) {
+    music.setSearchOpen(false);
   }
 
   if (isCurrentlyOnTarget) {
@@ -71,7 +80,7 @@ export function toggleMusicOverlayView(target: 'lyrics' | 'queue'): void {
     return;
   }
 
-  // Keep existing returnRoute when switching between Lyrics and Queue (even over a YouTube detail overlay).
+  // Keep existing returnRoute when switching between Lyrics and Queue (even over an overlay).
   const isUnderlyingOverlay =
     app.activeRoute === 'music' &&
     (music.activeSubView === 'lyrics' || music.activeSubView === 'queue');
