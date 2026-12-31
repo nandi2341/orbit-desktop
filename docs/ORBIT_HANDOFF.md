@@ -1,6 +1,6 @@
 # ORBIT — Technical Handoff
 
-> **Updated:** 2026-12-30 | **Branch:** `main...origin/main` | **HEAD:** `083d194` *(sebelum commit docs ini)*
+> **Updated:** 2026-12-31 | **Branch:** `main...origin/main` | **HEAD:** `f0a7c25` *(sebelum commit docs ini)*
 > **Tagline:** Everything you need, within your orbit. — Local-first Windows 10 productivity desktop app.
 
 ---
@@ -30,14 +30,14 @@ ORBIT/
 │  └─ utils/                     # cn.ts, volumePrefs.ts
 ├─ src-tauri/src/                # Backend Rust + Native Services
 │  ├─ audio/                     # Audio actor, CPAL output, lock-free PCM ring buffer, decoder/resampler
-│  ├─ db/                        # Database manager, WAL/backup, migrations (v1..v8), domain repositories (incl. youtube.rs)
+│  ├─ db/                        # Database manager, WAL/backup, migrations (v1..v9), domain repositories (incl. youtube.rs, listening_stats.rs)
 │  ├─ lyrics/                    # Models, plain/LRC/ELRC/TTML parsers, embedded/sidecar, HTTP/LRCLIB coordinator
 │  ├─ media/                     # Metadata & artwork extraction, LRU artwork cache (playlist-pinned), remote SSRF checks
 │  ├─ scanner/                   # Library scanner, content sniffing, duplicate detection, file watcher
 │  ├─ youtube/                   # InnerTube search/browse, yt-dlp resolver (WinGet auto-detect), Range/retry HTTP & stream cache
-│  └─ *_commands.rs              # Typed Tauri IPC command handlers (didaftarkan di lib.rs; incl. youtube_commands.rs)
-├─ src-tauri/tests/              # 12 suite integrasi Rust (78 tests)
-├─ tests/                        # 28 file Vitest (133 tests)
+│  └─ *_commands.rs              # Typed Tauri IPC command handlers (didaftarkan di lib.rs; incl. youtube_commands.rs, listening_stats_commands.rs)
+├─ src-tauri/tests/              # 13 suite integrasi Rust (82 tests)
+├─ tests/                        # 29 file Vitest (141 tests)
 ├─ docs/                         # Arsitektur, database-schema, design-system, roadmap, ORBIT_HANDOFF.md
 └─ design/reference/             # Referensi visual .jpg per modul (01-dashboard..06-music)
 ```
@@ -58,6 +58,7 @@ ORBIT/
 | **Phase 7** | Lyrics & Music Editor (`M.7.1`–`M.7.6`) | **COMPLETE / CLOSED** | `3e2f904` → `431cf46`; `M.7.6` *Accepted with Documented Limitation* |
 | **Post-P7 Polish** | Music Workspace UX, Playlist Management & Playback Controls | **Selesai (committed)** | `f95dee4` → `e674395` (lihat rincian di bawah) |
 | **YouTube Music Integration** | InnerTube + `yt-dlp` Spike, SQLite `v8`, Backend IPC & UI penuh | **Selesai (committed)** | `86492f0` → `6d5ce1e` → `083d194` (uji manual lulus; menunggu `git push`) |
+| **Listening Stats Gabungan** | SQLite `v9`, Event Tracking (`PlaybackCoordinator`), UI & Offline PNG Share Card | **Selesai (committed)** | `edccd58` → `f0a7c25` (uji manual lulus; menunggu `git push`) |
 | **Phase 8** | Productivity Suite (Focus & Habits) | **Belum dimulai** | Membutuhkan referensi desain & otorisasi eksplisit |
 | **Phase 9** | Theme Studio | **Belum dimulai** | Backend `themes` table & IPC sudah siap dari Phase 5 |
 | **Phase 10–12** | Cursor Studio / Singularity, Windows Integration, Optimasi & Final QA | **Belum dimulai** | System Monitor (`#/system`) & Floating Widgets (`#/widgets`) masih placeholder |
@@ -92,6 +93,17 @@ ORBIT/
   - **Auto-Fetch Lirik LRCLIB:** `MusicLyricsView` & `lyricsStore` otomatis mencari lirik di LRCLIB 1× per track per sesi saat belum ada lirik & bukan `confirmed_instrumental` (status *"Mencari lirik otomatis..."*, prioritas *synced* selisih durasi ≤ 5 detik, fallback *plain*), menyimpan ke `music_track_lyrics`, dan menampilkan panel manual jika tidak ditemukan/offline.
   - **Indikator Loading:** `PersistentPlayerBar`, `OrbitBarCompact`, dan `OrbitBarExpanded` menampilkan state loading saat stream di-resolve/diunduh; badge `YouTube Music` tampil di `Queue` & `Playlists`.
 
+### Listening Stats Gabungan & Offline Share Card (`edccd58`, `f0a7c25`)
+- **Backend, SQLite `v9` & Event Tracking (`edccd58`):**
+  - Migrasi non-destruktif `v8 → v9` (`009_music_listening_events`) dengan backup otomatis pre-migrasi: menambah tabel `STRICT` `music_listening_events` (`track_id NULL REFERENCES music_tracks(id) ON DELETE SET NULL` + snapshot metadata & `artwork_cache_key`, `CHECK` melarang URL stream `googlevideo.com`/`http(s)://`/`stream_cache`), plus index `(started_at)` dan `(source_id, started_at)`.
+  - `PlaybackCoordinator` melacak `active_listened_ms` hanya saat state `Playing` (mengabaikan `Paused`, `Loading`, `Stopped`, serta `Seek` maju/mundur), flush 1 baris (dengan guard anti double-flush) saat ganti track, EOF, `Stop`, `Error`, atau `Shutdown`. Skip `< 10_000 ms` diabaikan kecuali durasi `< 20_000 ms` dan `>= 50%` diputar; `completed = 1` jika `listened_ms >= 30_000` atau `>= 50%` durasi.
+  - Repository agregasi `src-tauri/src/db/listening_stats.rs` & IPC `music_get_listening_stats_summary` / `music_get_listening_stats` (`range`: `week` | `month` | `all_time`, `source_filter`: `all` | `local` | `youtube_music`, `tz_offset_minutes` positif ke timur UTC) menghitung summary & delta, streak harian lintas hari waktu lokal, sessions (gap ≤ 30 menit), heatmap `7×6`, serta top songs/artists (dedup `LOWER(TRIM(artist))` lintas sumber)/albums/genres.
+- **Frontend UI & Offline PNG Share Card (`f0a7c25`):**
+  - Tipe, client bertipe (`listeningStatsClient.ts`, selalu mengirim `tzOffsetMinutes: -new Date().getTimezoneOffset()`), *in-memory adapter* deterministik (`listeningStatsAdapter.ts`), dan registrasi di `ServiceRegistry`.
+  - Kartu ringkasan **Listening stats** (grid 2×2: `Plays`, `Listened`, `Explored`, `Top track`) pada `MusicHomeView` yang membuka `MusicListeningStatsView` (state `listeningStatsOpen` terisolasi di `MusicView`, tanpa mengubah `MusicViewKey` / constraint SQLite `music_view_preferences`).
+  - `MusicListeningStatsView`: segmented filter `Week`/`Month`/`All time` & `All`/`Local`/`YouTube Music`, Total Listening + delta `% vs previous period` (disembunyikan pada `All time`), highlight `Streak` & `Top artist`, `Sessions`, heatmap `7×6` berbasis token semantik + tooltip hover/fokus, `Top songs` (1–10), `Top albums`, `Top genres` (disembunyikan bila kosong), serta empty/loading/error state lengkap.
+  - `ListeningStatsShareModal`: render offline HTML5 `<canvas>` (`Story 9:16` `1080×1920` & `Square 1:1` `1080×1080`), membaca palet aktif via `getComputedStyle(document.documentElement)`, memuat artwork hanya dari protokol lokal `orbit-artwork` (tanpa CORS taint), dengan aksi **Copy Image** (fallback pesan jelas) dan **Save PNG** (`orbit-listening-stats-<range>-<source>.png`).
+
 ---
 
 ## 3. Aturan Arsitektur & Keputusan Penting yang Sudah Dikunci
@@ -99,7 +111,7 @@ ORBIT/
 - **Single main window & iGPU-friendly:** Tanpa jendela WebView2 sekunder; token CSS semantik saja (`src/styles/`), tanpa warna hex hardcoded, **tanpa `backdrop-filter: blur()`**.
 - **Catatan `cn()`:** `src/utils/cn.ts` adalah string joiner ringan tanpa `tailwind-merge`. Untuk tombol toggle yang override warna aktif/background, gunakan `<button type="button">` native agar class `Button variant="ghost"` tidak menang di cascade Tailwind v4.
 - **Repository boundary:** UI mengakses backend lewat `ServiceRegistry` (`src/services/`) dengan adapter SQLite IPC dan `in-memory`.
-- **SQLite terkunci di `v8`:** WAL mode, `PRAGMA foreign_keys = ON` per koneksi, backup otomatis pre-migrasi ke `<app_data_dir>/backups/`, SQL 100% berparameter. Migrasi `v7 → v8` menambah `'youtube_music'`, mendeprecate `'spotify'`, menambah `music_external_tracks` & `music_youtube_settings` tanpa menyimpan URL `*.googlevideo.com` maupun path `stream_cache/`. Path produksi: `%APPDATA%\com.orbit.desktop\orbit.db` (isolasi QA memakai Tauri CLI `--config` dengan `identifier` terpisah).
+- **SQLite terkunci di `v9`:** WAL mode, `PRAGMA foreign_keys = ON` per koneksi, backup otomatis pre-migrasi ke `<app_data_dir>/backups/`, SQL 100% berparameter. Migrasi `v7 → v8` menambah `'youtube_music'`, mendeprecate `'spotify'`, menambah `music_external_tracks` & `music_youtube_settings` tanpa menyimpan URL `*.googlevideo.com` maupun path `stream_cache/`. Migrasi `v8 → v9` menambah `music_listening_events` (`ON DELETE SET NULL` + snapshot metadata agar statistik tahan hapus track, `CHECK` melarang URL stream). Path produksi: `%APPDATA%\com.orbit.desktop\orbit.db` (isolasi QA memakai Tauri CLI `--config` dengan `identifier` terpisah).
 - **Constraint `music_view_preferences` tidak diubah:** `'lyrics'` hanya di frontend `MusicViewKey`.
 - **Lyrics & Provider:** Presedensi lokal `user file > sidecar (.lrc/.ttml/.txt) > embedded read-only (lofty)`. Provider online `LRCLIB` aktif (cancellable `curl.exe`, HTTPS-only allowlist, `--resolve` DNS pinning, `Retry-After`) dengan auto-fetch 1×/track/sesi di `MusicLyricsView` + fallback manual saat gagal/offline; `LRC.red` *deferred*, `Spotify` digantikan oleh `YouTube Music`. Fallback wajib: `"Lagu instrumental atau lirik tidak tersedia."`
 
@@ -107,18 +119,18 @@ ORBIT/
 
 ## 4. Masalah Diketahui & TODO Terdekat
 
-### Status Tes Terakhir (Commit `083d194`)
+### Status Tes Terakhir (Commit `f0a7c25`)
 - `git diff --check`: **PASS** (`0`)
 - `npm run typecheck`: **PASS** (`0` di `app`, `node`, `test`)
-- `$env:CI=''; npm test`: **PASS — 28/28 file, 133/133 tests** *(termasuk `tests/youtubeClient.test.ts` — 12 tests)*
-- `npm run build`: **PASS** (`3.74s`)
-- `cargo test --manifest-path src-tauri/Cargo.toml`: **PASS — 78/78 tests** *(12 suite integrasi, 0 failed, 0 warnings, 1 ignored live test)*
+- `$env:CI=''; npm test`: **PASS — 29/29 file, 141/141 tests** *(termasuk `tests/listeningStats.test.ts` — 8 tests & `tests/youtubeClient.test.ts` — 12 tests)*
+- `npm run build`: **PASS** (`2.40s`)
+- `cargo test --manifest-path src-tauri/Cargo.toml`: **PASS — 82/82 tests** *(13 suite integrasi, 0 failed, 0 warnings, 1 ignored live test)*
 
 ### TODO Terdekat
 1. **Manual QA akhir / regression sebelum rilis:**
-   - Integrasi YouTube Music (`86492f0`, `6d5ce1e`, `083d194`) sudah diuji manual di `npm run tauri dev` (playback, artwork cache, hyperlinks, tab `Albums`/`Artists`, layout sempit `PersistentPlayerBar`, routing overlay `Lyrics`/`Queue`, auto-lyrics).
+   - Integrasi YouTube Music (`86492f0`, `6d5ce1e`, `083d194`) dan Listening Stats + Share Card (`edccd58`, `f0a7c25`) sudah diuji manual di `npm run tauri dev`.
    - Selesaikan daftar deferred manual QA Phase 7 & Post-P7 bila ada sebelum rilis (Pointer Events DnD Queue & Playlist, 4 metode input Lyrics Editor, dark/light theme, `Escape` / focus restore / guard unsaved draft, persistensi lirik & volume/mute round-trip setelah restart).
-2. **Migrasi database produksi lokal:** `%APPDATA%\com.orbit.desktop\orbit.db` yang masih di `v6`/`v7` akan membuat backup otomatis lalu migrasi aman ke `v8` pada peluncuran pertama build terbaru *(teruji idempotent di unit/integration test)*.
+2. **Migrasi database produksi lokal:** `%APPDATA%\com.orbit.desktop\orbit.db` yang masih di `v6`/`v7`/`v8` akan membuat backup otomatis lalu migrasi aman ke `v9` pada peluncuran pertama build terbaru *(teruji idempotent di unit/integration test)*.
 3. **Push manual & sinkronisasi docs:** Jalankan `git push` secara manual setelah ditinjau. `docs/development-roadmap.md` masih menandai Phase 6–7 sebagai *Planned* (opsional diperbarui dalam commit docs terpisah).
 
 ### Keterbatasan yang Diketahui
