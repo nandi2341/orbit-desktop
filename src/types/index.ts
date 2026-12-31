@@ -34,6 +34,21 @@ export type {
 } from './lyrics.ts';
 
 export type {
+  ListeningHeatmapCell,
+  ListeningStatsQuery,
+  ListeningStatsRange,
+  ListeningStatsReport,
+  ListeningStatsSessions,
+  ListeningStatsSourceFilter,
+  ListeningStatsSummary,
+  ListeningStatsTopTrack,
+  TopAlbumEntry,
+  TopArtistEntry,
+  TopGenreEntry,
+  TopSongEntry,
+} from './listeningStats.ts';
+
+export type {
   ModuleGroup,
   ModuleStatus,
   OrbitModuleMeta,

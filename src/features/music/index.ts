@@ -5,6 +5,8 @@ export { MusicSearchBar, MUSIC_SEARCH_DEBOUNCE_MS } from './components/MusicSear
 export { MusicSubNav } from './components/MusicSubNav.tsx';
 export { TrackRow } from './components/TrackRow.tsx';
 export { MusicHomeView } from './components/MusicHomeView.tsx';
+export { MusicListeningStatsView } from './components/MusicListeningStatsView.tsx';
+export { ListeningStatsShareModal } from './components/ListeningStatsShareModal.tsx';
 export { MusicLibraryView } from './components/MusicLibraryView.tsx';
 export { MusicAlbumsView } from './components/MusicAlbumsView.tsx';
 export { MusicArtistsView } from './components/MusicArtistsView.tsx';
@@ -14,6 +16,23 @@ export { MusicSourcesView } from './components/MusicSourcesView.tsx';
 export { ArtistArtworkModal } from './components/ArtistArtworkModal.tsx';
 export { TrackMetadataModal } from './components/TrackMetadataModal.tsx';
 export { ConfirmDialog } from './components/ConfirmDialog.tsx';
+export {
+  buildShareFilename,
+  formatDeltaPercent,
+  formatListenedMinutes,
+  formatListenedShort,
+  formatSessionDuration,
+  getHeatmapIntensity,
+  getInitials,
+  getRangeLabel,
+  getSourceFilterLabel,
+  HEATMAP_DAY_LABELS,
+  HEATMAP_SLOT_LABELS,
+  HEATMAP_SLOT_RANGES,
+  SHARE_CARD_DIMENSIONS,
+  type DeltaPercentResult,
+  type ShareCardFormat,
+} from './listeningStatsHelpers.ts';
 export {
   buildArtworkUrl,
   clampSeekMs,

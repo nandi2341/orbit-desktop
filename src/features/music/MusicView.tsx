@@ -8,6 +8,7 @@ import { MusicAlbumsView } from './components/MusicAlbumsView.tsx';
 import { MusicArtistsView } from './components/MusicArtistsView.tsx';
 import { MusicHomeView } from './components/MusicHomeView.tsx';
 import { MusicLibraryView } from './components/MusicLibraryView.tsx';
+import { MusicListeningStatsView } from './components/MusicListeningStatsView.tsx';
 import { MusicPlaylistsView } from './components/MusicPlaylistsView.tsx';
 import { MusicQueueView } from './components/MusicQueueView.tsx';
 import { MusicSearchBar } from './components/MusicSearchBar.tsx';
@@ -44,6 +45,7 @@ export function MusicView() {
   );
 
   const [editingTrackId, setEditingTrackId] = useState<string | null>(null);
+  const [listeningStatsOpen, setListeningStatsOpen] = useState(false);
 
   useEffect(() => {
     if (!playbackInit) {
@@ -58,10 +60,18 @@ export function MusicView() {
   const activeSourceLabel = activeSource?.displayName ?? 'Local Library';
   const modeLabel = isSqlitePersistence() ? 'Local SQLite' : 'In-memory preview';
 
-  // Ensure switching sub-views from any trigger dismisses the YouTube detail overlay.
+  // Ensure switching sub-views from any trigger dismisses YouTube detail and listening stats overlays.
   useEffect(() => {
     closeBrowse();
+    setListeningStatsOpen(false);
   }, [activeSubView, closeBrowse]);
+
+  // Dismiss listening stats if a YouTube Album/Artist browse target opens.
+  useEffect(() => {
+    if (browseTarget) {
+      setListeningStatsOpen(false);
+    }
+  }, [browseTarget]);
 
   return (
     <div className="flex w-full max-w-[1280px] flex-col gap-3">
@@ -74,6 +84,7 @@ export function MusicView() {
           onToggleCollapse={toggleSubSidebar}
           onSelect={(view) => {
             closeBrowse();
+            setListeningStatsOpen(false);
             setSubView(view);
           }}
         />
@@ -100,8 +111,13 @@ export function MusicView() {
           <div className="flex min-h-0 min-w-0 flex-1 flex-col p-5">
             {browseTarget ? (
               <YouTubeBrowseDetailView />
+            ) : listeningStatsOpen ? (
+              <MusicListeningStatsView onBack={() => setListeningStatsOpen(false)} />
             ) : activeSubView === 'home' ? (
-              <MusicHomeView onEditMetadata={setEditingTrackId} />
+              <MusicHomeView
+                onEditMetadata={setEditingTrackId}
+                onOpenListeningStats={() => setListeningStatsOpen(true)}
+              />
             ) : activeSubView === 'library' ? (
               <MusicLibraryView onEditMetadata={setEditingTrackId} />
             ) : activeSubView === 'albums' ? (

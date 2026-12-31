@@ -4,6 +4,7 @@ import { createLyricsClient, type LyricsClient } from './lyricsClient.ts';
 import {
   createInMemoryAudioClient,
   createInMemoryCalendarRepository,
+  createInMemoryListeningStatsClient,
   createInMemoryLyricsClient,
   createInMemoryMediaClient,
   createInMemoryMusicRepository,
@@ -15,6 +16,10 @@ import {
   createInMemoryThemesRepository,
   type InMemoryAdapterOptions,
 } from './in-memory/index.ts';
+import {
+  createListeningStatsClient,
+  type ListeningStatsClient,
+} from './listeningStatsClient.ts';
 import { createMediaClient, type MediaClient } from './mediaClient.ts';
 import { createYouTubeClient, type YouTubeClient } from './youtubeClient.ts';
 import { createInMemoryYouTubeClient } from './in-memory/youtubeAdapter.ts';
@@ -66,6 +71,7 @@ export interface ServiceRegistry {
   readonly media: MediaClient;
   readonly lyrics: LyricsClient;
   readonly youtube: YouTubeClient;
+  readonly listeningStats: ListeningStatsClient;
   readonly musicEvents: MusicEventBus;
   readonly settings: SettingsRepository;
   readonly themes: ThemesRepository;
@@ -88,6 +94,7 @@ export function createInMemoryServiceRegistry(
   const media = createInMemoryMediaClient(music);
   const lyrics = createInMemoryLyricsClient(adapterOptions.now);
   const youtube = createInMemoryYouTubeClient({ clock: adapterOptions.now });
+  const listeningStats = createInMemoryListeningStatsClient({ now: adapterOptions.now });
   return {
     persistenceMode: 'memory',
     notes: createInMemoryNotesRepository(adapterOptions),
@@ -100,6 +107,7 @@ export function createInMemoryServiceRegistry(
     media,
     lyrics,
     youtube,
+    listeningStats,
     musicEvents,
     settings: createInMemorySettingsRepository(adapterOptions),
     themes: createInMemoryThemesRepository(initialThemes),
@@ -121,6 +129,7 @@ export function createSqliteServiceRegistry(
     media: createMediaClient(invoker),
     lyrics: createLyricsClient(invoker),
     youtube: createYouTubeClient(invoker),
+    listeningStats: createListeningStatsClient(invoker),
     musicEvents: createTauriMusicEventBus(),
     settings: createSqliteSettingsRepository(invoker),
     themes: createSqliteThemesRepository(invoker),

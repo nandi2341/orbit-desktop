@@ -1,8 +1,11 @@
-import { useEffect } from 'react';
-import { Music, Play } from 'lucide-react';
+import { useEffect, useState } from 'react';
+import { BarChart3, ChevronRight, Music, Play } from 'lucide-react';
 import { Button } from '../../../components/ui/index.ts';
+import { getServices } from '../../../services/index.ts';
 import { useMusicLibraryStore } from '../../../stores/musicLibraryStore.ts';
 import { usePlaybackStore } from '../../../stores/playbackStore.ts';
+import type { ListeningStatsSummary } from '../../../types/index.ts';
+import { formatListenedShort } from '../listeningStatsHelpers.ts';
 import { TrackMoreMenu } from './MoreActionsMenu.tsx';
 import { MusicArtwork } from './MusicArtwork.tsx';
 import { PlaylistArtwork } from './PlaylistArtwork.tsx';
@@ -10,14 +13,19 @@ import { TrackRow } from './TrackRow.tsx';
 
 /**
  * Music Home overview aligned with `design/reference/06-music/music-home.jpg`.
- * Displays real persisted data only (Recently Played, Playlists, Favorite Tracks)
- * with honest empty states guiding users to Your Library (R-17, R-27, R-38).
+ * Displays real persisted data only (Listening Stats summary, Recently Played,
+ * Playlists, Favorite Tracks) with honest empty states guiding users to Your Library
+ * (R-17, R-27, R-38).
  */
 export interface MusicHomeViewProps {
   onEditMetadata?: (trackId: string) => void;
+  onOpenListeningStats?: () => void;
 }
 
-export function MusicHomeView({ onEditMetadata }: MusicHomeViewProps = {}) {
+export function MusicHomeView({
+  onEditMetadata,
+  onOpenListeningStats,
+}: MusicHomeViewProps) {
   const recentlyPlayed = usePlaybackStore((s) => s.recentlyPlayed);
   const currentTrackId = usePlaybackStore((s) => s.queue?.currentTrackId ?? null);
   const isPlaying = usePlaybackStore((s) => s.audio.state === 'playing');
@@ -33,6 +41,30 @@ export function MusicHomeView({ onEditMetadata }: MusicHomeViewProps = {}) {
   const setSubView = useMusicLibraryStore((s) => s.setSubView);
   const toggleFavorite = useMusicLibraryStore((s) => s.toggleFavorite);
   const resolveTrackArtwork = useMusicLibraryStore((s) => s.resolveTrackArtwork);
+
+  const [statsSummary, setStatsSummary] = useState<ListeningStatsSummary | null>(null);
+  const [statsLoading, setStatsLoading] = useState(true);
+  const [statsError, setStatsError] = useState(false);
+
+  useEffect(() => {
+    let cancelled = false;
+    setStatsLoading(true);
+    setStatsError(false);
+    void getServices()
+      .listeningStats.getSummary('week', 'all')
+      .then((summary) => {
+        if (!cancelled) setStatsSummary(summary);
+      })
+      .catch(() => {
+        if (!cancelled) setStatsError(true);
+      })
+      .finally(() => {
+        if (!cancelled) setStatsLoading(false);
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [recentlyPlayed.length, currentTrackId]);
 
   useEffect(() => {
     for (const entry of recentlyPlayed.slice(0, 6)) {
@@ -70,6 +102,64 @@ export function MusicHomeView({ onEditMetadata }: MusicHomeViewProps = {}) {
           Recent listening, playlists, and favorite tracks from your local library.
         </p>
       </div>
+
+      {/* Listening stats quick card (2x2) */}
+      <button
+        type="button"
+        onClick={onOpenListeningStats}
+        disabled={!onOpenListeningStats}
+        aria-label="Open Listening stats details"
+        className="group flex flex-col gap-3 rounded-xl border border-border-subtle bg-bg/50 p-4 text-left transition-colors duration-[var(--duration-fast)] hover:border-border-strong hover:bg-surface-hover focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-focus-ring"
+      >
+        <div className="flex items-center justify-between gap-2">
+          <div className="flex items-center gap-2">
+            <BarChart3 size={16} strokeWidth={2} className="text-accent" aria-hidden="true" />
+            <span className="text-sm font-semibold text-text-primary">Listening stats</span>
+            <span className="text-xs text-text-muted">Last 7 days</span>
+          </div>
+          <span className="flex items-center gap-0.5 text-xs font-medium text-text-secondary group-hover:text-text-primary">
+            <span>Details</span>
+            <ChevronRight size={14} strokeWidth={2} aria-hidden="true" />
+          </span>
+        </div>
+
+        {statsError ? (
+          <p className="m-0 text-xs text-text-muted">
+            Stats temporarily unavailable. Open to retry.
+          </p>
+        ) : (
+          <div className="grid grid-cols-2 gap-x-6 gap-y-3">
+            <div className="min-w-0">
+              <div className="text-[11px] font-medium text-text-muted">Plays</div>
+              <div className="mt-0.5 text-lg font-bold text-text-primary tabular-nums">
+                {statsLoading && !statsSummary ? '--' : (statsSummary?.totalPlays ?? 0)}
+              </div>
+            </div>
+            <div className="min-w-0">
+              <div className="text-[11px] font-medium text-text-muted">Listened</div>
+              <div className="mt-0.5 text-lg font-bold text-text-primary tabular-nums">
+                {statsLoading && !statsSummary
+                  ? '--'
+                  : formatListenedShort(statsSummary?.totalListenedMs ?? 0)}
+              </div>
+            </div>
+            <div className="min-w-0">
+              <div className="text-[11px] font-medium text-text-muted">Explored</div>
+              <div className="mt-0.5 text-lg font-bold text-text-primary tabular-nums">
+                {statsLoading && !statsSummary ? '--' : (statsSummary?.exploredTracks ?? 0)}
+              </div>
+            </div>
+            <div className="min-w-0">
+              <div className="text-[11px] font-medium text-text-muted">Top track</div>
+              <div className="mt-0.5 truncate text-sm font-semibold text-text-primary">
+                {statsLoading && !statsSummary
+                  ? '--'
+                  : (statsSummary?.topTrack?.title ?? 'None yet')}
+              </div>
+            </div>
+          </div>
+        )}
+      </button>
 
       {!hasAnyContent ? (
         <div className="flex flex-col items-center justify-center gap-3 rounded-lg border border-border-subtle bg-bg/40 px-6 py-12 text-center">

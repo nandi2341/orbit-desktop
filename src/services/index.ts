@@ -7,6 +7,17 @@ export {
 } from './musicEvents.ts';
 
 export { createLyricsClient, type LyricsClient } from './lyricsClient.ts';
+export {
+  createListeningStatsClient,
+  getLocalTzOffsetMinutes,
+  resolveListeningStatsQuery,
+  type ListeningStatsClient,
+} from './listeningStatsClient.ts';
+export {
+  createInMemoryListeningStatsClient,
+  type InMemoryListeningEvent,
+  type InMemoryListeningStatsOptions,
+} from './in-memory/listeningStatsAdapter.ts';
 export { createYouTubeClient, type YouTubeClient } from './youtubeClient.ts';
 export {
   createInMemoryYouTubeClient,
