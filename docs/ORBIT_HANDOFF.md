@@ -1,6 +1,6 @@
 # ORBIT — Technical Handoff
 
-> **Updated:** 2026-12-31 | **Branch:** `main...origin/main` | **HEAD:** `f0a7c25` *(sebelum commit docs ini)*
+> **Updated:** 2026-12-31 | **Branch:** `main...origin/main` | **HEAD:** `3c141e3` *(sebelum commit docs ini)*
 > **Tagline:** Everything you need, within your orbit. — Local-first Windows 10 productivity desktop app.
 
 ---
@@ -59,6 +59,7 @@ ORBIT/
 | **Post-P7 Polish** | Music Workspace UX, Playlist Management & Playback Controls | **Selesai (committed)** | `f95dee4` → `e674395` (lihat rincian di bawah) |
 | **YouTube Music Integration** | InnerTube + `yt-dlp` Spike, SQLite `v8`, Backend IPC & UI penuh | **Selesai (committed)** | `86492f0` → `6d5ce1e` → `083d194` (uji manual lulus; menunggu `git push`) |
 | **Listening Stats Gabungan** | SQLite `v9`, Event Tracking (`PlaybackCoordinator`), UI & Offline PNG Share Card | **Selesai (committed)** | `edccd58` → `f0a7c25` (uji manual lulus; menunggu `git push`) |
+| **Branding & Polish Update** | Logo Orbital Core, ikon desktop full-bleed & 6 kursor Progressive Orbit | **Selesai (committed)** | `3c141e3` (menunggu `git push`) |
 | **Phase 8** | Productivity Suite (Focus & Habits) | **Belum dimulai** | Membutuhkan referensi desain & otorisasi eksplisit |
 | **Phase 9** | Theme Studio | **Belum dimulai** | Backend `themes` table & IPC sudah siap dari Phase 5 |
 | **Phase 10–12** | Cursor Studio / Singularity, Windows Integration, Optimasi & Final QA | **Belum dimulai** | System Monitor (`#/system`) & Floating Widgets (`#/widgets`) masih placeholder |
@@ -104,6 +105,11 @@ ORBIT/
   - `MusicListeningStatsView`: segmented filter `Week`/`Month`/`All time` & `All`/`Local`/`YouTube Music`, Total Listening + delta `% vs previous period` (disembunyikan pada `All time`), highlight `Streak` & `Top artist`, `Sessions`, heatmap `7×6` berbasis token semantik + tooltip hover/fokus, `Top songs` (1–10), `Top albums`, `Top genres` (disembunyikan bila kosong), serta empty/loading/error state lengkap.
   - `ListeningStatsShareModal`: render offline HTML5 `<canvas>` (`Story 9:16` `1080×1920` & `Square 1:1` `1080×1080`), membaca palet aktif via `getComputedStyle(document.documentElement)`, memuat artwork hanya dari protokol lokal `orbit-artwork` (tanpa CORS taint), dengan aksi **Copy Image** (fallback pesan jelas) dan **Save PNG** (`orbit-listening-stats-<range>-<source>.png`).
 
+### Branding & Polish Update (`3c141e3`)
+- **Logo Orbital Core (`OrbitLogoMark` & Canvas):** Komponen inline SVG `src/components/ui/OrbitLogoMark.tsx` (cerminan `public/branding/orbit-core-mark.svg`) memakai `currentColor` untuk tema Dark/Light, titik satelit berbasis token `var(--color-accent-secondary)`, dan ID `<mask>` unik via `useId()`. Terpasang di `Sidebar`, `OrbitBarCompact`, dan `OrbitBarExpanded`; header serta watermark footer `ListeningStatsShareModal` digambar secara vektor offline di `<canvas>` (`drawOrbitalCoreMark` dengan offscreen mask `destination-out`) agar tetap bebas *tainted canvas*.
+- **Favicon & Ikon Desktop Full-Bleed:** `index.html` memakai `public/branding/orbit-core-icon.svg` sebagai favicon. Sumber ikon diperbarui ke squircle hampir full-bleed (`496×496`, rim `#475569` tegas, simbol Orbital Core diperbesar), di-render ke PNG transparan `1024×1024`, dan diregenerasi via `npx tauri icon`. Folder ikon mobile (`src-tauri/icons/android/`, `src-tauri/icons/ios/`) dihapus agar hanya menyisakan ikon desktop; `cargo clean -p orbit` dijalankan agar binary debug berikutnya langsung menanam `icon.ico` terbaru.
+- **Set 6 Kursor Progressive Orbit:** Aset SVG di `public/cursors/` (`orbit-default`, `orbit-link`, `orbit-button`, `orbit-loading`, `orbit-resize`, `orbit-text`) dipetakan di `src/styles/global.css` dengan hotspot presisi, tanpa hex hardcoded dan tanpa `backdrop-filter: blur()` baru. Override `@layer utilities` memastikan `.cursor-pointer` Tailwind tidak menimpa kursor tombol/tautan, `:disabled` / `[aria-disabled='true']` tetap `not-allowed`, drag handle dan `[draggable='true']` tetap `grab`/`grabbing`, serta elemen anak tombol/tautan mewarisi kursor parent (`cursor: inherit`).
+
 ---
 
 ## 3. Aturan Arsitektur & Keputusan Penting yang Sudah Dikunci
@@ -119,12 +125,12 @@ ORBIT/
 
 ## 4. Masalah Diketahui & TODO Terdekat
 
-### Status Tes Terakhir (Commit `f0a7c25`)
+### Status Tes Terakhir (Commit `3c141e3`)
 - `git diff --check`: **PASS** (`0`)
 - `npm run typecheck`: **PASS** (`0` di `app`, `node`, `test`)
-- `$env:CI=''; npm test`: **PASS — 29/29 file, 141/141 tests** *(termasuk `tests/listeningStats.test.ts` — 8 tests & `tests/youtubeClient.test.ts` — 12 tests)*
-- `npm run build`: **PASS** (`2.40s`)
-- `cargo test --manifest-path src-tauri/Cargo.toml`: **PASS — 82/82 tests** *(13 suite integrasi, 0 failed, 0 warnings, 1 ignored live test)*
+- `$env:CI=''; npm test`: **PASS: 29/29 file, 141/141 tests** *(termasuk `tests/listeningStats.test.ts`: 8 tests & `tests/youtubeClient.test.ts`: 12 tests)*
+- `npm run build`: **PASS** (`3.37s`)
+- `cargo test --manifest-path src-tauri/Cargo.toml`: **PASS: 82/82 tests** *(terakhir dijalankan pada `edccd58`/`f0a7c25`, tidak ada perubahan kode Rust pada `3c141e3`; 13 suite integrasi, 0 failed, 0 warnings, 1 ignored live test)*
 
 ### TODO Terdekat
 1. **Manual QA akhir / regression sebelum rilis:**
