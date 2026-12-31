@@ -1,6 +1,6 @@
 # ORBIT — Technical Handoff
 
-> **Updated:** 2026-12-31 | **Branch:** `main...origin/main` | **HEAD:** `3c141e3` *(sebelum commit docs ini)*
+> **Updated:** 2026-12-31 | **Branch:** `main...origin/main` | **HEAD:** `b8cc127` *(sebelum commit docs ini)*
 > **Tagline:** Everything you need, within your orbit. — Local-first Windows 10 productivity desktop app.
 
 ---
@@ -22,7 +22,7 @@ ORBIT/
 │  ├─ app/                       # App.tsx, hash-synced routing (routes.ts)
 │  ├─ components/                # UI primitives & layout (AppShell, Sidebar, TopBar)
 │  ├─ features/                  # Module views: dashboard, orbit-bar, notes, tasks, calendar, music
-│  ├─ hooks/                     # useLyricsSync.ts, usePlaybackShortcuts.ts, usePointerReorder.ts
+│  ├─ hooks/                     # useLyricsSync.ts, usePlaybackShortcuts.ts, usePointerReorder.ts, useVolumeSlider.ts
 │  ├─ services/                  # Typed IPC clients, ServiceRegistry, in-memory/ adapters
 │  ├─ stores/                    # Zustand stores (app, theme, notes, tasks, calendar, musicLibrary, playback, lyrics, youtube)
 │  ├─ styles/                    # Global CSS Custom Properties (tokens.css, themes.css)
@@ -37,7 +37,7 @@ ORBIT/
 │  ├─ youtube/                   # InnerTube search/browse, yt-dlp resolver (WinGet auto-detect), Range/retry HTTP & stream cache
 │  └─ *_commands.rs              # Typed Tauri IPC command handlers (didaftarkan di lib.rs; incl. youtube_commands.rs, listening_stats_commands.rs)
 ├─ src-tauri/tests/              # 13 suite integrasi Rust (82 tests)
-├─ tests/                        # 29 file Vitest (141 tests)
+├─ tests/                        # 30 file Vitest (155 tests)
 ├─ docs/                         # Arsitektur, database-schema, design-system, roadmap, ORBIT_HANDOFF.md
 └─ design/reference/             # Referensi visual .jpg per modul (01-dashboard..06-music)
 ```
@@ -110,6 +110,12 @@ ORBIT/
 - **Favicon & Ikon Desktop Full-Bleed:** `index.html` memakai `public/branding/orbit-core-icon.svg` sebagai favicon. Sumber ikon diperbarui ke squircle hampir full-bleed (`496×496`, rim `#475569` tegas, simbol Orbital Core diperbesar), di-render ke PNG transparan `1024×1024`, dan diregenerasi via `npx tauri icon`. Folder ikon mobile (`src-tauri/icons/android/`, `src-tauri/icons/ios/`) dihapus agar hanya menyisakan ikon desktop; `cargo clean -p orbit` dijalankan agar binary debug berikutnya langsung menanam `icon.ico` terbaru.
 - **Set 6 Kursor Progressive Orbit:** Aset SVG di `public/cursors/` (`orbit-default`, `orbit-link`, `orbit-button`, `orbit-loading`, `orbit-resize`, `orbit-text`) dipetakan di `src/styles/global.css` dengan hotspot presisi, tanpa hex hardcoded dan tanpa `backdrop-filter: blur()` baru. Override `@layer utilities` memastikan `.cursor-pointer` Tailwind tidak menimpa kursor tombol/tautan, `:disabled` / `[aria-disabled='true']` tetap `not-allowed`, drag handle dan `[draggable='true']` tetap `grab`/`grabbing`, serta elemen anak tombol/tautan mewarisi kursor parent (`cursor: inherit`).
 
+### Recent Updates / Polish: Unified Search & Player UX (`b8cc127`)
+- **Unified Search, Filter Chips & `RECENT SEARCHES`:** Menghapus toggle `Local | YouTube Music` di samping input `MusicSearchBar`; menggabungkan pencarian paralel **Local Library** (debounce `150 ms`, prioritas atas) dan **YouTube Music** (debounce `400 ms`, langsung pada `Enter`) dengan guard *request ID* anti *race condition*, isolasi error + tombol **Retry** khusus seksi YouTube, filter sumber (`All` | `Local` | `YouTube Music`), filter chips kategori horizontal (`All`, `Songs`, `Albums`, `Artists`, `Genres`, `Playlists`), serta **`RECENT SEARCHES`** (maks 8 entri di `localStorage` `orbit.music.recentSearches`, tanpa migrasi SQLite). Klik track lokal/YouTube mengirim `source_id` kanonik yang benar ke `PlaybackCoordinator`.
+- **Pembersihan Label Status Playback:** Menghapus teks `Playing` / `Now Playing` / `Paused` / `Stopped` beserta separator `·` dari baris/kartu lagu (`TrackRow`, `MusicHomeView`, `MusicLibraryView`, `MusicPlaylistsView`, `MusicQueueView`, `MusicLyricsView`, `UnifiedSearchResults`) dan `PersistentPlayerBar`, dengan mempertahankan aksen aktif yang tenang, `aria-current`, dan status lewat tombol Play/Pause serta `aria-label`.
+- **Smooth Real-Time Volume Slider:** Menambahkan hook `src/hooks/useVolumeSlider.ts` + `.orbit-volume-slider` di `src/styles/global.css` untuk `PersistentPlayerBar` dan `OrbitBarExpanded`. Saat *dragging*, posisi *thumb*/fill/`%` diperbarui instan secara optimis, audio live dikirim lewat `audio.setVolume` ter-*throttle* (`45 ms`) tanpa menulis SQLite, echo backend diabaikan (`isDraggingVolume`), dan preferensi disimpan sekali saat dilepas/blur (`commitVolume`). Memperbaiki bug di mana `audio.volume` tidak ikut diperbarui pada sumber `youtube_music` sambil menjaga isolasi volume sumber non-aktif.
+- **Sinkronisasi Indikator Overlay:** Memusatkan state `listeningStatsOpen` & `searchOpen` di `useMusicLibraryStore` bersama `browseTarget` YouTube. Saat overlay terbuka, sorotan aktif `MusicSubNav` serta tombol **Lyrics**/**Queue** di `PersistentPlayerBar` otomatis padam, dan mengklik **Lyrics**/**Queue** langsung menutup overlay lalu membuka view terkait dalam sekali klik.
+
 ---
 
 ## 3. Aturan Arsitektur & Keputusan Penting yang Sudah Dikunci
@@ -125,12 +131,12 @@ ORBIT/
 
 ## 4. Masalah Diketahui & TODO Terdekat
 
-### Status Tes Terakhir (Commit `3c141e3`)
+### Status Tes Terakhir (Commit `b8cc127`)
 - `git diff --check`: **PASS** (`0`)
 - `npm run typecheck`: **PASS** (`0` di `app`, `node`, `test`)
-- `$env:CI=''; npm test`: **PASS: 29/29 file, 141/141 tests** *(termasuk `tests/listeningStats.test.ts`: 8 tests & `tests/youtubeClient.test.ts`: 12 tests)*
-- `npm run build`: **PASS** (`3.37s`)
-- `cargo test --manifest-path src-tauri/Cargo.toml`: **PASS: 82/82 tests** *(terakhir dijalankan pada `edccd58`/`f0a7c25`, tidak ada perubahan kode Rust pada `3c141e3`; 13 suite integrasi, 0 failed, 0 warnings, 1 ignored live test)*
+- `$env:CI=''; npm test`: **PASS: 30/30 file, 155/155 tests** *(termasuk `tests/unifiedSearch.test.ts`: 14 tests, `tests/listeningStats.test.ts`: 8 tests & `tests/youtubeClient.test.ts`: 12 tests)*
+- `npm run build`: **PASS** (`3.87s`)
+- `cargo test --manifest-path src-tauri/Cargo.toml`: **PASS: 82/82 tests** *(terakhir dijalankan pada `edccd58`/`f0a7c25`, tidak ada perubahan kode Rust pada `3c141e3` maupun `b8cc127`; 13 suite integrasi, 0 failed, 0 warnings, 1 ignored live test)*
 
 ### TODO Terdekat
 1. **Manual QA akhir / regression sebelum rilis:**
