@@ -1,6 +1,6 @@
 # ORBIT — Technical Handoff
 
-> **Updated:** 2027-01-01 | **Branch:** `main...origin/main` | **HEAD:** `3274b02` *(sebelum commit docs ini)*
+> **Updated:** 2027-01-01 | **Branch:** `main...origin/main` | **HEAD:** `8fdfee3` *(sebelum commit docs ini)*
 > **Tagline:** Everything you need, within your orbit. — Local-first Windows 10 productivity desktop app.
 
 ---
@@ -21,24 +21,24 @@ ORBIT/
 ├─ src/                          # Frontend React + TypeScript
 │  ├─ app/                       # App.tsx, hash-synced routing (routes.ts)
 │  ├─ components/                # UI primitives & layout (AppShell, Sidebar, TopBar)
-│  ├─ features/                  # Module views: dashboard, orbit-bar, notes, tasks, calendar, music, focus, habits, system, settings, theme-studio, desktop-customization
+│  ├─ features/                  # Module views: dashboard, orbit-bar, notes, tasks, calendar, music, focus, habits, system, settings, theme-studio, desktop-customization, widget-center
 │  ├─ hooks/                     # useLyricsSync.ts, usePlaybackShortcuts.ts, usePointerReorder.ts, useVolumeSlider.ts
 │  ├─ services/                  # Typed IPC clients, ServiceRegistry, in-memory/ adapters
-│  ├─ stores/                    # Zustand stores (app, theme, orbitBar, desktopCustomization, notifications, notes, tasks, calendar, musicLibrary, playback, lyrics, youtube, focus, habits, system)
+│  ├─ stores/                    # Zustand stores (app, theme, orbitBar, desktopCustomization, widgetCenter, notifications, notes, tasks, calendar, musicLibrary, playback, lyrics, youtube, focus, habits, system)
 │  ├─ styles/                    # Global CSS Custom Properties (tokens.css, themes.css)
 │  ├─ types/                     # Shared TypeScript domain contracts
 │  └─ utils/                     # cn.ts, volumePrefs.ts, theme.ts
 ├─ src-tauri/src/                # Backend Rust + Native Services
 │  ├─ audio/                     # Audio actor, CPAL output, lock-free PCM ring buffer, decoder/resampler
-│  ├─ db/                        # Database manager, WAL/backup, migrations (v1..v14), domain repositories (incl. youtube.rs, listening_stats.rs, focus.rs, habits.rs, themes.rs, orbit_bar.rs, desktop_customization.rs)
+│  ├─ db/                        # Database manager, WAL/backup, migrations (v1..v15), domain repositories (incl. youtube.rs, listening_stats.rs, focus.rs, habits.rs, themes.rs, orbit_bar.rs, desktop_customization.rs, widget_center.rs)
 │  ├─ lyrics/                    # Models, plain/LRC/ELRC/TTML parsers, embedded/sidecar, HTTP/LRCLIB coordinator
 │  ├─ media/                     # Metadata & artwork extraction, LRU artwork cache (playlist-pinned), remote SSRF checks
 │  ├─ scanner/                   # Library scanner, content sniffing, duplicate detection, file watcher
 │  ├─ system_monitor.rs          # Persistent sysinfo wrapper (CPU delta, zero-unsafe GpuWorker, disks, grouped apps)
 │  ├─ youtube/                   # InnerTube search/browse, yt-dlp resolver (WinGet auto-detect), Range/retry HTTP & stream cache
-│  └─ *_commands.rs              # Typed Tauri IPC command handlers (didaftarkan di lib.rs; incl. youtube_commands.rs, listening_stats_commands.rs, focus_commands.rs, habits_commands.rs, themes_commands.rs, orbit_bar_commands.rs, desktop_customization_commands.rs, system_commands.rs)
-├─ src-tauri/tests/              # 19 suite integrasi Rust (107 tests)
-├─ tests/                        # 36 file Vitest (193 tests)
+│  └─ *_commands.rs              # Typed Tauri IPC command handlers (didaftarkan di lib.rs; incl. youtube_commands.rs, listening_stats_commands.rs, focus_commands.rs, habits_commands.rs, themes_commands.rs, orbit_bar_commands.rs, desktop_customization_commands.rs, widget_center_commands.rs, system_commands.rs)
+├─ src-tauri/tests/              # 20 suite integrasi Rust (111 tests)
+├─ tests/                        # 37 file Vitest (200 tests)
 ├─ docs/                         # Arsitektur, database-schema, design-system, roadmap, ORBIT_HANDOFF.md
 └─ design/reference/             # Referensi visual .jpg per modul (01-dashboard..12-orbit-bar-settings)
 ```
@@ -66,9 +66,9 @@ ORBIT/
 | **Phase 9 (Theme Studio & Appearance)** | Presets, live preview, WCAG contrast, advanced colors, custom themes & SQLite `v12` | **Selesai (committed)** | `53d6a3b` (uji manual `npm run tauri dev` aman; menunggu `git push`) |
 | **Phase 10 (Orbit Bar Settings)** | 5 sub-tab pengaturan, 5 preset, sticky live preview, live sync Orbit Bar & SQLite `v13` | **Selesai (committed)** | `0d376eb` (uji manual `npm run tauri dev` aman; menunggu `git push`) |
 | **Phase 11 (System Monitor)** | `10-system-workspace/`: Overview, Performance, Hardware, Storage, Applications via Rust `sysinfo` + live System Status untuk Orbit Bar | **Selesai (committed)** | `c01c60b` (SQLite tetap `v13`; uji manual `npm run tauri dev` aman; menunggu `git push`) |
-| **Phase 12 (Desktop Customization & Settings Completion)** | `09-desktop-customization/`: Cursor Studio, ORBIT Singularity, live notifications, serta tab `General`, `Notifications`, dan `About ORBIT` | **Selesai (committed)** | `3274b02` (SQLite `v14`; seluruh 8 tab Settings memiliki modul nyata kecuali placeholder Widget Center; uji manual `npm run tauri dev` aman; menunggu `git push`) |
-| **Phase 13 (Widget Center)** | `11-widget-center/`: 9 Desktop Widgets, Active stack, Appearance, Behavior, dan Layout Profiles | **Belum dimulai** | Langkah berikutnya (`#/widgets` dan tab `Widget Center` masih placeholder) |
-| **Phase 14 (Final Polish & Release)** | Perbaikan minor terkumpul, sinkronisasi akhir, dan uji production build | **Belum dimulai** | QA menyeluruh lintas modul sebelum rilis |
+| **Phase 12 (Desktop Customization & Settings Completion)** | `09-desktop-customization/`: Cursor Studio, ORBIT Singularity, live notifications, serta tab `General`, `Notifications`, dan `About ORBIT` | **Selesai (committed)** | `3274b02` (SQLite `v14`; uji manual `npm run tauri dev` aman; menunggu `git push`) |
+| **Phase 13 (Widget Center)** | `11-widget-center/`: 9 live-data widgets, Active stack, Appearance, Behavior, Layout Profiles, `WidgetArrangeOverlay` & sinkronisasi `OrbitBarExpanded` | **Selesai (committed)** | `8fdfee3` (SQLite `v15`; seluruh modul fitur utama & 8 tab Settings kini aktif 100%; uji manual `npm run tauri dev` aman; menunggu `git push`) |
+| **Phase 14 (Final Polish & Release)** | Fase penutup: perbaikan minor terkumpul, audit konsistensi UI/UX lintas halaman, dan verifikasi production build `npm run tauri build` | **Langkah berikutnya** | QA menyeluruh lintas modul sebelum rilis |
 
 ### Fitur UX & Playback Baru Selesai (`f95dee4` & `e674395`)
 - **Orbit Bar:** Vertical & horizontal centering dengan scroll aman di jendela kecil.
@@ -115,6 +115,21 @@ ORBIT/
 - **Logo Orbital Core (`OrbitLogoMark` & Canvas):** Komponen inline SVG `src/components/ui/OrbitLogoMark.tsx` (cerminan `public/branding/orbit-core-mark.svg`) memakai `currentColor` untuk tema Dark/Light, titik satelit berbasis token `var(--color-accent-secondary)`, dan ID `<mask>` unik via `useId()`. Terpasang di `Sidebar`, `OrbitBarCompact`, dan `OrbitBarExpanded`; header serta watermark footer `ListeningStatsShareModal` digambar secara vektor offline di `<canvas>` (`drawOrbitalCoreMark` dengan offscreen mask `destination-out`) agar tetap bebas *tainted canvas*.
 - **Favicon & Ikon Desktop Full-Bleed:** `index.html` memakai `public/branding/orbit-core-icon.svg` sebagai favicon. Sumber ikon diperbarui ke squircle hampir full-bleed (`496×496`, rim `#475569` tegas, simbol Orbital Core diperbesar), di-render ke PNG transparan `1024×1024`, dan diregenerasi via `npx tauri icon`. Folder ikon mobile (`src-tauri/icons/android/`, `src-tauri/icons/ios/`) dihapus agar hanya menyisakan ikon desktop; `cargo clean -p orbit` dijalankan agar binary debug berikutnya langsung menanam `icon.ico` terbaru.
 - **Set 6 Kursor Progressive Orbit:** Aset SVG di `public/cursors/` (`orbit-default`, `orbit-link`, `orbit-button`, `orbit-loading`, `orbit-resize`, `orbit-text`) dipetakan di `src/styles/global.css` dengan hotspot presisi, tanpa hex hardcoded dan tanpa `backdrop-filter: blur()` baru. Override `@layer utilities` memastikan `.cursor-pointer` Tailwind tidak menimpa kursor tombol/tautan, `:disabled` / `[aria-disabled='true']` tetap `not-allowed`, drag handle dan `[draggable='true']` tetap `grab`/`grabbing`, serta elemen anak tombol/tautan mewarisi kursor parent (`cursor: inherit`).
+
+### Phase 13: Widget Center (`8fdfee3`)
+- **Backend, SQLite `v15` & IPC (`src-tauri/src/db/widget_center.rs`, `widget_center_commands.rs`):**
+  - Migrasi non-destruktif `v14 -> v15` (`015_widget_center`) dengan backup otomatis pre-migrasi: menambah tabel `STRICT` berbaris tunggal `widget_center_settings` (`id = 1`, `config_json TEXT NOT NULL`, `updated_at TEXT NOT NULL`).
+  - IPC async (`spawn_blocking`) terdaftar di `lib.rs`: `get_widget_center_settings` (fallback default otomatis), `update_widget_center_settings` (validasi 9 ID widget unik, rentang angka `0..=100`, `borderRadius` `0..=32`, koordinat finite `0..=100`, hex `#RGB`/`#RRGGBB`, enum `visualStyle`/`widgetSize`, serta batas 24 layout dan panjang nama 48 karakter), dan `reset_widget_center_settings` (`appearance`, `positions`, atau `all`).
+- **Kontrak, Config, Adapters & Global Store (`src/types/widgetCenter.ts`, `widgetCenterConfig.ts`, `widgetCenterClient.ts`, `in-memory/widgetCenterAdapter.ts`, `widgetCenterStore.ts`):**
+  - Terdaftar di `ServiceRegistry` dan terhidrasi saat startup di `App.tsx`.
+  - Helper `buildWidgetSurfaceStyle` memakai permukaan *translucent matte* berbasis `color-mix` + sheen ringan **tanpa `backdrop-filter: blur()`**; definisi swatch hex disimpan terpusat di file data TS (`widgetCenterConfig.ts`).
+- **9 Live-Data Widget Renderers (`src/features/widget-center/WidgetRenderer.tsx`, `WidgetIcons.tsx`):**
+  - `Clock & Date` (hemat CPU: berhenti saat `pauseAnimations`/`Eco Mode`/tersembunyi), `Calendar`, `Notes`, `Tasks` (toggle selesai langsung), `Music Player` (tanpa subscribe `positionMs`), `Focus Timer`, `Habits` (toggle selesai langsung), `System Monitor` (interval min `60s` saat `Eco Mode` / `Reduced refresh activity`), dan `ORBIT Singularity` (`SingularityCanvas` ringan dari Phase 12).
+- **UI 5 Sub-tab, Arrange Overlay & Sinkronisasi Orbit Bar (`src/features/widget-center/`, `SettingsView.tsx`, `OrbitBarExpanded.tsx`):**
+  - Seluruh modul fitur utama dan **8 tab Settings kini aktif 100%**.
+  - 5 sub-tab: `Widget Library` (search, filter, grid/list, kartu live 3 kolom), `Active Widgets` (reorder `↑`/`↓`, toggle, `Hide all`/`Show all`, remove), `Appearance` (dropdown, 5 slider, swatch, `Sample preview` 9 widget, kartu tema aktif + pintasan `Theme Studio`), `Behavior` (8 toggle visibilitas & posisi dengan keterangan jujur mode *single-window*, 4 toggle performa, `Restore default positions`, `Preview desktop`), dan `Layouts` (4 preset bawaan `Minimal Workspace`, `Productivity Workspace`, `Monitoring Workspace`, `Entertainment Workspace` + profil kustom, *wireframe* mini, `+ Save as new`, `Save layout`, rename/duplikat/hapus).
+  - `WidgetConfigureModal` & `WidgetArrangeOverlay` (Pointer Events drag, *nearest-target edge snapping*, `Lock widget position`, klik bawa ke depan, `Escape` + focus restore), serta sinkronisasi penuh tombol footer Widget Center di `OrbitBarExpanded`.
+  - Kepatuhan visual: 0 warna hex hardcoded di `src/features/widget-center/*.tsx`, tanpa `backdrop-filter: blur()`, tanpa em dash.
 
 ### Phase 12: Desktop Customization & Settings Completion (`3274b02`)
 - **Backend, SQLite `v14` & IPC (`src-tauri/src/db/desktop_customization.rs`, `desktop_customization_commands.rs`):**
@@ -206,7 +221,7 @@ ORBIT/
 - **Single main window & iGPU-friendly:** Tanpa jendela WebView2 sekunder; token CSS semantik saja (`src/styles/`), tanpa warna hex hardcoded, **tanpa `backdrop-filter: blur()`**.
 - **Catatan `cn()`:** `src/utils/cn.ts` adalah string joiner ringan tanpa `tailwind-merge`. Untuk tombol toggle yang override warna aktif/background, gunakan `<button type="button">` native agar class `Button variant="ghost"` tidak menang di cascade Tailwind v4.
 - **Repository boundary:** UI mengakses backend lewat `ServiceRegistry` (`src/services/`) dengan adapter SQLite IPC dan `in-memory`.
-- **SQLite terkunci di `v14`:** WAL mode, `PRAGMA foreign_keys = ON` per koneksi, backup otomatis pre-migrasi ke `<app_data_dir>/backups/`, SQL 100% berparameter. Migrasi `v7 → v8` menambah `'youtube_music'`, mendeprecate `'spotify'`, menambah `music_external_tracks` & `music_youtube_settings` tanpa menyimpan URL `*.googlevideo.com` maupun path `stream_cache/`. Migrasi `v8 → v9` menambah `music_listening_events` (`ON DELETE SET NULL` + snapshot metadata agar statistik tahan hapus track, `CHECK` melarang URL stream). Migrasi `v9 → v10` menambah tabel `STRICT` `focus_sessions` (`linked_task_id` `ON DELETE SET NULL`, indeks `started_at`/`ended_at`) serta `app_settings.focus_daily_goal_minutes` (default `240`). Migrasi `v10 → v11` menambah tabel `STRICT` `habits` dan `habit_logs` (`ON DELETE CASCADE`, indeks `log_date`). Migrasi `v11 -> v12` menambah tabel `STRICT` `custom_themes` (`idx_custom_themes_updated_at`) serta memperluas `app_settings` dengan `theme_mode` (`'dark' | 'light' | 'system'`), `accent_color_override`, `token_overrides_json`, `mountain_backdrop`, `reduce_transparency`, dan `reduce_motion`. Migrasi `v12 -> v13` menambah tabel `STRICT` berbaris tunggal `orbit_bar_settings` (`id = 1`, `config_json`, `updated_at`). Migrasi `v13 -> v14` menambah tabel `STRICT` berbaris tunggal `desktop_customization_settings` (`id = 1`, `cursor_config_json`, `singularity_config_json`, `general_config_json`, `notifications_config_json`, `updated_at`). Path produksi: `%APPDATA%\com.orbit.desktop\orbit.db` (isolasi QA memakai Tauri CLI `--config` dengan `identifier` terpisah).
+- **SQLite terkunci di `v15`:** WAL mode, `PRAGMA foreign_keys = ON` per koneksi, backup otomatis pre-migrasi ke `<app_data_dir>/backups/`, SQL 100% berparameter. Migrasi `v7 → v8` menambah `'youtube_music'`, mendeprecate `'spotify'`, menambah `music_external_tracks` & `music_youtube_settings` tanpa menyimpan URL `*.googlevideo.com` maupun path `stream_cache/`. Migrasi `v8 → v9` menambah `music_listening_events` (`ON DELETE SET NULL` + snapshot metadata agar statistik tahan hapus track, `CHECK` melarang URL stream). Migrasi `v9 → v10` menambah tabel `STRICT` `focus_sessions` (`linked_task_id` `ON DELETE SET NULL`, indeks `started_at`/`ended_at`) serta `app_settings.focus_daily_goal_minutes` (default `240`). Migrasi `v10 → v11` menambah tabel `STRICT` `habits` dan `habit_logs` (`ON DELETE CASCADE`, indeks `log_date`). Migrasi `v11 -> v12` menambah tabel `STRICT` `custom_themes` (`idx_custom_themes_updated_at`) serta memperluas `app_settings` dengan `theme_mode` (`'dark' | 'light' | 'system'`), `accent_color_override`, `token_overrides_json`, `mountain_backdrop`, `reduce_transparency`, dan `reduce_motion`. Migrasi `v12 -> v13` menambah tabel `STRICT` berbaris tunggal `orbit_bar_settings` (`id = 1`, `config_json`, `updated_at`). Migrasi `v13 -> v14` menambah tabel `STRICT` berbaris tunggal `desktop_customization_settings` (`id = 1`, `cursor_config_json`, `singularity_config_json`, `general_config_json`, `notifications_config_json`, `updated_at`). Migrasi `v14 -> v15` menambah tabel `STRICT` berbaris tunggal `widget_center_settings` (`id = 1`, `config_json`, `updated_at`). Path produksi: `%APPDATA%\com.orbit.desktop\orbit.db` (isolasi QA memakai Tauri CLI `--config` dengan `identifier` terpisah).
 - **Constraint `music_view_preferences` tidak diubah:** `'lyrics'` hanya di frontend `MusicViewKey`.
 - **Lyrics & Provider:** Presedensi lokal `user file > sidecar (.lrc/.ttml/.txt) > embedded read-only (lofty)`. Provider online `LRCLIB` aktif (cancellable `curl.exe`, HTTPS-only allowlist, `--resolve` DNS pinning, `Retry-After`) dengan auto-fetch 1×/track/sesi di `MusicLyricsView` + fallback manual saat gagal/offline; `LRC.red` *deferred*, `Spotify` digantikan oleh `YouTube Music`. Fallback wajib: `"Lagu instrumental atau lirik tidak tersedia."`
 
@@ -214,21 +229,20 @@ ORBIT/
 
 ## 4. Masalah Diketahui & TODO Terdekat
 
-### Status Tes Terakhir (Commit `3274b02`)
+### Status Tes Terakhir (Commit `8fdfee3`)
 - `git diff --check`: **PASS** (`0`)
 - `npm run typecheck`: **PASS** (`0` di `app`, `node`, `test`)
-- `$env:CI=''; npm test`: **PASS: 36/36 file, 193/193 tests** *(termasuk `tests/desktopCustomization.test.ts`: 6 tests, `tests/systemMonitor.test.ts`: 7 tests, `tests/orbitBarSettings.test.ts`: 8 tests, `tests/themeStudio.test.ts`: 7 tests, `tests/habits.test.ts`: 4 tests, `tests/focus.test.ts`: 6 tests, `tests/unifiedSearch.test.ts`: 14 tests, `tests/listeningStats.test.ts`: 8 tests & `tests/youtubeClient.test.ts`: 12 tests)*
-- `npm run build`: **PASS** (`2.76s`)
-- `cargo test --manifest-path src-tauri/Cargo.toml`: **PASS: 107/107 tests** *(19 suite integrasi termasuk `desktop_customization_tests.rs`: 4 tests, `system_monitor_tests.rs`: 7 tests, `orbit_bar_tests.rs`: 4 tests, `themes_tests.rs`: 3 tests, `habits_tests.rs`: 4 tests dan `focus_tests.rs`: 3 tests, 0 failed, 1 ignored live test)*
+- `$env:CI=''; npm test`: **PASS: 37/37 file, 200/200 tests** *(termasuk `tests/widgetCenter.test.ts`: 7 tests, `tests/desktopCustomization.test.ts`: 6 tests, `tests/systemMonitor.test.ts`: 7 tests, `tests/orbitBarSettings.test.ts`: 8 tests, `tests/themeStudio.test.ts`: 7 tests, `tests/habits.test.ts`: 4 tests, `tests/focus.test.ts`: 6 tests, `tests/unifiedSearch.test.ts`: 14 tests, `tests/listeningStats.test.ts`: 8 tests & `tests/youtubeClient.test.ts`: 12 tests)*
+- `npm run build`: **PASS** (`3.58s`)
+- `cargo test --manifest-path src-tauri/Cargo.toml`: **PASS: 111/111 tests** *(20 suite integrasi termasuk `widget_center_tests.rs`: 4 tests, `desktop_customization_tests.rs`: 4 tests, `system_monitor_tests.rs`: 7 tests, `orbit_bar_tests.rs`: 4 tests, `themes_tests.rs`: 3 tests, `habits_tests.rs`: 4 tests dan `focus_tests.rs`: 3 tests, 0 failed, 1 ignored live test)*
 
 ### TODO Terdekat
-1. **Phase 13: Widget Center** (`design/reference/11-widget-center/`: 9 Desktop Widgets, Active stack, Appearance, Behavior, dan Layout Profiles).
-2. **Phase 14: Final Polish & Release** (perbaikan minor terkumpul, sinkronisasi akhir, dan uji production build).
-3. **Manual QA akhir / regression sebelum rilis:**
-   - Phase 12 (Desktop Customization & Settings Completion, `3274b02`), Phase 11 (System Monitor, `c01c60b`), Phase 10 (Orbit Bar Settings, `0d376eb`), Phase 9 (Theme Studio & Appearance, `53d6a3b`), Phase 8 Tahap 1 (Focus, `12c7e49`), Phase 8 Tahap 2 (Habits, `7d2bc1d`), YouTube Music (`86492f0`, `6d5ce1e`, `083d194`), dan Listening Stats + Share Card (`edccd58`, `f0a7c25`) sudah diuji manual di `npm run tauri dev`.
+1. **Phase 14: Final Polish & Release (fase penutup):** perbaikan minor terkumpul, audit konsistensi UI/UX lintas halaman, dan verifikasi production build `npm run tauri build`.
+2. **Manual QA akhir / regression sebelum rilis:**
+   - Phase 13 (Widget Center, `8fdfee3`), Phase 12 (Desktop Customization & Settings Completion, `3274b02`), Phase 11 (System Monitor, `c01c60b`), Phase 10 (Orbit Bar Settings, `0d376eb`), Phase 9 (Theme Studio & Appearance, `53d6a3b`), Phase 8 Tahap 1 (Focus, `12c7e49`), Phase 8 Tahap 2 (Habits, `7d2bc1d`), YouTube Music (`86492f0`, `6d5ce1e`, `083d194`), dan Listening Stats + Share Card (`edccd58`, `f0a7c25`) sudah diuji manual di `npm run tauri dev`.
    - Selesaikan daftar deferred manual QA Phase 7 & Post-P7 bila ada sebelum rilis (Pointer Events DnD Queue & Playlist, 4 metode input Lyrics Editor, dark/light theme, `Escape` / focus restore / guard unsaved draft, persistensi lirik & volume/mute round-trip setelah restart).
-4. **Migrasi database produksi lokal:** `%APPDATA%\com.orbit.desktop\orbit.db` yang masih di `v6`..`v13` akan membuat backup otomatis lalu migrasi aman ke `v14` pada peluncuran pertama build terbaru *(teruji idempotent di unit/integration test)*.
-5. **Push manual & sinkronisasi docs:** Jalankan `git push` secara manual setelah ditinjau. `docs/development-roadmap.md` masih menandai Phase 6–7 sebagai *Planned* (opsional diperbarui dalam commit docs terpisah).
+3. **Migrasi database produksi lokal:** `%APPDATA%\com.orbit.desktop\orbit.db` yang masih di `v6`..`v14` akan membuat backup otomatis lalu migrasi aman ke `v15` pada peluncuran pertama build terbaru *(teruji idempotent di unit/integration test)*.
+4. **Push manual & sinkronisasi docs:** Jalankan `git push` secara manual setelah ditinjau. `docs/development-roadmap.md` masih menandai Phase 6–7 sebagai *Planned* (opsional diperbarui dalam commit docs terpisah).
 
 ### Keterbatasan yang Diketahui
 - **Vitest `CI=1` quirk:** Di environment dengan `CI=1`, Vitest `5.1.2` gagal dengan `reading 'config'`. Selalu jalankan dengan `$env:CI=''; npm test` di PowerShell.
