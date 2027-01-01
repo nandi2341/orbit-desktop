@@ -285,7 +285,7 @@ fn fresh_database_reaches_v7_with_strict_lyrics_table_and_indexes() {
     let dir = TempDbDir::new("fresh-v7");
     let db = Database::open_at(&dir.db_path()).expect("open fresh v7 db");
 
-    assert_eq!(migrations::LATEST_SCHEMA_VERSION, 14);
+    assert_eq!(migrations::LATEST_SCHEMA_VERSION, 15);
     assert_eq!(db.health().schema_version, Some(migrations::LATEST_SCHEMA_VERSION));
 
     db.with_conn(|conn| {

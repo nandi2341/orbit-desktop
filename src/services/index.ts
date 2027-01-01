@@ -7,6 +7,11 @@ export {
 } from './musicEvents.ts';
 
 export { createThemeClient, type ThemeClient } from './themeClient.ts';
+export { createWidgetCenterClient, type WidgetCenterClient } from './widgetCenterClient.ts';
+export {
+  createInMemoryWidgetCenterClient,
+  type InMemoryWidgetCenterAdapterOptions,
+} from './in-memory/widgetCenterAdapter.ts';
 export {
   createDefaultAppearanceSettings,
   createInMemoryThemeClient,

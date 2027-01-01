@@ -53,3 +53,7 @@ export {
   type InMemoryThemeAdapterOptions,
 } from './themeAdapter.ts';
 export { createInMemoryThemesRepository } from './themesRepository.ts';
+export {
+  createInMemoryWidgetCenterClient,
+  type InMemoryWidgetCenterAdapterOptions,
+} from './widgetCenterAdapter.ts';

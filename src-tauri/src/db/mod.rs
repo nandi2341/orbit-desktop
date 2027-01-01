@@ -14,6 +14,7 @@ pub mod scanner;
 pub mod settings;
 pub mod tasks;
 pub mod themes;
+pub mod widget_center;
 pub mod youtube;
 
 use rusqlite::backup::Backup;

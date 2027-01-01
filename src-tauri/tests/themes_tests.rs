@@ -72,9 +72,9 @@ fn v11_upgrades_to_v12_with_backup_strict_custom_themes_and_preserves_focus_goal
         .unwrap();
     }
 
-    let upgraded = Database::open_at(&db_path).expect("upgrade v11 -> v14");
-    assert_eq!(migrations::LATEST_SCHEMA_VERSION, 14);
-    assert_eq!(upgraded.health().schema_version, Some(14));
+    let upgraded = Database::open_at(&db_path).expect("upgrade v11 -> v15");
+    assert_eq!(migrations::LATEST_SCHEMA_VERSION, 15);
+    assert_eq!(upgraded.health().schema_version, Some(15));
 
     let backups: Vec<String> = fs::read_dir(dir.path.join("backups"))
         .unwrap()
@@ -83,8 +83,8 @@ fn v11_upgrades_to_v12_with_backup_strict_custom_themes_and_preserves_focus_goal
     assert!(
         backups
             .iter()
-            .any(|name| name.starts_with("orbit-pre-migration-v11-to-v14-")),
-        "expected v11->v14 backup, got {backups:?}"
+            .any(|name| name.starts_with("orbit-pre-migration-v11-to-v15-")),
+        "expected v11->v15 backup, got {backups:?}"
     );
 
     upgraded
@@ -112,7 +112,7 @@ fn v11_upgrades_to_v12_with_backup_strict_custom_themes_and_preserves_focus_goal
             assert!(!appearance.reduce_motion);
 
             let v = migrations::run_migrations(conn)?;
-            assert_eq!(v, 14);
+            assert_eq!(v, 15);
             Ok(())
         })
         .unwrap();

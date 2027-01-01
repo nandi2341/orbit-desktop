@@ -106,13 +106,14 @@ export const ORBIT_ROUTES: readonly OrbitModuleMeta[] = [
   },
   {
     id: 'widgets',
-    name: 'Floating Widgets',
+    name: 'Widget Center',
     path: '#/widgets',
-    status: 'planned',
+    status: 'prototype',
     group: 'planned',
-    phase: 'Planned (TBD)',
+    phase: 'Phase 13',
     description:
-      'Deferred pending WebView2 per-window RAM measurements on target 8 GB hardware.',
+      'Manage 9 live desktop widgets, stacking order, appearance, behavior, and layout profiles.',
+    referenceNote: 'design/reference/11-widget-center/',
   },
   {
     id: 'settings',

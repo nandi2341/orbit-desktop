@@ -320,3 +320,24 @@ export type {
   SystemTabId,
   GpuSnapshot,
 } from './system.ts';
+
+export type {
+  WidgetAppearanceSettings,
+  WidgetBehaviorSettings,
+  WidgetCatalogItem,
+  WidgetCenterConfig,
+  WidgetCenterResetSection,
+  WidgetCenterSettingsRecord,
+  WidgetCenterSubTabId,
+  WidgetId,
+  WidgetLayoutProfile,
+  WidgetLayoutSlot,
+  WidgetLibraryFilter,
+  WidgetLibraryViewMode,
+  WidgetPlacement,
+  WidgetPresenceStatus,
+  WidgetSize,
+  WidgetStyleOverride,
+  WidgetSwatchOption,
+  WidgetVisualStyle,
+} from './widgetCenter.ts';

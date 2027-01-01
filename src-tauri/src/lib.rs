@@ -25,6 +25,7 @@ pub mod system_commands;
 pub mod system_monitor;
 pub mod themes_commands;
 pub mod validation;
+pub mod widget_center_commands;
 pub mod youtube;
 pub mod youtube_commands;
 
@@ -374,6 +375,9 @@ pub fn run() {
             system_commands::get_system_snapshot,
             system_commands::get_hardware_info,
             system_commands::list_running_applications,
+            widget_center_commands::get_widget_center_settings,
+            widget_center_commands::update_widget_center_settings,
+            widget_center_commands::reset_widget_center_settings,
         ])
         .build(tauri::generate_context!())
         .expect("error while building ORBIT desktop application");

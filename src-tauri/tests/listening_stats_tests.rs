@@ -317,9 +317,9 @@ fn v8_upgrades_to_v9_with_backup_strict_schema_indexes_and_idempotency() {
         tid
     };
 
-    let upgraded = Database::open_at(&db_path).expect("upgrade v8 -> v14");
-    assert_eq!(migrations::LATEST_SCHEMA_VERSION, 14);
-    assert_eq!(upgraded.health().schema_version, Some(14));
+    let upgraded = Database::open_at(&db_path).expect("upgrade v8 -> v15");
+    assert_eq!(migrations::LATEST_SCHEMA_VERSION, 15);
+    assert_eq!(upgraded.health().schema_version, Some(15));
 
     let backups: Vec<String> = fs::read_dir(dir.path.join("backups"))
         .unwrap()
@@ -328,8 +328,8 @@ fn v8_upgrades_to_v9_with_backup_strict_schema_indexes_and_idempotency() {
     assert!(
         backups
             .iter()
-            .any(|name| name.starts_with("orbit-pre-migration-v8-to-v14-")),
-        "expected v8->v14 backup, got {backups:?}"
+            .any(|name| name.starts_with("orbit-pre-migration-v8-to-v15-")),
+        "expected v8->v15 backup, got {backups:?}"
     );
 
     upgraded
@@ -410,7 +410,7 @@ fn v8_upgrades_to_v9_with_backup_strict_schema_indexes_and_idempotency() {
 
             // Idempotent re-run of migrations.
             let v = migrations::run_migrations(conn)?;
-            assert_eq!(v, 14);
+            assert_eq!(v, 15);
             Ok(())
         })
         .unwrap();

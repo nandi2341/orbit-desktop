@@ -13,6 +13,7 @@ import { OrbitBarView } from '../features/orbit-bar';
 import { GlobalMiniWidgets, SettingsView } from '../features/settings';
 import { SystemView } from '../features/system';
 import { TasksView } from '../features/tasks';
+import { WidgetArrangeOverlay, WidgetCenterTab } from '../features/widget-center';
 import { useHashRouterSync } from '../hooks/useHashRouterSync.ts';
 import { useMusicEventSync } from '../hooks/useMusicEventSync.ts';
 import { usePlaybackShortcuts } from '../hooks/usePlaybackShortcuts.ts';
@@ -26,6 +27,7 @@ import { useNotificationsStore } from '../stores/notificationsStore.ts';
 import { useOrbitBarStore } from '../stores/orbitBarStore.ts';
 import { usePlaybackStore } from '../stores/playbackStore.ts';
 import { useThemeStore } from '../stores/themeStore.ts';
+import { useWidgetCenterStore } from '../stores/widgetCenterStore.ts';
 import { getRouteMeta } from './routes.ts';
 
 const ROUTE_TRANSITION = {
@@ -45,6 +47,8 @@ export function App() {
   const hydrateTheme = useThemeStore((state) => state.hydrate);
   const orbitBarInitialized = useOrbitBarStore((state) => state.initialized);
   const hydrateOrbitBar = useOrbitBarStore((state) => state.hydrate);
+  const widgetCenterInitialized = useWidgetCenterStore((state) => state.initialized);
+  const hydrateWidgetCenter = useWidgetCenterStore((state) => state.hydrate);
   const customizationInitialized = useDesktopCustomizationStore(
     (state) => state.initialized,
   );
@@ -78,6 +82,7 @@ export function App() {
   const isFocus = currentModule.id === 'focus';
   const isHabits = currentModule.id === 'habits';
   const isSystem = currentModule.id === 'system';
+  const isWidgets = currentModule.id === 'widgets';
   const isSettings = currentModule.id === 'settings';
   const showPlayerBar = isMusic || hasActiveTrack;
 
@@ -94,6 +99,13 @@ export function App() {
       void hydrateOrbitBar();
     }
   }, [orbitBarInitialized, hydrateOrbitBar]);
+
+  // Hydrate persisted Widget Center settings once at app startup.
+  useEffect(() => {
+    if (!widgetCenterInitialized) {
+      void hydrateWidgetCenter();
+    }
+  }, [widgetCenterInitialized, hydrateWidgetCenter]);
 
   // Hydrate persisted Desktop Customization, General & Notification preferences once at startup.
   useEffect(() => {
@@ -194,9 +206,11 @@ export function App() {
                               ? `Local-first · Single window · Habits (${storageLabel})`
                               : isSystem
                                 ? `Local-first · Single window · System (${storageLabel})`
-                                : isSettings
-                                  ? `Local-first · Single window · Settings (${storageLabel})`
-                                  : 'Local-first · Single window · Placeholder module'}
+                                : isWidgets
+                                  ? `Local-first · Single window · Widget Center (${storageLabel})`
+                                  : isSettings
+                                    ? `Local-first · Single window · Settings (${storageLabel})`
+                                    : 'Local-first · Single window · Placeholder module'}
             </span>
           </>
         }
@@ -249,6 +263,14 @@ export function App() {
                 <HabitsView />
               ) : isSystem ? (
                 <SystemView />
+              ) : isWidgets ? (
+                <div className="flex w-full max-w-[1280px] min-w-0 flex-col">
+                  <WidgetCenterTab
+                    onOpenThemeStudio={() => {
+                      useAppStore.getState().openSettingsTab('theme-studio');
+                    }}
+                  />
+                </div>
               ) : isSettings ? (
                 <SettingsView />
               ) : (
@@ -259,6 +281,7 @@ export function App() {
         </div>
         <SingularityCompanion />
         <GlobalMiniWidgets />
+        <WidgetArrangeOverlay />
       </AppShell>
     </MotionConfig>
   );

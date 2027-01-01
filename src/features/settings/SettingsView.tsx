@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import {
   Bell,
   Info,
@@ -9,9 +9,11 @@ import {
   PanelTop,
   SlidersHorizontal,
 } from 'lucide-react';
+import { useAppStore } from '../../stores/appStore.ts';
 import { cn } from '../../utils/cn.ts';
 import { ThemeStudioTab } from '../theme-studio/ThemeStudioTab.tsx';
 import { DesktopCustomizationTab } from '../desktop-customization/DesktopCustomizationTab.tsx';
+import { WidgetCenterTab } from '../widget-center/WidgetCenterTab.tsx';
 import { AboutOrbitTab } from './AboutOrbitTab.tsx';
 import { AppearanceTab } from './AppearanceTab.tsx';
 import { GeneralTab } from './GeneralTab.tsx';
@@ -46,8 +48,6 @@ const SETTINGS_TABS: readonly SettingsTabDef[] = [
     id: 'widget-center',
     label: 'Widget Center',
     icon: LayoutGrid,
-    phaseNote: 'Phase 13',
-    description: 'Floating desktop widgets are scheduled for Phase 13.',
   },
   { id: 'notifications', label: 'Notifications', icon: Bell },
   { id: 'about', label: 'About ORBIT', icon: Info },
@@ -62,7 +62,17 @@ export interface SettingsViewProps {
  */
 export function SettingsView({ initialTab = 'appearance' }: SettingsViewProps) {
   const [activeTab, setActiveTab] = useState<SettingsTabId>(initialTab);
+  const pendingSettingsTab = useAppStore((s) => s.pendingSettingsTab);
+  const consumePendingSettingsTab = useAppStore((s) => s.consumePendingSettingsTab);
   const currentMeta = SETTINGS_TABS.find((t) => t.id === activeTab) ?? SETTINGS_TABS[1];
+
+  useEffect(() => {
+    if (!pendingSettingsTab) return;
+    if (SETTINGS_TABS.some((t) => t.id === pendingSettingsTab)) {
+      setActiveTab(pendingSettingsTab as SettingsTabId);
+    }
+    consumePendingSettingsTab();
+  }, [pendingSettingsTab, consumePendingSettingsTab]);
 
   return (
     <div className="flex w-full max-w-[1280px] min-w-0 flex-col gap-5">
@@ -130,6 +140,8 @@ export function SettingsView({ initialTab = 'appearance' }: SettingsViewProps) {
           />
         ) : activeTab === 'desktop-customization' ? (
           <DesktopCustomizationTab />
+        ) : activeTab === 'widget-center' ? (
+          <WidgetCenterTab onOpenThemeStudio={() => setActiveTab('theme-studio')} />
         ) : activeTab === 'notifications' ? (
           <NotificationsTab />
         ) : activeTab === 'about' ? (

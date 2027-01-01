@@ -26,6 +26,7 @@ import {
   createInMemoryTasksRepository,
   createInMemoryThemeClient,
   createInMemoryThemesRepository,
+  createInMemoryWidgetCenterClient,
   type InMemoryAdapterOptions,
 } from './in-memory/index.ts';
 import {
@@ -53,6 +54,7 @@ import { createScannerClient, type ScannerClient } from './scannerClient.ts';
 import { createOrbitBarClient, type OrbitBarClient } from './orbitBarClient.ts';
 import { createSystemClient, type SystemClient } from './systemClient.ts';
 import { createThemeClient, type ThemeClient } from './themeClient.ts';
+import { createWidgetCenterClient, type WidgetCenterClient } from './widgetCenterClient.ts';
 import {
   createDatabaseClient,
   createSqliteCalendarRepository,
@@ -96,6 +98,7 @@ export interface ServiceRegistry {
   readonly orbitBar: OrbitBarClient;
   readonly desktopCustomization: DesktopCustomizationClient;
   readonly system: SystemClient;
+  readonly widgetCenter: WidgetCenterClient;
   readonly database?: DatabaseClient;
 }
 
@@ -142,6 +145,7 @@ export function createInMemoryServiceRegistry(
       now: adapterOptions.now,
     }),
     system: createInMemorySystemClient({ now: adapterOptions.now }),
+    widgetCenter: createInMemoryWidgetCenterClient({ now: adapterOptions.now }),
   };
 }
 
@@ -170,6 +174,7 @@ export function createSqliteServiceRegistry(
     orbitBar: createOrbitBarClient(invoker),
     desktopCustomization: createDesktopCustomizationClient(invoker),
     system: createSystemClient(invoker),
+    widgetCenter: createWidgetCenterClient(invoker),
     database: createDatabaseClient(invoker),
   };
 }

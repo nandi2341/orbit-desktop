@@ -15,10 +15,13 @@ function readInitialRoute(): OrbitRouteId {
 
 interface AppShellState {
   activeRoute: OrbitRouteId;
+  pendingSettingsTab: string | null;
   returnRoute: ReturnRouteTarget | null;
   sidebarCollapsed: boolean;
   orbitBarExpanded: boolean;
   navigate: (route: OrbitRouteId) => void;
+  openSettingsTab: (tab: string) => void;
+  consumePendingSettingsTab: () => void;
   setReturnRoute: (target: ReturnRouteTarget | null) => void;
   clearReturnRoute: () => void;
   setRouteFromHash: (route: OrbitRouteId) => void;
@@ -35,6 +38,7 @@ interface AppShellState {
  */
 export const useAppStore = create<AppShellState>((set) => ({
   activeRoute: readInitialRoute(),
+  pendingSettingsTab: null,
   returnRoute: null,
   sidebarCollapsed: false,
   orbitBarExpanded: false,
@@ -47,6 +51,20 @@ export const useAppStore = create<AppShellState>((set) => ({
       }
     }
     set({ activeRoute: route, orbitBarExpanded: false });
+  },
+
+  openSettingsTab: (tab) => {
+    if (typeof window !== 'undefined') {
+      const targetHash = toRouteHash('settings');
+      if (window.location.hash !== targetHash) {
+        window.location.hash = targetHash;
+      }
+    }
+    set({ activeRoute: 'settings', pendingSettingsTab: tab, orbitBarExpanded: false });
+  },
+
+  consumePendingSettingsTab: () => {
+    set({ pendingSettingsTab: null });
   },
 
   setReturnRoute: (target) => {

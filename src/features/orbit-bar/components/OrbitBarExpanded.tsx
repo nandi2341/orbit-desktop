@@ -9,11 +9,13 @@ import {
   CheckSquare,
   ChevronUp,
   Eye,
+  EyeOff,
   FileText,
   Layers,
   LayoutDashboard,
   LayoutGrid,
   Loader2,
+  Monitor,
   Music,
   Pause,
   Play,
@@ -36,6 +38,7 @@ import { usePlaybackStore } from '../../../stores/playbackStore.ts';
 import { useSystemStore } from '../../../stores/systemStore.ts';
 import { useTasksStore } from '../../../stores/tasksStore.ts';
 import { useThemeStore } from '../../../stores/themeStore.ts';
+import { useWidgetCenterStore } from '../../../stores/widgetCenterStore.ts';
 import { useYouTubeStore } from '../../../stores/youtubeStore.ts';
 import type { OrbitRouteId } from '../../../types/app.ts';
 import type { OrbitBarConfig } from '../../../types/orbitBar.ts';
@@ -133,6 +136,10 @@ export function OrbitBarExpanded({
 }: OrbitBarExpandedProps) {
   const storeConfig = useOrbitBarStore((state) => state.config);
   const appReduceTransparency = useThemeStore((state) => state.reduceTransparency);
+  const showWidgets = useWidgetCenterStore((state) => state.config.behavior.showWidgets);
+  const toggleShowWidgets = useWidgetCenterStore((state) => state.toggleShowWidgets);
+  const setWidgetSubTab = useWidgetCenterStore((state) => state.setActiveSubTab);
+  const openArrangeOverlay = useWidgetCenterStore((state) => state.openArrangeOverlay);
   const config = configOverride ?? storeConfig;
   const tasks = useTasksStore((state) => state.tasks);
   const events = useCalendarStore((state) => state.events);
@@ -876,7 +883,10 @@ export function OrbitBarExpanded({
           {config.integration.widgetsManageActive ? (
             <button
               type="button"
-              onClick={() => onNavigate('widgets')}
+              onClick={() => {
+                setWidgetSubTab('library');
+                onNavigate('widgets');
+              }}
               className="inline-flex items-center gap-1.5 rounded-sm font-medium text-accent hover:underline focus-visible:outline-2 focus-visible:outline-focus-ring"
             >
               <LayoutGrid size={13} strokeWidth={1.85} aria-hidden="true" />
@@ -885,27 +895,54 @@ export function OrbitBarExpanded({
           ) : (
             <span />
           )}
-          <div className="flex items-center gap-1.5 text-text-muted">
+          <div className="flex items-center gap-1 text-text-muted">
             {config.integration.widgetsShowHideAll ? (
               <button
                 type="button"
-                onClick={() => onNavigate('widgets')}
-                aria-label="Show or hide widgets"
-                title="Widget Center"
+                aria-pressed={showWidgets}
+                onClick={() => {
+                  void toggleShowWidgets();
+                }}
+                aria-label={showWidgets ? 'Hide all widgets' : 'Show all widgets'}
+                title={showWidgets ? 'Hide all widgets' : 'Show all widgets'}
+                className={cn(
+                  'inline-flex h-6 w-6 items-center justify-center rounded-sm hover:bg-surface-hover hover:text-text-primary focus-visible:outline-2 focus-visible:outline-focus-ring',
+                  !showWidgets && 'text-warning',
+                )}
+              >
+                {showWidgets ? (
+                  <Eye size={13} strokeWidth={1.85} aria-hidden="true" />
+                ) : (
+                  <EyeOff size={13} strokeWidth={1.85} aria-hidden="true" />
+                )}
+              </button>
+            ) : null}
+            {config.integration.widgetsManageActive ? (
+              <button
+                type="button"
+                onClick={() => {
+                  setWidgetSubTab('active');
+                  onNavigate('widgets');
+                }}
+                aria-label="Manage active widgets stack"
+                title="Active Widgets"
                 className="inline-flex h-6 w-6 items-center justify-center rounded-sm hover:bg-surface-hover hover:text-text-primary focus-visible:outline-2 focus-visible:outline-focus-ring"
               >
-                <Eye size={13} strokeWidth={1.85} aria-hidden="true" />
+                <Layers size={13} strokeWidth={1.85} aria-hidden="true" />
               </button>
             ) : null}
             {config.integration.widgetsArrangeDesktop ? (
               <button
                 type="button"
-                onClick={() => onNavigate('widgets')}
+                onClick={() => {
+                  onCollapse();
+                  openArrangeOverlay();
+                }}
                 aria-label="Arrange desktop widgets"
                 title="Arrange widgets"
                 className="inline-flex h-6 w-6 items-center justify-center rounded-sm hover:bg-surface-hover hover:text-text-primary focus-visible:outline-2 focus-visible:outline-focus-ring"
               >
-                <Layers size={13} strokeWidth={1.85} aria-hidden="true" />
+                <Monitor size={13} strokeWidth={1.85} aria-hidden="true" />
               </button>
             ) : null}
           </div>

@@ -5,7 +5,7 @@ use std::collections::HashSet;
 use crate::error::{AppError, AppResult};
 use crate::validation::now_utc_iso;
 
-pub const LATEST_SCHEMA_VERSION: i64 = 14;
+pub const LATEST_SCHEMA_VERSION: i64 = 15;
 
 struct Migration {
     version: i64,
@@ -1007,6 +1007,17 @@ CREATE TABLE IF NOT EXISTS desktop_customization_settings (
     singularity_config_json TEXT NOT NULL,
     general_config_json TEXT NOT NULL,
     notifications_config_json TEXT NOT NULL,
+    updated_at TEXT NOT NULL
+) STRICT;
+"#,
+    },
+    Migration {
+        version: 15,
+        name: "015_widget_center",
+        sql: r#"
+CREATE TABLE IF NOT EXISTS widget_center_settings (
+    id INTEGER PRIMARY KEY NOT NULL CHECK (id = 1),
+    config_json TEXT NOT NULL,
     updated_at TEXT NOT NULL
 ) STRICT;
 "#,
