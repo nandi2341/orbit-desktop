@@ -1,0 +1,173 @@
+import { useState } from 'react';
+import {
+  Bell,
+  Info,
+  LayoutGrid,
+  MonitorSmartphone,
+  Paintbrush,
+  Palette,
+  PanelTop,
+  SlidersHorizontal,
+} from 'lucide-react';
+import { cn } from '../../utils/cn.ts';
+import { ThemeStudioTab } from '../theme-studio/ThemeStudioTab.tsx';
+import { AppearanceTab } from './AppearanceTab.tsx';
+
+export type SettingsTabId =
+  | 'general'
+  | 'appearance'
+  | 'theme-studio'
+  | 'orbit-bar'
+  | 'desktop-customization'
+  | 'widget-center'
+  | 'notifications'
+  | 'about';
+
+interface SettingsTabDef {
+  id: SettingsTabId;
+  label: string;
+  icon: typeof SlidersHorizontal;
+  phaseNote?: string;
+  description?: string;
+}
+
+const SETTINGS_TABS: readonly SettingsTabDef[] = [
+  {
+    id: 'general',
+    label: 'General',
+    icon: SlidersHorizontal,
+    phaseNote: 'Planned',
+    description: 'Startup behavior, language, and local workspace defaults will appear here.',
+  },
+  { id: 'appearance', label: 'Appearance', icon: Paintbrush },
+  { id: 'theme-studio', label: 'Theme Studio', icon: Palette },
+  {
+    id: 'orbit-bar',
+    label: 'Orbit Bar',
+    icon: PanelTop,
+    phaseNote: 'Planned',
+    description: 'Quick-bar placement, visibility, and command defaults are scheduled for a later update.',
+  },
+  {
+    id: 'desktop-customization',
+    label: 'Desktop Customization',
+    icon: MonitorSmartphone,
+    phaseNote: 'Phase 10',
+    description: 'Cursor Studio and ORBIT Singularity preferences are planned for Phase 10.',
+  },
+  {
+    id: 'widget-center',
+    label: 'Widget Center',
+    icon: LayoutGrid,
+    phaseNote: 'Planned (TBD)',
+    description: 'Floating desktop widgets remain deferred until memory targets are validated.',
+  },
+  {
+    id: 'notifications',
+    label: 'Notifications',
+    icon: Bell,
+    phaseNote: 'Planned',
+    description: 'Focus timer alerts and desktop notification preferences will be configurable here.',
+  },
+  {
+    id: 'about',
+    label: 'About ORBIT',
+    icon: Info,
+    phaseNote: 'v0.1.0',
+    description: 'ORBIT is a local-first Windows productivity desktop app built with Tauri 2, React, TypeScript, and SQLite.',
+  },
+];
+
+export interface SettingsViewProps {
+  initialTab?: SettingsTabId;
+}
+
+/**
+ * Phase 9 Settings shell hosting Appearance, Theme Studio, and calm placeholders for upcoming tabs.
+ */
+export function SettingsView({ initialTab = 'appearance' }: SettingsViewProps) {
+  const [activeTab, setActiveTab] = useState<SettingsTabId>(initialTab);
+  const currentMeta = SETTINGS_TABS.find((t) => t.id === activeTab) ?? SETTINGS_TABS[1];
+
+  return (
+    <div className="flex w-full max-w-[1280px] min-w-0 flex-col gap-5">
+      {/* Header */}
+      <div className="flex flex-col gap-0.5">
+        <h2 className="text-[24px] leading-tight font-bold tracking-[-0.02em] text-text-primary">
+          Settings
+        </h2>
+        <p className="text-sm text-text-secondary">Personalize your workspace.</p>
+      </div>
+
+      {/* Horizontal navigation tabs */}
+      <nav aria-label="Settings sections" className="border-b border-border-subtle">
+        <div
+          role="tablist"
+          aria-label="Settings tabs"
+          className="flex items-center gap-1 overflow-x-auto pb-px"
+        >
+          {SETTINGS_TABS.map((tab) => {
+            const Icon = tab.icon;
+            const isActive = activeTab === tab.id;
+            return (
+              <button
+                key={tab.id}
+                type="button"
+                role="tab"
+                aria-selected={isActive}
+                onClick={() => setActiveTab(tab.id)}
+                className={cn(
+                  'relative inline-flex shrink-0 items-center gap-2 border-b-2 px-3 py-2.5 text-xs font-medium whitespace-nowrap transition-colors duration-[var(--duration-fast)] focus-visible:outline-2 focus-visible:outline-offset-[-2px] focus-visible:outline-focus-ring',
+                  isActive
+                    ? 'border-accent text-text-primary'
+                    : 'border-transparent text-text-secondary hover:text-text-primary',
+                )}
+              >
+                <Icon
+                  size={14}
+                  strokeWidth={isActive ? 2 : 1.75}
+                  className={cn(isActive ? 'text-accent' : 'text-text-muted')}
+                  aria-hidden="true"
+                />
+                <span>{tab.label}</span>
+              </button>
+            );
+          })}
+        </div>
+      </nav>
+
+      {/* Active tab panel */}
+      <div role="tabpanel" className="w-full min-w-0">
+        {activeTab === 'appearance' ? (
+          <AppearanceTab onOpenThemeStudio={() => setActiveTab('theme-studio')} />
+        ) : activeTab === 'theme-studio' ? (
+          <ThemeStudioTab />
+        ) : (
+          <section className="rounded-xl border border-border-subtle bg-surface px-6 py-8">
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <div className="flex items-center gap-2.5">
+                <currentMeta.icon
+                  size={17}
+                  strokeWidth={1.85}
+                  className="text-accent"
+                  aria-hidden="true"
+                />
+                <h3 className="text-base font-semibold text-text-primary">
+                  {currentMeta.label}
+                </h3>
+              </div>
+              {currentMeta.phaseNote ? (
+                <span className="rounded-sm border border-border bg-bg px-2 py-0.5 text-[11px] font-medium text-text-muted">
+                  {currentMeta.phaseNote}
+                </span>
+              ) : null}
+            </div>
+            <p className="mt-2 max-w-[65ch] text-sm leading-relaxed text-text-secondary">
+              {currentMeta.description}
+            </p>
+          </section>
+        )}
+      </div>
+    </div>
+  );
+}

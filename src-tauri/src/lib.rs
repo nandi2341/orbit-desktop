@@ -19,6 +19,7 @@ pub mod playback_models;
 pub mod playback_runtime;
 pub mod scanner;
 pub mod scanner_commands;
+pub mod themes_commands;
 pub mod validation;
 pub mod youtube;
 pub mod youtube_commands;
@@ -353,6 +354,11 @@ pub fn run() {
             habits_commands::update_habit,
             habits_commands::delete_habit,
             habits_commands::toggle_habit_log,
+            themes_commands::get_appearance_settings,
+            themes_commands::update_appearance_settings,
+            themes_commands::list_custom_themes,
+            themes_commands::save_custom_theme,
+            themes_commands::delete_custom_theme,
         ])
         .build(tauri::generate_context!())
         .expect("error while building ORBIT desktop application");

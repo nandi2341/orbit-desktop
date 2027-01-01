@@ -40,6 +40,8 @@ fn v10_upgrades_to_v11_with_backup_strict_tables_and_indexes() {
         db.with_conn_mut(|conn| {
             conn.execute_batch(
                 r#"
+                DROP INDEX IF EXISTS idx_custom_themes_updated_at;
+                DROP TABLE IF EXISTS custom_themes;
                 DROP INDEX IF EXISTS idx_habit_logs_log_date;
                 DROP TABLE IF EXISTS habit_logs;
                 DROP INDEX IF EXISTS idx_habits_sort;
@@ -54,9 +56,9 @@ fn v10_upgrades_to_v11_with_backup_strict_tables_and_indexes() {
         .unwrap();
     }
 
-    let upgraded = Database::open_at(&db_path).expect("upgrade v10 -> v11");
-    assert_eq!(migrations::LATEST_SCHEMA_VERSION, 11);
-    assert_eq!(upgraded.health().schema_version, Some(11));
+    let upgraded = Database::open_at(&db_path).expect("upgrade v10 -> v12");
+    assert_eq!(migrations::LATEST_SCHEMA_VERSION, 12);
+    assert_eq!(upgraded.health().schema_version, Some(12));
 
     let backups: Vec<String> = fs::read_dir(dir.path.join("backups"))
         .unwrap()
@@ -65,8 +67,8 @@ fn v10_upgrades_to_v11_with_backup_strict_tables_and_indexes() {
     assert!(
         backups
             .iter()
-            .any(|name| name.starts_with("orbit-pre-migration-v10-to-v11-")),
-        "expected v10->v11 backup, got {backups:?}"
+            .any(|name| name.starts_with("orbit-pre-migration-v10-to-v12-")),
+        "expected v10->v12 backup, got {backups:?}"
     );
 
     upgraded
@@ -91,7 +93,7 @@ fn v10_upgrades_to_v11_with_backup_strict_tables_and_indexes() {
             assert!(log_idx.is_some());
 
             let v = migrations::run_migrations(conn)?;
-            assert_eq!(v, 11);
+            assert_eq!(v, 12);
             Ok(())
         })
         .unwrap();

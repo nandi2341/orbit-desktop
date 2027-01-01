@@ -13,13 +13,16 @@ pub fn get_settings(conn: &Connection) -> AppResult<AppSettings> {
         [],
         |row| {
             let mode_raw: String = row.get(0)?;
-            let mode = ThemeMode::from_db(&mode_raw).map_err(|_| {
-                rusqlite::Error::FromSqlConversionFailure(
-                    0,
-                    rusqlite::types::Type::Text,
-                    "Invalid theme mode in storage".into(),
-                )
-            })?;
+            let mode = match mode_raw.as_str() {
+                "system" => ThemeMode::Dark,
+                other => ThemeMode::from_db(other).map_err(|_| {
+                    rusqlite::Error::FromSqlConversionFailure(
+                        0,
+                        rusqlite::types::Type::Text,
+                        "Invalid theme mode in storage".into(),
+                    )
+                })?,
+            };
             let reduced: Option<i64> = row.get(3)?;
             Ok(AppSettings {
                 theme_mode: mode,

@@ -17,6 +17,7 @@ import {
   createInMemoryScannerClient,
   createInMemorySettingsRepository,
   createInMemoryTasksRepository,
+  createInMemoryThemeClient,
   createInMemoryThemesRepository,
   type InMemoryAdapterOptions,
 } from './in-memory/index.ts';
@@ -42,6 +43,7 @@ import type {
   ThemesRepository,
 } from './repositories.ts';
 import { createScannerClient, type ScannerClient } from './scannerClient.ts';
+import { createThemeClient, type ThemeClient } from './themeClient.ts';
 import {
   createDatabaseClient,
   createSqliteCalendarRepository,
@@ -81,6 +83,7 @@ export interface ServiceRegistry {
   readonly musicEvents: MusicEventBus;
   readonly settings: SettingsRepository;
   readonly themes: ThemesRepository;
+  readonly themeClient: ThemeClient;
   readonly database?: DatabaseClient;
 }
 
@@ -121,6 +124,7 @@ export function createInMemoryServiceRegistry(
     musicEvents,
     settings: createInMemorySettingsRepository(adapterOptions),
     themes: createInMemoryThemesRepository(initialThemes),
+    themeClient: createInMemoryThemeClient({ now: adapterOptions.now }),
   };
 }
 
@@ -145,6 +149,7 @@ export function createSqliteServiceRegistry(
     musicEvents: createTauriMusicEventBus(),
     settings: createSqliteSettingsRepository(invoker),
     themes: createSqliteThemesRepository(invoker),
+    themeClient: createThemeClient(invoker),
     database: createDatabaseClient(invoker),
   };
 }

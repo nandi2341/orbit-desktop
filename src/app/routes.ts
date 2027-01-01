@@ -117,11 +117,12 @@ export const ORBIT_ROUTES: readonly OrbitModuleMeta[] = [
     id: 'settings',
     name: 'Settings',
     path: '#/settings',
-    status: 'planned',
+    status: 'prototype',
     group: 'system',
     phase: 'Phase 9',
     description:
-      'Application preferences and future Theme Studio (presets, HEX/RGB/HSL editor, import/export).',
+      'Application appearance preferences and Theme Studio with presets, accent swatches, live preview, WCAG contrast checks, and custom themes.',
+    referenceNote: 'design/reference/08-theme-studio/',
   },
 ];
 

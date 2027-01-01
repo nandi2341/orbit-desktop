@@ -33,4 +33,9 @@ export {
   createInMemorySettingsRepository,
 } from './settingsRepository.ts';
 export { createInMemoryTasksRepository } from './tasksRepository.ts';
+export {
+  createDefaultAppearanceSettings,
+  createInMemoryThemeClient,
+  type InMemoryThemeAdapterOptions,
+} from './themeAdapter.ts';
 export { createInMemoryThemesRepository } from './themesRepository.ts';

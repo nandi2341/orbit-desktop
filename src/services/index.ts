@@ -6,6 +6,12 @@ export {
   type MusicUnsubscribe,
 } from './musicEvents.ts';
 
+export { createThemeClient, type ThemeClient } from './themeClient.ts';
+export {
+  createDefaultAppearanceSettings,
+  createInMemoryThemeClient,
+  type InMemoryThemeAdapterOptions,
+} from './in-memory/themeAdapter.ts';
 export { createFocusClient, type FocusClient } from './focusClient.ts';
 export {
   createInMemoryFocusClient,

@@ -9,6 +9,7 @@ import { HabitsView } from '../features/habits';
 import { MusicView, PersistentPlayerBar } from '../features/music';
 import { NotesView } from '../features/notes';
 import { OrbitBarView } from '../features/orbit-bar';
+import { SettingsView } from '../features/settings';
 import { TasksView } from '../features/tasks';
 import { useHashRouterSync } from '../hooks/useHashRouterSync.ts';
 import { useMusicEventSync } from '../hooks/useMusicEventSync.ts';
@@ -31,6 +32,9 @@ export function App() {
 
   const activeRoute = useAppStore((state) => state.activeRoute);
   const mode = useThemeStore((state) => state.mode);
+  const reduceMotion = useThemeStore((state) => state.reduceMotion);
+  const themeInitialized = useThemeStore((state) => state.initialized);
+  const hydrateTheme = useThemeStore((state) => state.hydrate);
   const hasActiveTrack = usePlaybackStore(
     (state) => Boolean(state.queue?.currentTrackId || state.queue?.currentSnapshotTitle),
   );
@@ -47,7 +51,15 @@ export function App() {
   const isMusic = currentModule.id === 'music';
   const isFocus = currentModule.id === 'focus';
   const isHabits = currentModule.id === 'habits';
+  const isSettings = currentModule.id === 'settings';
   const showPlayerBar = isMusic || hasActiveTrack;
+
+  // Hydrate persisted appearance & custom themes once at app startup.
+  useEffect(() => {
+    if (!themeInitialized) {
+      void hydrateTheme();
+    }
+  }, [themeInitialized, hydrateTheme]);
 
   // Hydrate shared playback state once at app startup (always restored paused).
   useEffect(() => {
@@ -88,7 +100,7 @@ export function App() {
   const storageLabel = sqliteActive ? 'local SQLite' : 'in-memory preview';
 
   return (
-    <MotionConfig reducedMotion="user">
+    <MotionConfig reducedMotion={reduceMotion ? 'always' : 'user'}>
       <AppShell
         sidebar={<Sidebar />}
         header={<TopBar />}
@@ -97,7 +109,7 @@ export function App() {
           <>
             <span>
               Theme: <strong className="font-medium text-text-secondary capitalize">{mode}</strong>{' '}
-              · In-memory (Theme Studio in Phase 9)
+              · {sqliteActive ? 'Saved in SQLite' : 'In-memory preview'}
             </span>
             <span>
               {isDashboard
@@ -116,7 +128,9 @@ export function App() {
                             ? `Local-first · Single window · Focus (${storageLabel})`
                             : isHabits
                               ? `Local-first · Single window · Habits (${storageLabel})`
-                              : 'Local-first · Single window · Placeholder module'}
+                              : isSettings
+                                ? `Local-first · Single window · Settings (${storageLabel})`
+                                : 'Local-first · Single window · Placeholder module'}
             </span>
           </>
         }
@@ -167,6 +181,8 @@ export function App() {
                 <FocusView />
               ) : isHabits ? (
                 <HabitsView />
+              ) : isSettings ? (
+                <SettingsView />
               ) : (
                 <ModulePlaceholder module={currentModule} />
               )}

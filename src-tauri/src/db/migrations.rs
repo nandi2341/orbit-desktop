@@ -5,7 +5,7 @@ use std::collections::HashSet;
 use crate::error::{AppError, AppResult};
 use crate::validation::now_utc_iso;
 
-pub const LATEST_SCHEMA_VERSION: i64 = 11;
+pub const LATEST_SCHEMA_VERSION: i64 = 12;
 
 struct Migration {
     version: i64,
@@ -938,6 +938,52 @@ CREATE TABLE IF NOT EXISTS habit_logs (
 
 CREATE INDEX IF NOT EXISTS idx_habit_logs_log_date
     ON habit_logs (log_date);
+"#,
+    },
+    Migration {
+        version: 12,
+        name: "012_theme_studio_and_appearance",
+        sql: r#"
+CREATE TABLE IF NOT EXISTS custom_themes (
+    id TEXT PRIMARY KEY NOT NULL CHECK (length(trim(id)) > 0),
+    name TEXT NOT NULL CHECK (length(trim(name)) > 0),
+    base_mode TEXT NOT NULL CHECK (base_mode IN ('dark', 'light')),
+    base_preset_id TEXT NOT NULL CHECK (length(trim(base_preset_id)) > 0),
+    accent_color TEXT NOT NULL CHECK (length(trim(accent_color)) > 0),
+    token_overrides_json TEXT NOT NULL DEFAULT '{}',
+    created_at TEXT NOT NULL,
+    updated_at TEXT NOT NULL
+) STRICT;
+
+CREATE INDEX IF NOT EXISTS idx_custom_themes_updated_at
+    ON custom_themes (updated_at DESC, name COLLATE NOCASE ASC);
+
+CREATE TABLE app_settings_v12 (
+    id INTEGER PRIMARY KEY NOT NULL CHECK (id = 1),
+    theme_mode TEXT NOT NULL DEFAULT 'dark' CHECK (theme_mode IN ('dark', 'light', 'system')),
+    active_theme_id TEXT NOT NULL DEFAULT 'orbit-dark' CHECK (length(trim(active_theme_id)) > 0),
+    sidebar_collapsed INTEGER NOT NULL DEFAULT 0 CHECK (sidebar_collapsed IN (0, 1)),
+    reduced_motion_override INTEGER NULL CHECK (reduced_motion_override IS NULL OR reduced_motion_override IN (0, 1)),
+    focus_daily_goal_minutes INTEGER NOT NULL DEFAULT 240 CHECK (focus_daily_goal_minutes BETWEEN 15 AND 720),
+    accent_color_override TEXT NULL,
+    token_overrides_json TEXT NOT NULL DEFAULT '{}',
+    mountain_backdrop INTEGER NOT NULL DEFAULT 1 CHECK (mountain_backdrop IN (0, 1)),
+    reduce_transparency INTEGER NOT NULL DEFAULT 0 CHECK (reduce_transparency IN (0, 1)),
+    reduce_motion INTEGER NOT NULL DEFAULT 0 CHECK (reduce_motion IN (0, 1)),
+    updated_at TEXT NOT NULL
+) STRICT;
+
+INSERT INTO app_settings_v12 (
+    id, theme_mode, active_theme_id, sidebar_collapsed,
+    reduced_motion_override, focus_daily_goal_minutes, updated_at
+)
+SELECT
+    id, theme_mode, active_theme_id, sidebar_collapsed,
+    reduced_motion_override, focus_daily_goal_minutes, updated_at
+FROM app_settings;
+
+DROP TABLE app_settings;
+ALTER TABLE app_settings_v12 RENAME TO app_settings;
 "#,
     },
 ];

@@ -240,10 +240,16 @@ export type {
 } from './tasks.ts';
 
 export type {
+  AppearanceSettings,
+  AppearanceThemeMode,
+  CustomThemeRecord,
+  SaveCustomThemeInput,
   ThemeColorTokenKey,
   ThemeDefinition,
   ThemeMode,
+  ThemePresetId,
   ThemeTokenOverrides,
+  UpdateAppearanceSettingsInput,
 } from './theme.ts';
 
 export {

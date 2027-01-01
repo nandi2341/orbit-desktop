@@ -285,7 +285,7 @@ fn fresh_database_reaches_v7_with_strict_lyrics_table_and_indexes() {
     let dir = TempDbDir::new("fresh-v7");
     let db = Database::open_at(&dir.db_path()).expect("open fresh v7 db");
 
-    assert_eq!(migrations::LATEST_SCHEMA_VERSION, 11);
+    assert_eq!(migrations::LATEST_SCHEMA_VERSION, 12);
     assert_eq!(db.health().schema_version, Some(migrations::LATEST_SCHEMA_VERSION));
 
     db.with_conn(|conn| {
@@ -357,6 +357,8 @@ fn existing_v6_database_migrates_to_v7_with_backup_and_preserves_tracks_rowids_a
 
                 conn.execute_batch(
                     r#"
+                    DROP INDEX IF EXISTS idx_custom_themes_updated_at;
+                    DROP TABLE IF EXISTS custom_themes;
                     DROP INDEX IF EXISTS idx_habit_logs_log_date;
                     DROP TABLE IF EXISTS habit_logs;
                     DROP INDEX IF EXISTS idx_habits_sort;

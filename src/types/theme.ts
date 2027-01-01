@@ -1,7 +1,16 @@
 export type ThemeMode = 'dark' | 'light';
+export type AppearanceThemeMode = 'dark' | 'light' | 'system';
+
+export type ThemePresetId =
+  | 'orbit-dark'
+  | 'orbit-light'
+  | 'deep-space'
+  | 'aurora'
+  | 'sunset'
+  | 'monochrome';
 
 /**
- * Semantic CSS Custom Property names editable by the future Theme Studio (Phase 9).
+ * Semantic CSS Custom Property names editable by Theme Studio (Phase 9).
  * Every key maps 1:1 to a CSS variable defined in src/styles/themes.css.
  */
 export type ThemeColorTokenKey =
@@ -34,8 +43,7 @@ export type ThemeColorTokenKey =
 export type ThemeTokenOverrides = Partial<Record<ThemeColorTokenKey, string>>;
 
 /**
- * Canonical theme schema designed for future Theme Studio presets,
- * custom theme CRUD, SQLite persistence (Phase 5 backend/adapters ready; UI wiring pending Phase 9), and JSON import/export.
+ * Canonical theme schema used by legacy Phase 5 theme records.
  */
 export interface ThemeDefinition {
   id: string;
@@ -43,4 +51,45 @@ export interface ThemeDefinition {
   mode: ThemeMode;
   builtIn: boolean;
   tokens: ThemeTokenOverrides;
+}
+
+export interface AppearanceSettings {
+  themeMode: AppearanceThemeMode;
+  activeThemeId: string;
+  accentColorOverride: string | null;
+  tokenOverrides: ThemeTokenOverrides;
+  mountainBackdrop: boolean;
+  reduceTransparency: boolean;
+  reduceMotion: boolean;
+  updatedAt: string;
+}
+
+export interface UpdateAppearanceSettingsInput {
+  themeMode?: AppearanceThemeMode;
+  activeThemeId?: string;
+  accentColorOverride?: string | null;
+  tokenOverrides?: ThemeTokenOverrides;
+  mountainBackdrop?: boolean;
+  reduceTransparency?: boolean;
+  reduceMotion?: boolean;
+}
+
+export interface CustomThemeRecord {
+  id: string;
+  name: string;
+  baseMode: ThemeMode;
+  basePresetId: string;
+  accentColor: string;
+  tokenOverrides: ThemeTokenOverrides;
+  createdAt: string;
+  updatedAt: string;
+}
+
+export interface SaveCustomThemeInput {
+  id?: string | null;
+  name: string;
+  baseMode: ThemeMode;
+  basePresetId: string;
+  accentColor: string;
+  tokenOverrides: ThemeTokenOverrides;
 }
