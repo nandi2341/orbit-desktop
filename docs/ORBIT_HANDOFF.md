@@ -1,6 +1,6 @@
 # ORBIT — Technical Handoff
 
-> **Updated:** 2026-12-31 | **Branch:** `main...origin/main` | **HEAD:** `b8cc127` *(sebelum commit docs ini)*
+> **Updated:** 2027-01-01 | **Branch:** `main...origin/main` | **HEAD:** `12c7e49` *(sebelum commit docs ini)*
 > **Tagline:** Everything you need, within your orbit. — Local-first Windows 10 productivity desktop app.
 
 ---
@@ -21,23 +21,23 @@ ORBIT/
 ├─ src/                          # Frontend React + TypeScript
 │  ├─ app/                       # App.tsx, hash-synced routing (routes.ts)
 │  ├─ components/                # UI primitives & layout (AppShell, Sidebar, TopBar)
-│  ├─ features/                  # Module views: dashboard, orbit-bar, notes, tasks, calendar, music
+│  ├─ features/                  # Module views: dashboard, orbit-bar, notes, tasks, calendar, music, focus
 │  ├─ hooks/                     # useLyricsSync.ts, usePlaybackShortcuts.ts, usePointerReorder.ts, useVolumeSlider.ts
 │  ├─ services/                  # Typed IPC clients, ServiceRegistry, in-memory/ adapters
-│  ├─ stores/                    # Zustand stores (app, theme, notes, tasks, calendar, musicLibrary, playback, lyrics, youtube)
+│  ├─ stores/                    # Zustand stores (app, theme, notes, tasks, calendar, musicLibrary, playback, lyrics, youtube, focus)
 │  ├─ styles/                    # Global CSS Custom Properties (tokens.css, themes.css)
 │  ├─ types/                     # Shared TypeScript domain contracts
 │  └─ utils/                     # cn.ts, volumePrefs.ts
 ├─ src-tauri/src/                # Backend Rust + Native Services
 │  ├─ audio/                     # Audio actor, CPAL output, lock-free PCM ring buffer, decoder/resampler
-│  ├─ db/                        # Database manager, WAL/backup, migrations (v1..v9), domain repositories (incl. youtube.rs, listening_stats.rs)
+│  ├─ db/                        # Database manager, WAL/backup, migrations (v1..v10), domain repositories (incl. youtube.rs, listening_stats.rs, focus.rs)
 │  ├─ lyrics/                    # Models, plain/LRC/ELRC/TTML parsers, embedded/sidecar, HTTP/LRCLIB coordinator
 │  ├─ media/                     # Metadata & artwork extraction, LRU artwork cache (playlist-pinned), remote SSRF checks
 │  ├─ scanner/                   # Library scanner, content sniffing, duplicate detection, file watcher
 │  ├─ youtube/                   # InnerTube search/browse, yt-dlp resolver (WinGet auto-detect), Range/retry HTTP & stream cache
-│  └─ *_commands.rs              # Typed Tauri IPC command handlers (didaftarkan di lib.rs; incl. youtube_commands.rs, listening_stats_commands.rs)
-├─ src-tauri/tests/              # 13 suite integrasi Rust (82 tests)
-├─ tests/                        # 30 file Vitest (155 tests)
+│  └─ *_commands.rs              # Typed Tauri IPC command handlers (didaftarkan di lib.rs; incl. youtube_commands.rs, listening_stats_commands.rs, focus_commands.rs)
+├─ src-tauri/tests/              # 14 suite integrasi Rust (85 tests)
+├─ tests/                        # 31 file Vitest (161 tests)
 ├─ docs/                         # Arsitektur, database-schema, design-system, roadmap, ORBIT_HANDOFF.md
 └─ design/reference/             # Referensi visual .jpg per modul (01-dashboard..06-music)
 ```
@@ -60,7 +60,8 @@ ORBIT/
 | **YouTube Music Integration** | InnerTube + `yt-dlp` Spike, SQLite `v8`, Backend IPC & UI penuh | **Selesai (committed)** | `86492f0` → `6d5ce1e` → `083d194` (uji manual lulus; menunggu `git push`) |
 | **Listening Stats Gabungan** | SQLite `v9`, Event Tracking (`PlaybackCoordinator`), UI & Offline PNG Share Card | **Selesai (committed)** | `edccd58` → `f0a7c25` (uji manual lulus; menunggu `git push`) |
 | **Branding & Polish Update** | Logo Orbital Core, ikon desktop full-bleed & 6 kursor Progressive Orbit | **Selesai (committed)** | `3c141e3` (menunggu `git push`) |
-| **Phase 8** | Productivity Suite (Focus & Habits) | **Belum dimulai** | Membutuhkan referensi desain & otorisasi eksplisit |
+| **Phase 8 - Tahap 1 (Focus)** | Focus timer, SQLite `v10`, statistik & sinkronisasi Orbit Bar | **Selesai (committed)** | `12c7e49` (uji manual `npm run tauri dev` aman; menunggu `git push`) |
+| **Phase 8 - Tahap 2 (Habits)** | Habit Tracker & log harian | **Belum dimulai** | Langkah berikutnya (referensi di `07-focus-habits/`) |
 | **Phase 9** | Theme Studio | **Belum dimulai** | Backend `themes` table & IPC sudah siap dari Phase 5 |
 | **Phase 10–12** | Cursor Studio / Singularity, Windows Integration, Optimasi & Final QA | **Belum dimulai** | System Monitor (`#/system`) & Floating Widgets (`#/widgets`) masih placeholder |
 
@@ -110,6 +111,17 @@ ORBIT/
 - **Favicon & Ikon Desktop Full-Bleed:** `index.html` memakai `public/branding/orbit-core-icon.svg` sebagai favicon. Sumber ikon diperbarui ke squircle hampir full-bleed (`496×496`, rim `#475569` tegas, simbol Orbital Core diperbesar), di-render ke PNG transparan `1024×1024`, dan diregenerasi via `npx tauri icon`. Folder ikon mobile (`src-tauri/icons/android/`, `src-tauri/icons/ios/`) dihapus agar hanya menyisakan ikon desktop; `cargo clean -p orbit` dijalankan agar binary debug berikutnya langsung menanam `icon.ico` terbaru.
 - **Set 6 Kursor Progressive Orbit:** Aset SVG di `public/cursors/` (`orbit-default`, `orbit-link`, `orbit-button`, `orbit-loading`, `orbit-resize`, `orbit-text`) dipetakan di `src/styles/global.css` dengan hotspot presisi, tanpa hex hardcoded dan tanpa `backdrop-filter: blur()` baru. Override `@layer utilities` memastikan `.cursor-pointer` Tailwind tidak menimpa kursor tombol/tautan, `:disabled` / `[aria-disabled='true']` tetap `not-allowed`, drag handle dan `[draggable='true']` tetap `grab`/`grabbing`, serta elemen anak tombol/tautan mewarisi kursor parent (`cursor: inherit`).
 
+### Phase 8 Tahap 1: Modul Focus (`12c7e49`)
+- **Backend, SQLite `v10` & IPC (`src-tauri/src/db/focus.rs`, `focus_commands.rs`):**
+  - Migrasi non-destruktif `v9 -> v10` (`010_focus_sessions_and_goal`) dengan backup pre-migrasi otomatis: menambah tabel `STRICT` `focus_sessions` (`linked_task_id` memakai `ON DELETE SET NULL`, indeks `idx_focus_sessions_started_at` dan `idx_focus_sessions_ended_at`), serta kolom `focus_daily_goal_minutes` pada `app_settings` (default `240`, `CHECK 15..720`).
+  - IPC terdaftar di `lib.rs`: `record_focus_session`, `list_focus_sessions` (limit/offset + `LEFT JOIN tasks`), `delete_focus_session`, `get_focus_stats` (agregasi harian, 7 hari terakhir, perbandingan minggu sebelumnya, timezone lokal `tz_offset_minutes`), `get_focus_daily_goal`, dan `set_focus_daily_goal`.
+- **Global Focus Timer Store & Orbit Bar Sync (`src/stores/focusStore.ts`):**
+  - Berbasis timestamp nyata (`targetEndAtMs` dibanding `Date.now()`) agar countdown akurat lintas route maupun saat window di-minimize/di-throttle; tanpa `setInterval` saat idle.
+  - Mendukung state `ready`, `running`, `paused`, `completed`, preset `25/45/60` menit, durasi `Custom` (`5..180` menit), auto-record sesi `completed` saat `00:00`, dan sinkronisasi real-time ke `OrbitBarCompact`, `OrbitBarExpanded`, serta `OrbitBarView`.
+- **UI Modul Focus (`src/features/focus/`):**
+  - `FocusView` (route `#/focus`, grup `core`), `FocusTimerCard` (ring SVG 60 tick marks dengan token aksen biru-ungu / amber paused / hijau completed, `Session title`, dropdown `Linked task` untuk task aktif), `FocusMusicCard` (terhubung ke `usePlaybackStore` tanpa subscribe `positionMs`), `FocusStatsPanel` (`Today's progress` + `Edit goal`, `Weekly activity` 7 hari, `Recent sessions`), dan `FocusHistoryModal` (paginated, `Escape` + focus restore, hapus sesi).
+  - Kepatuhan visual: 0 warna hex hardcoded di komponen Focus baru, tanpa `backdrop-filter: blur()`.
+
 ### Recent Updates / Polish: Unified Search & Player UX (`b8cc127`)
 - **Unified Search, Filter Chips & `RECENT SEARCHES`:** Menghapus toggle `Local | YouTube Music` di samping input `MusicSearchBar`; menggabungkan pencarian paralel **Local Library** (debounce `150 ms`, prioritas atas) dan **YouTube Music** (debounce `400 ms`, langsung pada `Enter`) dengan guard *request ID* anti *race condition*, isolasi error + tombol **Retry** khusus seksi YouTube, filter sumber (`All` | `Local` | `YouTube Music`), filter chips kategori horizontal (`All`, `Songs`, `Albums`, `Artists`, `Genres`, `Playlists`), serta **`RECENT SEARCHES`** (maks 8 entri di `localStorage` `orbit.music.recentSearches`, tanpa migrasi SQLite). Klik track lokal/YouTube mengirim `source_id` kanonik yang benar ke `PlaybackCoordinator`.
 - **Pembersihan Label Status Playback:** Menghapus teks `Playing` / `Now Playing` / `Paused` / `Stopped` beserta separator `·` dari baris/kartu lagu (`TrackRow`, `MusicHomeView`, `MusicLibraryView`, `MusicPlaylistsView`, `MusicQueueView`, `MusicLyricsView`, `UnifiedSearchResults`) dan `PersistentPlayerBar`, dengan mempertahankan aksen aktif yang tenang, `aria-current`, dan status lewat tombol Play/Pause serta `aria-label`.
@@ -123,7 +135,7 @@ ORBIT/
 - **Single main window & iGPU-friendly:** Tanpa jendela WebView2 sekunder; token CSS semantik saja (`src/styles/`), tanpa warna hex hardcoded, **tanpa `backdrop-filter: blur()`**.
 - **Catatan `cn()`:** `src/utils/cn.ts` adalah string joiner ringan tanpa `tailwind-merge`. Untuk tombol toggle yang override warna aktif/background, gunakan `<button type="button">` native agar class `Button variant="ghost"` tidak menang di cascade Tailwind v4.
 - **Repository boundary:** UI mengakses backend lewat `ServiceRegistry` (`src/services/`) dengan adapter SQLite IPC dan `in-memory`.
-- **SQLite terkunci di `v9`:** WAL mode, `PRAGMA foreign_keys = ON` per koneksi, backup otomatis pre-migrasi ke `<app_data_dir>/backups/`, SQL 100% berparameter. Migrasi `v7 → v8` menambah `'youtube_music'`, mendeprecate `'spotify'`, menambah `music_external_tracks` & `music_youtube_settings` tanpa menyimpan URL `*.googlevideo.com` maupun path `stream_cache/`. Migrasi `v8 → v9` menambah `music_listening_events` (`ON DELETE SET NULL` + snapshot metadata agar statistik tahan hapus track, `CHECK` melarang URL stream). Path produksi: `%APPDATA%\com.orbit.desktop\orbit.db` (isolasi QA memakai Tauri CLI `--config` dengan `identifier` terpisah).
+- **SQLite terkunci di `v10`:** WAL mode, `PRAGMA foreign_keys = ON` per koneksi, backup otomatis pre-migrasi ke `<app_data_dir>/backups/`, SQL 100% berparameter. Migrasi `v7 → v8` menambah `'youtube_music'`, mendeprecate `'spotify'`, menambah `music_external_tracks` & `music_youtube_settings` tanpa menyimpan URL `*.googlevideo.com` maupun path `stream_cache/`. Migrasi `v8 → v9` menambah `music_listening_events` (`ON DELETE SET NULL` + snapshot metadata agar statistik tahan hapus track, `CHECK` melarang URL stream). Migrasi `v9 → v10` menambah tabel `STRICT` `focus_sessions` (`linked_task_id` `ON DELETE SET NULL`, indeks `started_at`/`ended_at`) serta `app_settings.focus_daily_goal_minutes` (default `240`). Path produksi: `%APPDATA%\com.orbit.desktop\orbit.db` (isolasi QA memakai Tauri CLI `--config` dengan `identifier` terpisah).
 - **Constraint `music_view_preferences` tidak diubah:** `'lyrics'` hanya di frontend `MusicViewKey`.
 - **Lyrics & Provider:** Presedensi lokal `user file > sidecar (.lrc/.ttml/.txt) > embedded read-only (lofty)`. Provider online `LRCLIB` aktif (cancellable `curl.exe`, HTTPS-only allowlist, `--resolve` DNS pinning, `Retry-After`) dengan auto-fetch 1×/track/sesi di `MusicLyricsView` + fallback manual saat gagal/offline; `LRC.red` *deferred*, `Spotify` digantikan oleh `YouTube Music`. Fallback wajib: `"Lagu instrumental atau lirik tidak tersedia."`
 
@@ -131,19 +143,20 @@ ORBIT/
 
 ## 4. Masalah Diketahui & TODO Terdekat
 
-### Status Tes Terakhir (Commit `b8cc127`)
+### Status Tes Terakhir (Commit `12c7e49`)
 - `git diff --check`: **PASS** (`0`)
 - `npm run typecheck`: **PASS** (`0` di `app`, `node`, `test`)
-- `$env:CI=''; npm test`: **PASS: 30/30 file, 155/155 tests** *(termasuk `tests/unifiedSearch.test.ts`: 14 tests, `tests/listeningStats.test.ts`: 8 tests & `tests/youtubeClient.test.ts`: 12 tests)*
-- `npm run build`: **PASS** (`3.87s`)
-- `cargo test --manifest-path src-tauri/Cargo.toml`: **PASS: 82/82 tests** *(terakhir dijalankan pada `edccd58`/`f0a7c25`, tidak ada perubahan kode Rust pada `3c141e3` maupun `b8cc127`; 13 suite integrasi, 0 failed, 0 warnings, 1 ignored live test)*
+- `$env:CI=''; npm test`: **PASS: 31/31 file, 161/161 tests** *(termasuk `tests/focus.test.ts`: 6 tests, `tests/unifiedSearch.test.ts`: 14 tests, `tests/listeningStats.test.ts`: 8 tests & `tests/youtubeClient.test.ts`: 12 tests)*
+- `npm run build`: **PASS** (`3.39s`)
+- `cargo test --manifest-path src-tauri/Cargo.toml`: **PASS: 85/85 tests** *(14 suite integrasi termasuk `focus_tests.rs`: 3 tests, 0 failed, 1 ignored live test)*
 
 ### TODO Terdekat
-1. **Manual QA akhir / regression sebelum rilis:**
-   - Integrasi YouTube Music (`86492f0`, `6d5ce1e`, `083d194`) dan Listening Stats + Share Card (`edccd58`, `f0a7c25`) sudah diuji manual di `npm run tauri dev`.
+1. **Phase 8 - Tahap 2 (Habits):** Lanjutkan implementasi Habit Tracker setelah arahan dan referensi `07-focus-habits/` dikonfirmasi.
+2. **Manual QA akhir / regression sebelum rilis:**
+   - Phase 8 Tahap 1 (Focus, `12c7e49`), YouTube Music (`86492f0`, `6d5ce1e`, `083d194`), dan Listening Stats + Share Card (`edccd58`, `f0a7c25`) sudah diuji manual di `npm run tauri dev`.
    - Selesaikan daftar deferred manual QA Phase 7 & Post-P7 bila ada sebelum rilis (Pointer Events DnD Queue & Playlist, 4 metode input Lyrics Editor, dark/light theme, `Escape` / focus restore / guard unsaved draft, persistensi lirik & volume/mute round-trip setelah restart).
-2. **Migrasi database produksi lokal:** `%APPDATA%\com.orbit.desktop\orbit.db` yang masih di `v6`/`v7`/`v8` akan membuat backup otomatis lalu migrasi aman ke `v9` pada peluncuran pertama build terbaru *(teruji idempotent di unit/integration test)*.
-3. **Push manual & sinkronisasi docs:** Jalankan `git push` secara manual setelah ditinjau. `docs/development-roadmap.md` masih menandai Phase 6–7 sebagai *Planned* (opsional diperbarui dalam commit docs terpisah).
+3. **Migrasi database produksi lokal:** `%APPDATA%\com.orbit.desktop\orbit.db` yang masih di `v6`/`v7`/`v8`/`v9` akan membuat backup otomatis lalu migrasi aman ke `v10` pada peluncuran pertama build terbaru *(teruji idempotent di unit/integration test)*.
+4. **Push manual & sinkronisasi docs:** Jalankan `git push` secara manual setelah ditinjau. `docs/development-roadmap.md` masih menandai Phase 6–7 sebagai *Planned* (opsional diperbarui dalam commit docs terpisah).
 
 ### Keterbatasan yang Diketahui
 - **Vitest `CI=1` quirk:** Di environment dengan `CI=1`, Vitest `5.1.2` gagal dengan `reading 'config'`. Selalu jalankan dengan `$env:CI=''; npm test` di PowerShell.
