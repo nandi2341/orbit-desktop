@@ -32,6 +32,7 @@ import { useNotesStore } from '../../../stores/notesStore.ts';
 import { useOrbitBarStore } from '../../../stores/orbitBarStore.ts';
 import { useVolumeSlider } from '../../../hooks/useVolumeSlider.ts';
 import { usePlaybackStore } from '../../../stores/playbackStore.ts';
+import { useSystemStore } from '../../../stores/systemStore.ts';
 import { useTasksStore } from '../../../stores/tasksStore.ts';
 import { useThemeStore } from '../../../stores/themeStore.ts';
 import { useYouTubeStore } from '../../../stores/youtubeStore.ts';
@@ -211,6 +212,8 @@ export function OrbitBarExpanded({
   const focusStatusMeta = getFocusStatusMeta(focusTimerState);
   const durationLabel = formatClockSeconds(focusRemainingSecs);
   const loadingYouTubeVideoId = useYouTubeStore((s) => s.loadingTrackVideoId);
+  const systemSnapshot = useSystemStore((s) => s.snapshot);
+  const systemDataSource = useSystemStore((s) => s.dataSource);
   const currentIsYouTube = isYouTubeTrackId(currentTrackId);
   const isStreamLoading = audioState === 'loading' || loadingYouTubeVideoId !== null;
   const hasTrack = Boolean(currentTrackId || currentTitle);
@@ -718,7 +721,13 @@ export function OrbitBarExpanded({
               className="inline-flex items-center gap-1.5 rounded-sm hover:text-text-primary focus-visible:outline-2 focus-visible:outline-focus-ring"
             >
               <Activity size={12} strokeWidth={1.85} className="shrink-0 text-ready" aria-hidden="true" />
-              <span>System status (sample)</span>
+              <span className="tabular-nums">
+                {systemSnapshot
+                  ? `CPU ${Math.round(systemSnapshot.cpu.usagePercent)}% · RAM ${Math.round(systemSnapshot.memory.usagePercent)}%${systemDataSource === 'sample' ? ' (Sample)' : ''}`
+                  : systemDataSource === 'sample'
+                    ? 'System status (Sample)'
+                    : 'System status (Live)'}
+              </span>
             </button>
           ) : null}
         </div>

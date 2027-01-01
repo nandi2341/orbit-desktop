@@ -33,9 +33,15 @@ export {
   type InMemoryOrbitBarAdapterOptions,
 } from './orbitBarAdapter.ts';
 export {
-  createDefaultAppSettings,
   createInMemorySettingsRepository,
+  createDefaultAppSettings,
 } from './settingsRepository.ts';
+export {
+  createInMemorySystemClient,
+  createSampleSystemSimulator,
+  type InMemorySystemAdapterOptions,
+  type SampleSystemSimulator,
+} from './systemAdapter.ts';
 export { createInMemoryTasksRepository } from './tasksRepository.ts';
 export {
   createDefaultAppearanceSettings,

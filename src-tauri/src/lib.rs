@@ -20,6 +20,8 @@ pub mod playback_models;
 pub mod playback_runtime;
 pub mod scanner;
 pub mod scanner_commands;
+pub mod system_commands;
+pub mod system_monitor;
 pub mod themes_commands;
 pub mod validation;
 pub mod youtube;
@@ -36,6 +38,7 @@ use crate::media::{validate_artwork_cache_key, MediaMetadataService, ARTWORK_PRO
 use crate::playback_coordinator::{PlaybackCoordinator, DEFAULT_SOURCE_ID};
 use crate::playback_runtime::PlaybackRuntime;
 use crate::scanner::{LibraryScannerService, LibraryWatcherService, StabilityConfig};
+use crate::system_monitor::SystemMonitorState;
 use crate::youtube::YouTubeMusicService;
 use crate::youtube_commands::YouTubeSearchState;
 
@@ -118,6 +121,7 @@ pub fn run() {
             app.manage(lyrics_coordinator);
             app.manage(youtube_service.clone());
             app.manage(YouTubeSearchState::default());
+            app.manage(Arc::new(SystemMonitorState::new()));
 
             // Recover any leftover 'queued'/'running' scan jobs and load persisted settings.
             let (watcher_enabled, active_source_id) = if let Ok(db) = db_state.database() {
@@ -363,6 +367,9 @@ pub fn run() {
             orbit_bar_commands::get_orbit_bar_settings,
             orbit_bar_commands::update_orbit_bar_settings,
             orbit_bar_commands::reset_orbit_bar_settings,
+            system_commands::get_system_snapshot,
+            system_commands::get_hardware_info,
+            system_commands::list_running_applications,
         ])
         .build(tauri::generate_context!())
         .expect("error while building ORBIT desktop application");

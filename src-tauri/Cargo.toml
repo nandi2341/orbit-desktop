@@ -29,6 +29,7 @@ notify-debouncer-full = { version = "0.8.0", default-features = false }
 sha2 = "0.11.3"
 walkdir = "2.5.1"
 roxmltree = { version = "0.21.3", default-features = false }
+sysinfo = { version = "0.40.5", default-features = false, features = ["system", "disk", "gpu"] }
 
 [profile.dev]
 debug = "line-tables-only"

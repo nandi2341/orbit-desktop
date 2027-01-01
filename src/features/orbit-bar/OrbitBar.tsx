@@ -5,6 +5,7 @@ import { useCalendarStore } from '../../stores/calendarStore.ts';
 import { useFocusStore } from '../../stores/focusStore.ts';
 import { useNotesStore } from '../../stores/notesStore.ts';
 import { useOrbitBarStore } from '../../stores/orbitBarStore.ts';
+import { useSystemStore } from '../../stores/systemStore.ts';
 import { useTasksStore } from '../../stores/tasksStore.ts';
 import {
   resolveEffectiveMode,
@@ -54,6 +55,11 @@ export function OrbitBar() {
   const resetFocus = useFocusStore((state) => state.reset);
 
   const config = useOrbitBarStore((state) => state.config);
+  const setSystemConsumerActive = useSystemStore((state) => state.setConsumerActive);
+  const systemModuleEnabled = useMemo(
+    () => config.modules.some((m) => m.id === 'system' && m.enabled),
+    [config.modules],
+  );
   const customThemes = useThemeStore((state) => state.customThemes);
   const appThemeMode = useThemeStore((state) => state.themeMode);
   const appReduceTransparency = useThemeStore((state) => state.reduceTransparency);
@@ -152,6 +158,14 @@ export function OrbitBar() {
   useEffect(() => {
     return () => clearHoverCloseTimer();
   }, [clearHoverCloseTimer]);
+
+  // Only poll lightweight system metrics for Orbit Bar when the System Status module is enabled.
+  useEffect(() => {
+    setSystemConsumerActive('orbit-bar', systemModuleEnabled);
+    return () => {
+      setSystemConsumerActive('orbit-bar', false);
+    };
+  }, [systemModuleEnabled, setSystemConsumerActive]);
 
   // Auto-collapse timer when configured.
   useEffect(() => {

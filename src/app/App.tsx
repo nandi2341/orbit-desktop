@@ -10,6 +10,7 @@ import { MusicView, PersistentPlayerBar } from '../features/music';
 import { NotesView } from '../features/notes';
 import { OrbitBarView } from '../features/orbit-bar';
 import { SettingsView } from '../features/settings';
+import { SystemView } from '../features/system';
 import { TasksView } from '../features/tasks';
 import { useHashRouterSync } from '../hooks/useHashRouterSync.ts';
 import { useMusicEventSync } from '../hooks/useMusicEventSync.ts';
@@ -54,6 +55,7 @@ export function App() {
   const isMusic = currentModule.id === 'music';
   const isFocus = currentModule.id === 'focus';
   const isHabits = currentModule.id === 'habits';
+  const isSystem = currentModule.id === 'system';
   const isSettings = currentModule.id === 'settings';
   const showPlayerBar = isMusic || hasActiveTrack;
 
@@ -138,9 +140,11 @@ export function App() {
                             ? `Local-first · Single window · Focus (${storageLabel})`
                             : isHabits
                               ? `Local-first · Single window · Habits (${storageLabel})`
-                              : isSettings
-                                ? `Local-first · Single window · Settings (${storageLabel})`
-                                : 'Local-first · Single window · Placeholder module'}
+                              : isSystem
+                                ? `Local-first · Single window · System (${storageLabel})`
+                                : isSettings
+                                  ? `Local-first · Single window · Settings (${storageLabel})`
+                                  : 'Local-first · Single window · Placeholder module'}
             </span>
           </>
         }
@@ -191,6 +195,8 @@ export function App() {
                 <FocusView />
               ) : isHabits ? (
                 <HabitsView />
+              ) : isSystem ? (
+                <SystemView />
               ) : isSettings ? (
                 <SettingsView />
               ) : (

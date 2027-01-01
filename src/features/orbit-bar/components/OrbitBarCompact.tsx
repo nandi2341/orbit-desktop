@@ -14,6 +14,7 @@ import { OrbitLogoMark } from '../../../components/ui/OrbitLogoMark.tsx';
 import { useCalendarStore } from '../../../stores/calendarStore.ts';
 import { useOrbitBarStore } from '../../../stores/orbitBarStore.ts';
 import { usePlaybackStore } from '../../../stores/playbackStore.ts';
+import { useSystemStore } from '../../../stores/systemStore.ts';
 import { useTasksStore } from '../../../stores/tasksStore.ts';
 import { useThemeStore } from '../../../stores/themeStore.ts';
 import { useYouTubeStore } from '../../../stores/youtubeStore.ts';
@@ -70,6 +71,8 @@ export const OrbitBarCompact = forwardRef<HTMLButtonElement, OrbitBarCompactProp
     const currentTitle = usePlaybackStore((s) => s.queue?.currentSnapshotTitle ?? null);
     const audioState = usePlaybackStore((s) => s.audio.state);
     const loadingYouTubeVideoId = useYouTubeStore((s) => s.loadingTrackVideoId);
+    const systemCpuPercent = useSystemStore((s) => s.snapshot?.cpu.usagePercent ?? null);
+    const systemDataSource = useSystemStore((s) => s.dataSource);
     const isPlaying = audioState === 'playing';
     const isStreamLoading = audioState === 'loading' || loadingYouTubeVideoId !== null;
     const deviceDisconnected = usePlaybackStore((s) => s.audio.deviceDisconnected);
@@ -308,7 +311,13 @@ export const OrbitBarCompact = forwardRef<HTMLButtonElement, OrbitBarCompactProp
               ) : null}
               <Activity size={13} strokeWidth={1.85} className="shrink-0 text-ready" aria-hidden="true" />
               {!isCompactItem ? (
-                <span className="text-text-secondary">Sample</span>
+                <span className="text-text-secondary">
+                  {systemCpuPercent !== null
+                    ? `${Math.round(systemCpuPercent)}%${systemDataSource === 'sample' ? ' Sample' : ''}`
+                    : systemDataSource === 'sample'
+                      ? 'Sample'
+                      : 'Live'}
+                </span>
               ) : null}
             </span>
           );
