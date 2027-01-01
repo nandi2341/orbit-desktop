@@ -285,7 +285,7 @@ fn fresh_database_reaches_v7_with_strict_lyrics_table_and_indexes() {
     let dir = TempDbDir::new("fresh-v7");
     let db = Database::open_at(&dir.db_path()).expect("open fresh v7 db");
 
-    assert_eq!(migrations::LATEST_SCHEMA_VERSION, 9);
+    assert_eq!(migrations::LATEST_SCHEMA_VERSION, 10);
     assert_eq!(db.health().schema_version, Some(migrations::LATEST_SCHEMA_VERSION));
 
     db.with_conn(|conn| {
@@ -357,6 +357,20 @@ fn existing_v6_database_migrates_to_v7_with_backup_and_preserves_tracks_rowids_a
 
                 conn.execute_batch(
                     r#"
+                    DROP INDEX IF EXISTS idx_focus_sessions_ended_at;
+                    DROP INDEX IF EXISTS idx_focus_sessions_started_at;
+                    DROP TABLE IF EXISTS focus_sessions;
+                    CREATE TABLE app_settings_prev (
+                        id INTEGER PRIMARY KEY NOT NULL CHECK (id = 1),
+                        theme_mode TEXT NOT NULL DEFAULT 'dark' CHECK (theme_mode IN ('dark', 'light')),
+                        active_theme_id TEXT NOT NULL DEFAULT 'orbit-dark' CHECK (length(trim(active_theme_id)) > 0),
+                        sidebar_collapsed INTEGER NOT NULL DEFAULT 0 CHECK (sidebar_collapsed IN (0, 1)),
+                        reduced_motion_override INTEGER NULL CHECK (reduced_motion_override IS NULL OR reduced_motion_override IN (0, 1)),
+                        updated_at TEXT NOT NULL
+                    ) STRICT;
+                    INSERT INTO app_settings_prev SELECT id, theme_mode, active_theme_id, sidebar_collapsed, reduced_motion_override, updated_at FROM app_settings;
+                    DROP TABLE app_settings;
+                    ALTER TABLE app_settings_prev RENAME TO app_settings;
                     DROP TABLE IF EXISTS music_track_lyrics;
                     DELETE FROM schema_migrations WHERE version >= 7;
                     PRAGMA user_version = 6;

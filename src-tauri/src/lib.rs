@@ -3,6 +3,7 @@ pub mod audio_commands;
 pub mod commands;
 pub mod db;
 pub mod error;
+pub mod focus_commands;
 pub mod listening_stats_commands;
 pub mod lyrics;
 pub mod lyrics_commands;
@@ -340,6 +341,12 @@ pub fn run() {
             youtube_commands::youtube_add_to_playlist,
             listening_stats_commands::music_get_listening_stats_summary,
             listening_stats_commands::music_get_listening_stats,
+            focus_commands::record_focus_session,
+            focus_commands::list_focus_sessions,
+            focus_commands::delete_focus_session,
+            focus_commands::get_focus_stats,
+            focus_commands::get_focus_daily_goal,
+            focus_commands::set_focus_daily_goal,
         ])
         .build(tauri::generate_context!())
         .expect("error while building ORBIT desktop application");

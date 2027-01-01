@@ -3,13 +3,14 @@ import { ChevronDown, Loader2, Music, Timer } from 'lucide-react';
 import { OrbitLogoMark } from '../../../components/ui/OrbitLogoMark.tsx';
 import { usePlaybackStore } from '../../../stores/playbackStore.ts';
 import { useYouTubeStore } from '../../../stores/youtubeStore.ts';
+import type { FocusTimerState } from '../../../types/index.ts';
 import { cn } from '../../../utils/cn.ts';
-import { formatPresetDuration, type OrbitBarFocusPreset } from '../orbitBarHelpers.ts';
+import { formatClockSeconds, getFocusStatusMeta } from '../../focus/focusHelpers.ts';
 
 export interface OrbitBarCompactProps {
   expanded: boolean;
-  focusPreset: OrbitBarFocusPreset;
-  focusPreviewRunning: boolean;
+  focusTimerState: FocusTimerState;
+  focusRemainingSecs: number;
   onToggle: () => void;
   panelId?: string;
   className?: string;
@@ -17,15 +18,16 @@ export interface OrbitBarCompactProps {
 
 /**
  * Compact Orbit Bar pill aligned with `design/reference/02-orbit-bar/orbit-bar-compact.jpg`.
- * Displays ORBIT brand mark, focus readiness status, preset duration, and expand chevron.
+ * Displays ORBIT brand mark, live focus status, remaining countdown, and expand chevron.
  */
 export const OrbitBarCompact = forwardRef<HTMLButtonElement, OrbitBarCompactProps>(
   function OrbitBarCompact(
-    { expanded, focusPreset, focusPreviewRunning, onToggle, panelId, className },
+    { expanded, focusTimerState, focusRemainingSecs, onToggle, panelId, className },
     ref,
   ) {
-    const statusLabel = focusPreviewRunning ? 'Preview' : 'Ready';
-    const durationLabel = formatPresetDuration(focusPreset);
+    const statusMeta = getFocusStatusMeta(focusTimerState);
+    const statusLabel = statusMeta.label;
+    const durationLabel = formatClockSeconds(focusRemainingSecs);
     // Narrow selectors omit `positionMs` so 4 Hz audio ticks never re-render the pill.
     const currentTitle = usePlaybackStore((s) => s.queue?.currentSnapshotTitle ?? null);
     const audioState = usePlaybackStore((s) => s.audio.state);
@@ -59,17 +61,29 @@ export const OrbitBarCompact = forwardRef<HTMLButtonElement, OrbitBarCompactProp
             aria-hidden="true"
             className={cn(
               'h-1.5 w-1.5 shrink-0 rounded-pill',
-              focusPreviewRunning ? 'bg-ready' : 'bg-text-muted',
+              statusMeta.dotClass,
             )}
           />
-          <span className="font-semibold text-text-primary whitespace-nowrap">{statusLabel}</span>
+          <span
+            className={cn(
+              'font-semibold whitespace-nowrap',
+              focusTimerState === 'paused' ? 'text-warning' : 'text-text-primary',
+            )}
+          >
+            {statusLabel}
+          </span>
         </span>
 
         <span aria-hidden="true" className="h-3.5 w-px shrink-0 bg-border-subtle" />
 
         <span className="flex items-center gap-1.5 tabular-nums">
           <Timer size={13} strokeWidth={1.85} className="shrink-0 text-text-muted" aria-hidden="true" />
-          <span className="font-semibold text-accent-secondary whitespace-nowrap">
+          <span
+            className={cn(
+              'font-semibold whitespace-nowrap',
+              focusTimerState === 'paused' ? 'text-warning' : 'text-accent-secondary',
+            )}
+          >
             {durationLabel}
           </span>
         </span>

@@ -14,6 +14,11 @@ export {
   type LyricsSearchState,
   type LyricsState,
 } from './lyricsStore.ts';
+export {
+  stopFocusTimerTicker,
+  useFocusStore,
+  type FocusStoreState,
+} from './focusStore.ts';
 export { useAppStore } from './appStore.ts';
 export {
   useCalendarStore,

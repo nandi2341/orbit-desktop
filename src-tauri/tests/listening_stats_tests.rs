@@ -282,6 +282,20 @@ fn v8_upgrades_to_v9_with_backup_strict_schema_indexes_and_idempotency() {
                 // Simulate a v8 database before reopening.
                 conn.execute_batch(
                     r#"
+                    DROP INDEX IF EXISTS idx_focus_sessions_ended_at;
+                    DROP INDEX IF EXISTS idx_focus_sessions_started_at;
+                    DROP TABLE IF EXISTS focus_sessions;
+                    CREATE TABLE app_settings_prev (
+                        id INTEGER PRIMARY KEY NOT NULL CHECK (id = 1),
+                        theme_mode TEXT NOT NULL DEFAULT 'dark' CHECK (theme_mode IN ('dark', 'light')),
+                        active_theme_id TEXT NOT NULL DEFAULT 'orbit-dark' CHECK (length(trim(active_theme_id)) > 0),
+                        sidebar_collapsed INTEGER NOT NULL DEFAULT 0 CHECK (sidebar_collapsed IN (0, 1)),
+                        reduced_motion_override INTEGER NULL CHECK (reduced_motion_override IS NULL OR reduced_motion_override IN (0, 1)),
+                        updated_at TEXT NOT NULL
+                    ) STRICT;
+                    INSERT INTO app_settings_prev SELECT id, theme_mode, active_theme_id, sidebar_collapsed, reduced_motion_override, updated_at FROM app_settings;
+                    DROP TABLE app_settings;
+                    ALTER TABLE app_settings_prev RENAME TO app_settings;
                     DROP INDEX IF EXISTS idx_music_listening_events_source_started_at;
                     DROP INDEX IF EXISTS idx_music_listening_events_started_at;
                     DROP TABLE IF EXISTS music_listening_events;
@@ -297,9 +311,9 @@ fn v8_upgrades_to_v9_with_backup_strict_schema_indexes_and_idempotency() {
         tid
     };
 
-    let upgraded = Database::open_at(&db_path).expect("upgrade v8 -> v9");
-    assert_eq!(migrations::LATEST_SCHEMA_VERSION, 9);
-    assert_eq!(upgraded.health().schema_version, Some(9));
+    let upgraded = Database::open_at(&db_path).expect("upgrade v8 -> v10");
+    assert_eq!(migrations::LATEST_SCHEMA_VERSION, 10);
+    assert_eq!(upgraded.health().schema_version, Some(10));
 
     let backups: Vec<String> = fs::read_dir(dir.path.join("backups"))
         .unwrap()
@@ -308,8 +322,8 @@ fn v8_upgrades_to_v9_with_backup_strict_schema_indexes_and_idempotency() {
     assert!(
         backups
             .iter()
-            .any(|name| name.starts_with("orbit-pre-migration-v8-to-v9-")),
-        "expected v8->v9 backup, got {backups:?}"
+            .any(|name| name.starts_with("orbit-pre-migration-v8-to-v10-")),
+        "expected v8->v10 backup, got {backups:?}"
     );
 
     upgraded
@@ -390,7 +404,7 @@ fn v8_upgrades_to_v9_with_backup_strict_schema_indexes_and_idempotency() {
 
             // Idempotent re-run of migrations.
             let v = migrations::run_migrations(conn)?;
-            assert_eq!(v, 9);
+            assert_eq!(v, 10);
             Ok(())
         })
         .unwrap();

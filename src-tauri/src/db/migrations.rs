@@ -5,7 +5,7 @@ use std::collections::HashSet;
 use crate::error::{AppError, AppResult};
 use crate::validation::now_utc_iso;
 
-pub const LATEST_SCHEMA_VERSION: i64 = 9;
+pub const LATEST_SCHEMA_VERSION: i64 = 10;
 
 struct Migration {
     version: i64,
@@ -881,6 +881,32 @@ CREATE INDEX IF NOT EXISTS idx_music_listening_events_started_at
     ON music_listening_events (started_at);
 CREATE INDEX IF NOT EXISTS idx_music_listening_events_source_started_at
     ON music_listening_events (source_id, started_at);
+"#,
+    },
+    Migration {
+        version: 10,
+        name: "010_focus_sessions_and_goal",
+        sql: r#"
+CREATE TABLE IF NOT EXISTS focus_sessions (
+    id TEXT PRIMARY KEY NOT NULL CHECK (length(trim(id)) > 0),
+    title TEXT NOT NULL CHECK (length(trim(title)) > 0),
+    planned_duration_secs INTEGER NOT NULL CHECK (planned_duration_secs > 0),
+    elapsed_secs INTEGER NOT NULL CHECK (elapsed_secs >= 0),
+    status TEXT NOT NULL CHECK (status IN ('completed', 'cancelled')),
+    linked_task_id TEXT NULL REFERENCES tasks(id) ON DELETE SET NULL,
+    started_at TEXT NOT NULL,
+    ended_at TEXT NOT NULL,
+    CHECK (ended_at >= started_at)
+) STRICT;
+
+CREATE INDEX IF NOT EXISTS idx_focus_sessions_started_at
+    ON focus_sessions (started_at DESC);
+CREATE INDEX IF NOT EXISTS idx_focus_sessions_ended_at
+    ON focus_sessions (ended_at DESC);
+
+ALTER TABLE app_settings
+    ADD COLUMN focus_daily_goal_minutes INTEGER NOT NULL DEFAULT 240
+    CHECK (focus_daily_goal_minutes BETWEEN 15 AND 720);
 "#,
     },
 ];

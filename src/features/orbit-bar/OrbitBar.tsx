@@ -2,6 +2,7 @@ import { useEffect, useId, useRef, useState } from 'react';
 import { AnimatePresence, motion } from 'motion/react';
 import { useAppStore } from '../../stores/appStore.ts';
 import { useCalendarStore } from '../../stores/calendarStore.ts';
+import { useFocusStore } from '../../stores/focusStore.ts';
 import { useNotesStore } from '../../stores/notesStore.ts';
 import { useTasksStore } from '../../stores/tasksStore.ts';
 import type { OrbitRouteId } from '../../types/app.ts';
@@ -13,8 +14,6 @@ import { OrbitBarExpanded } from './components/OrbitBarExpanded.tsx';
 import {
   isEditableEventTarget,
   isOrbitBarToggleShortcut,
-  ORBIT_BAR_DEFAULT_PRESET,
-  type OrbitBarFocusPreset,
 } from './orbitBarHelpers.ts';
 
 const POPOVER_TRANSITION = {
@@ -35,9 +34,16 @@ export function OrbitBar() {
   const loadTasks = useTasksStore((state) => state.load);
   const loadNotes = useNotesStore((state) => state.load);
   const loadCalendar = useCalendarStore((state) => state.load);
+  const timerState = useFocusStore((state) => state.timerState);
+  const remainingSecs = useFocusStore((state) => state.remainingSecs);
+  const presetMinutes = useFocusStore((state) => state.presetMinutes);
+  const isCustomDuration = useFocusStore((state) => state.isCustomDuration);
+  const selectPreset = useFocusStore((state) => state.selectPreset);
+  const startFocus = useFocusStore((state) => state.start);
+  const pauseFocus = useFocusStore((state) => state.pause);
+  const resumeFocus = useFocusStore((state) => state.resume);
+  const resetFocus = useFocusStore((state) => state.reset);
 
-  const [focusPreset, setFocusPreset] = useState<OrbitBarFocusPreset>(ORBIT_BAR_DEFAULT_PRESET);
-  const [focusPreviewRunning, setFocusPreviewRunning] = useState(false);
   const [openedAt, setOpenedAt] = useState<Date>(() => new Date());
 
   const containerRef = useRef<HTMLDivElement>(null);
@@ -113,13 +119,23 @@ export function OrbitBar() {
     setOrbitBarExpanded(false);
   }
 
+  function handleToggleFocus() {
+    if (timerState === 'running') {
+      pauseFocus();
+    } else if (timerState === 'paused') {
+      resumeFocus();
+    } else {
+      startFocus();
+    }
+  }
+
   return (
     <div ref={containerRef} className="relative flex shrink-0 items-center justify-center">
       <OrbitBarCompact
         ref={triggerRef}
         expanded={expanded}
-        focusPreset={focusPreset}
-        focusPreviewRunning={focusPreviewRunning}
+        focusTimerState={timerState}
+        focusRemainingSecs={remainingSecs}
         onToggle={toggleOrbitBar}
         panelId={panelId}
       />
@@ -137,14 +153,13 @@ export function OrbitBar() {
             <OrbitBarExpanded
               panelId={panelId}
               now={openedAt}
-              focusPreset={focusPreset}
-              focusPreviewRunning={focusPreviewRunning}
-              onSelectPreset={setFocusPreset}
-              onToggleFocusPreview={() => setFocusPreviewRunning((prev) => !prev)}
-              onResetFocusPreview={() => {
-                setFocusPreviewRunning(false);
-                setFocusPreset(ORBIT_BAR_DEFAULT_PRESET);
-              }}
+              focusPreset={presetMinutes}
+              focusIsCustom={isCustomDuration}
+              focusTimerState={timerState}
+              focusRemainingSecs={remainingSecs}
+              onSelectPreset={selectPreset}
+              onToggleFocus={handleToggleFocus}
+              onResetFocus={resetFocus}
               onNavigate={handleNavigate}
               onCollapse={() => {
                 setOrbitBarExpanded(false);

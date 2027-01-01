@@ -4,6 +4,7 @@ import { AnimatePresence, MotionConfig, motion } from 'motion/react';
 import { AppShell, ModulePlaceholder, Sidebar, TopBar } from '../components/layout';
 import { CalendarView } from '../features/calendar';
 import { DashboardView } from '../features/dashboard';
+import { FocusView } from '../features/focus';
 import { MusicView, PersistentPlayerBar } from '../features/music';
 import { NotesView } from '../features/notes';
 import { OrbitBarView } from '../features/orbit-bar';
@@ -43,6 +44,7 @@ export function App() {
   const isTasks = currentModule.id === 'tasks';
   const isCalendar = currentModule.id === 'calendar';
   const isMusic = currentModule.id === 'music';
+  const isFocus = currentModule.id === 'focus';
   const showPlayerBar = isMusic || hasActiveTrack;
 
   // Hydrate shared playback state once at app startup (always restored paused).
@@ -108,7 +110,9 @@ export function App() {
                         ? `Local-first · Single window · Calendar (${storageLabel})`
                         : isMusic
                           ? `Local-first · Single window · Music (${storageLabel})`
-                          : 'Local-first · Single window · Placeholder module'}
+                          : isFocus
+                            ? `Local-first · Single window · Focus (${storageLabel})`
+                            : 'Local-first · Single window · Placeholder module'}
             </span>
           </>
         }
@@ -155,6 +159,8 @@ export function App() {
                 <CalendarView />
               ) : isMusic ? (
                 <MusicView />
+              ) : isFocus ? (
+                <FocusView />
               ) : (
                 <ModulePlaceholder module={currentModule} />
               )}

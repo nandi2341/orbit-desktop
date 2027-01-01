@@ -77,10 +77,12 @@ export const ORBIT_ROUTES: readonly OrbitModuleMeta[] = [
     id: 'focus',
     name: 'Focus',
     path: '#/focus',
-    status: 'planned',
-    group: 'planned',
+    status: 'prototype',
+    group: 'core',
     phase: 'Phase 8',
     description: 'Focus session workspace and timers reflected across Dashboard and Orbit Bar.',
+    referenceNote:
+      'design/reference/07-focus-habits/fokus.jpg, design/reference/07-focus-habits/fokus-paused.jpg',
   },
   {
     id: 'system',

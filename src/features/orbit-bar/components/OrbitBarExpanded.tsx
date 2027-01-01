@@ -28,15 +28,15 @@ import { usePlaybackStore } from '../../../stores/playbackStore.ts';
 import { useTasksStore } from '../../../stores/tasksStore.ts';
 import { useYouTubeStore } from '../../../stores/youtubeStore.ts';
 import type { OrbitRouteId } from '../../../types/app.ts';
-import { isYouTubeTrackId, type TaskPriority } from '../../../types/index.ts';
+import { isYouTubeTrackId, type FocusTimerState, type TaskPriority } from '../../../types/index.ts';
 import { cn } from '../../../utils/cn.ts';
+import { formatClockSeconds, getFocusStatusMeta } from '../../focus/focusHelpers.ts';
 import { formatPlaybackStateLabel, MusicArtwork } from '../../music/index.ts';
 import { computeTaskSummary } from '../../tasks/tasksHelpers.ts';
 import {
   clampVolumePercent,
   formatOrbitBarDate,
   formatOrbitBarTime,
-  formatPresetDuration,
   ORBIT_BAR_FOCUS_PRESETS,
   type OrbitBarFocusPreset,
 } from '../orbitBarHelpers.ts';
@@ -45,10 +45,12 @@ export interface OrbitBarExpandedProps {
   panelId?: string;
   now: Date;
   focusPreset: OrbitBarFocusPreset;
-  focusPreviewRunning: boolean;
+  focusIsCustom?: boolean;
+  focusTimerState: FocusTimerState;
+  focusRemainingSecs: number;
   onSelectPreset: (preset: OrbitBarFocusPreset) => void;
-  onToggleFocusPreview: () => void;
-  onResetFocusPreview: () => void;
+  onToggleFocus: () => void;
+  onResetFocus: () => void;
   onNavigate: (route: OrbitRouteId) => void;
   onCollapse: () => void;
   className?: string;
@@ -93,16 +95,18 @@ function buildTodayDefaultDueIso(referenceDate: Date): string {
  * Task completion meter and quick-capture actions connect directly to `useTasksStore`
  * and `useNotesStore`. Music controls connect directly to shared `usePlaybackStore`
  * (no `positionMs` subscription so high-frequency ticks never re-render the panel).
- * Focus timer remains a UI preview with zero background timers.
+ * Focus timer connects directly to the shared global `useFocusStore`.
  */
 export function OrbitBarExpanded({
   panelId,
   now,
   focusPreset,
-  focusPreviewRunning,
+  focusIsCustom = false,
+  focusTimerState,
+  focusRemainingSecs,
   onSelectPreset,
-  onToggleFocusPreview,
-  onResetFocusPreview,
+  onToggleFocus,
+  onResetFocus,
   onNavigate,
   onCollapse,
   className,
@@ -140,7 +144,8 @@ export function OrbitBarExpanded({
   const taskSummary = useMemo(() => computeTaskSummary(tasks), [tasks]);
   const timeLabel = formatOrbitBarTime(now);
   const dateLabel = formatOrbitBarDate(now);
-  const durationLabel = formatPresetDuration(focusPreset);
+  const focusStatusMeta = getFocusStatusMeta(focusTimerState);
+  const durationLabel = formatClockSeconds(focusRemainingSecs);
   const loadingYouTubeVideoId = useYouTubeStore((s) => s.loadingTrackVideoId);
   const currentIsYouTube = isYouTubeTrackId(currentTrackId);
   const isStreamLoading = audioState === 'loading' || loadingYouTubeVideoId !== null;
@@ -264,7 +269,7 @@ export function OrbitBarExpanded({
 
       {/* Middle 2-column panels: Focus & Music */}
       <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
-        {/* Focus preview card */}
+        {/* Focus timer card synchronized with global focusStore */}
         <div className="flex min-w-0 flex-col gap-3 rounded-lg border border-border-subtle bg-bg/60 p-3">
           <div className="flex items-center justify-between gap-2">
             <button
@@ -276,7 +281,10 @@ export function OrbitBarExpanded({
               <Timer
                 size={14}
                 strokeWidth={1.85}
-                className="shrink-0 text-accent-secondary"
+                className={cn(
+                  'shrink-0',
+                  focusTimerState === 'paused' ? 'text-warning' : 'text-accent-secondary',
+                )}
                 aria-hidden="true"
               />
               <span className="truncate text-xs font-semibold text-text-primary">Focus</span>
@@ -286,14 +294,21 @@ export function OrbitBarExpanded({
                 aria-hidden="true"
                 className={cn(
                   'h-1.5 w-1.5 rounded-pill',
-                  focusPreviewRunning ? 'bg-ready' : 'bg-text-muted',
+                  focusStatusMeta.dotClass,
                 )}
               />
-              <span>{focusPreviewRunning ? 'Preview' : 'Ready'}</span>
+              <span className={focusTimerState === 'paused' ? 'text-warning' : undefined}>
+                {focusStatusMeta.label}
+              </span>
             </span>
           </div>
 
-          <div className="py-0.5 text-center text-[32px] leading-none font-bold tracking-[-0.03em] text-text-primary tabular-nums">
+          <div
+            className={cn(
+              'py-0.5 text-center text-[32px] leading-none font-bold tracking-[-0.03em] tabular-nums',
+              focusTimerState === 'paused' ? 'text-warning' : 'text-text-primary',
+            )}
+          >
             {durationLabel}
           </div>
 
@@ -303,7 +318,7 @@ export function OrbitBarExpanded({
             className="grid grid-cols-3 gap-1 rounded-md border border-border-subtle bg-surface p-0.5"
           >
             {ORBIT_BAR_FOCUS_PRESETS.map((preset) => {
-              const isSelected = preset === focusPreset;
+              const isSelected = !focusIsCustom && preset === focusPreset;
               return (
                 <button
                   key={preset}
@@ -327,14 +342,19 @@ export function OrbitBarExpanded({
             <Button
               variant="primary"
               size="sm"
-              onClick={onToggleFocusPreview}
-              aria-pressed={focusPreviewRunning}
+              onClick={onToggleFocus}
+              aria-pressed={focusTimerState === 'running'}
               className="h-8 flex-1"
             >
-              {focusPreviewRunning ? (
+              {focusTimerState === 'running' ? (
                 <>
                   <Pause size={13} strokeWidth={2.2} aria-hidden="true" />
                   <span>Pause</span>
+                </>
+              ) : focusTimerState === 'paused' ? (
+                <>
+                  <Play size={13} strokeWidth={2.2} aria-hidden="true" />
+                  <span>Resume</span>
                 </>
               ) : (
                 <>
@@ -348,9 +368,9 @@ export function OrbitBarExpanded({
               variant="secondary"
               size="sm"
               iconOnly
-              onClick={onResetFocusPreview}
-              aria-label="Reset focus preview"
-              title="Reset focus preview"
+              onClick={onResetFocus}
+              aria-label="Reset focus timer"
+              title="Reset focus timer"
               className="h-8 w-8"
             >
               <RotateCcw size={13} strokeWidth={2} aria-hidden="true" />
@@ -657,7 +677,7 @@ export function OrbitBarExpanded({
 
       <div className="flex items-center justify-between gap-2 text-[10px] text-text-muted">
         <span>
-          {isSqlitePersistence() ? 'Local SQLite' : 'In-memory preview'} · Focus is UI preview
+          {isSqlitePersistence() ? 'Local SQLite' : 'In-memory preview'} · Live Focus &amp; Music sync
         </span>
         <span className="hidden sm:inline">Ctrl+K / Esc</span>
       </div>

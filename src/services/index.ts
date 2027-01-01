@@ -6,6 +6,11 @@ export {
   type MusicUnsubscribe,
 } from './musicEvents.ts';
 
+export { createFocusClient, type FocusClient } from './focusClient.ts';
+export {
+  createInMemoryFocusClient,
+  type InMemoryFocusAdapterOptions,
+} from './in-memory/focusAdapter.ts';
 export { createLyricsClient, type LyricsClient } from './lyricsClient.ts';
 export {
   createListeningStatsClient,

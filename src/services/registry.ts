@@ -1,9 +1,11 @@
 import type { ThemeDefinition } from '../types/index.ts';
 import { createAudioEngineClient, type AudioEngineClient } from './audioClient.ts';
 import { createLyricsClient, type LyricsClient } from './lyricsClient.ts';
+import { createFocusClient, type FocusClient } from './focusClient.ts';
 import {
   createInMemoryAudioClient,
   createInMemoryCalendarRepository,
+  createInMemoryFocusClient,
   createInMemoryListeningStatsClient,
   createInMemoryLyricsClient,
   createInMemoryMediaClient,
@@ -72,6 +74,7 @@ export interface ServiceRegistry {
   readonly lyrics: LyricsClient;
   readonly youtube: YouTubeClient;
   readonly listeningStats: ListeningStatsClient;
+  readonly focus: FocusClient;
   readonly musicEvents: MusicEventBus;
   readonly settings: SettingsRepository;
   readonly themes: ThemesRepository;
@@ -95,6 +98,7 @@ export function createInMemoryServiceRegistry(
   const lyrics = createInMemoryLyricsClient(adapterOptions.now);
   const youtube = createInMemoryYouTubeClient({ clock: adapterOptions.now });
   const listeningStats = createInMemoryListeningStatsClient({ now: adapterOptions.now });
+  const focus = createInMemoryFocusClient({ now: adapterOptions.now });
   return {
     persistenceMode: 'memory',
     notes: createInMemoryNotesRepository(adapterOptions),
@@ -108,6 +112,7 @@ export function createInMemoryServiceRegistry(
     lyrics,
     youtube,
     listeningStats,
+    focus,
     musicEvents,
     settings: createInMemorySettingsRepository(adapterOptions),
     themes: createInMemoryThemesRepository(initialThemes),
@@ -130,6 +135,7 @@ export function createSqliteServiceRegistry(
     lyrics: createLyricsClient(invoker),
     youtube: createYouTubeClient(invoker),
     listeningStats: createListeningStatsClient(invoker),
+    focus: createFocusClient(invoker),
     musicEvents: createTauriMusicEventBus(),
     settings: createSqliteSettingsRepository(invoker),
     themes: createSqliteThemesRepository(invoker),

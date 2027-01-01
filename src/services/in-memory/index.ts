@@ -1,5 +1,9 @@
 export { createInMemoryCalendarRepository } from './calendarRepository.ts';
 export {
+  createInMemoryFocusClient,
+  type InMemoryFocusAdapterOptions,
+} from './focusAdapter.ts';
+export {
   createSequentialIdGenerator,
   defaultClock,
   type Clock,

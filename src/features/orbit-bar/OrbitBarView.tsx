@@ -2,17 +2,14 @@ import { useState } from 'react';
 import { Command, Keyboard, Layers } from 'lucide-react';
 import { Badge, Card } from '../../components/ui/index.ts';
 import { useAppStore } from '../../stores/appStore.ts';
+import { useFocusStore } from '../../stores/focusStore.ts';
 import { OrbitBarCompact } from './components/OrbitBarCompact.tsx';
 import { OrbitBarExpanded } from './components/OrbitBarExpanded.tsx';
-import {
-  ORBIT_BAR_DEFAULT_PRESET,
-  type OrbitBarFocusPreset,
-} from './orbitBarHelpers.ts';
 
 /**
  * Dedicated preview workspace for the existing `#/orbit-bar` route.
  * Displays both Compact and Expanded states inline inside the single main window
- * alongside honest notes on shortcuts, scope, and preview-only controls.
+ * alongside honest notes on shortcuts, scope, and live Focus/Music sync.
  */
 export function OrbitBarView() {
   const navigate = useAppStore((state) => state.navigate);
@@ -20,9 +17,27 @@ export function OrbitBarView() {
   const setOrbitBarExpanded = useAppStore((state) => state.setOrbitBarExpanded);
   const orbitBarExpanded = useAppStore((state) => state.orbitBarExpanded);
 
-  const [focusPreset, setFocusPreset] = useState<OrbitBarFocusPreset>(ORBIT_BAR_DEFAULT_PRESET);
-  const [focusPreviewRunning, setFocusPreviewRunning] = useState(false);
+  const timerState = useFocusStore((state) => state.timerState);
+  const remainingSecs = useFocusStore((state) => state.remainingSecs);
+  const presetMinutes = useFocusStore((state) => state.presetMinutes);
+  const isCustomDuration = useFocusStore((state) => state.isCustomDuration);
+  const selectPreset = useFocusStore((state) => state.selectPreset);
+  const startFocus = useFocusStore((state) => state.start);
+  const pauseFocus = useFocusStore((state) => state.pause);
+  const resumeFocus = useFocusStore((state) => state.resume);
+  const resetFocus = useFocusStore((state) => state.reset);
+
   const [previewDate] = useState<Date>(() => new Date());
+
+  function handleToggleFocus() {
+    if (timerState === 'running') {
+      pauseFocus();
+    } else if (timerState === 'paused') {
+      resumeFocus();
+    } else {
+      startFocus();
+    }
+  }
 
   return (
     <div className="my-auto flex w-full max-w-[var(--shell-max-width)] min-w-0 flex-col gap-4">
@@ -56,8 +71,8 @@ export function OrbitBarView() {
           <div className="flex items-center justify-center rounded-lg border border-border-subtle bg-bg py-8">
             <OrbitBarCompact
               expanded={orbitBarExpanded}
-              focusPreset={focusPreset}
-              focusPreviewRunning={focusPreviewRunning}
+              focusTimerState={timerState}
+              focusRemainingSecs={remainingSecs}
               onToggle={toggleOrbitBar}
             />
           </div>
@@ -78,20 +93,19 @@ export function OrbitBarView() {
         <Card variant="default" padding="md" className="flex min-w-0 flex-col items-center gap-4 lg:col-span-7">
           <div className="flex w-full items-center justify-between gap-2">
             <span className="text-sm font-semibold text-text-primary">Expanded State</span>
-            <span className="text-[11px] text-text-muted">Focus UI preview · Live Music sync</span>
+            <span className="text-[11px] text-text-muted">Live Focus &amp; Music sync</span>
           </div>
 
           <div className="flex w-full items-center justify-center rounded-lg border border-border-subtle bg-bg p-4">
             <OrbitBarExpanded
               now={previewDate}
-              focusPreset={focusPreset}
-              focusPreviewRunning={focusPreviewRunning}
-              onSelectPreset={setFocusPreset}
-              onToggleFocusPreview={() => setFocusPreviewRunning((prev) => !prev)}
-              onResetFocusPreview={() => {
-                setFocusPreviewRunning(false);
-                setFocusPreset(ORBIT_BAR_DEFAULT_PRESET);
-              }}
+              focusPreset={presetMinutes}
+              focusIsCustom={isCustomDuration}
+              focusTimerState={timerState}
+              focusRemainingSecs={remainingSecs}
+              onSelectPreset={selectPreset}
+              onToggleFocus={handleToggleFocus}
+              onResetFocus={resetFocus}
               onNavigate={navigate}
               onCollapse={() => setOrbitBarExpanded(false)}
             />
