@@ -37,35 +37,35 @@
   }
 
   :root {
-    cursor: url('/cursors/orbit-default.svg') 5 4, auto;
+    cursor: var(--orbit-cursor-default, url('/cursors/orbit-default.svg') 5 4, auto);
   }
 
   a,
   [role='link'] {
-    cursor: url('/cursors/orbit-link.svg') 5 4, pointer;
+    cursor: var(--orbit-cursor-link, url('/cursors/orbit-link.svg') 5 4, pointer);
   }
 
   button,
   [role='button'],
   select,
   summary {
-    cursor: url('/cursors/orbit-button.svg') 16 16, pointer;
+    cursor: var(--orbit-cursor-button, url('/cursors/orbit-button.svg') 16 16, pointer);
   }
 
   [aria-busy='true'],
   .cursor-progress {
-    cursor: url('/cursors/orbit-loading.svg') 16 16, progress;
+    cursor: var(--orbit-cursor-working, url('/cursors/orbit-loading.svg') 16 16, progress);
   }
 
   .cursor-nesw-resize {
-    cursor: url('/cursors/orbit-resize.svg') 16 16, nesw-resize;
+    cursor: var(--orbit-cursor-diagonal, url('/cursors/orbit-resize.svg') 16 16, nesw-resize);
   }
 
   input[type='text'],
   input[type='search'],
   textarea,
   [contenteditable='true'] {
-    cursor: url('/cursors/orbit-text.svg') 16 16, text;
+    cursor: var(--orbit-cursor-text, url('/cursors/orbit-text.svg') 16 16, text);
   }
 
   [draggable='true'] {
@@ -116,19 +116,19 @@
 @layer utilities {
   /* Progressive Orbit utility overrides so custom cursors beat Tailwind defaults */
   .cursor-progress {
-    cursor: url('/cursors/orbit-loading.svg') 16 16, progress;
+    cursor: var(--orbit-cursor-working, url('/cursors/orbit-loading.svg') 16 16, progress);
   }
 
   .cursor-nesw-resize {
-    cursor: url('/cursors/orbit-resize.svg') 16 16, nesw-resize;
+    cursor: var(--orbit-cursor-diagonal, url('/cursors/orbit-resize.svg') 16 16, nesw-resize);
   }
 
   :is(a, [role='link']).cursor-pointer {
-    cursor: url('/cursors/orbit-link.svg') 5 4, pointer;
+    cursor: var(--orbit-cursor-link, url('/cursors/orbit-link.svg') 5 4, pointer);
   }
 
   :is(button, [role='button'], select, summary).cursor-pointer {
-    cursor: url('/cursors/orbit-button.svg') 16 16, pointer;
+    cursor: var(--orbit-cursor-button, url('/cursors/orbit-button.svg') 16 16, pointer);
   }
 
   :is(button, input, select, textarea):disabled,

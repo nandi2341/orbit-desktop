@@ -1,5 +1,9 @@
 export { createInMemoryCalendarRepository } from './calendarRepository.ts';
 export {
+  createInMemoryDesktopCustomizationClient,
+  type InMemoryDesktopCustomizationAdapterOptions,
+} from './desktopCustomizationAdapter.ts';
+export {
   createInMemoryFocusClient,
   type InMemoryFocusAdapterOptions,
 } from './focusAdapter.ts';

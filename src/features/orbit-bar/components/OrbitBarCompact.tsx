@@ -12,6 +12,7 @@ import {
 } from 'lucide-react';
 import { OrbitLogoMark } from '../../../components/ui/OrbitLogoMark.tsx';
 import { useCalendarStore } from '../../../stores/calendarStore.ts';
+import { useNotificationsStore } from '../../../stores/notificationsStore.ts';
 import { useOrbitBarStore } from '../../../stores/orbitBarStore.ts';
 import { usePlaybackStore } from '../../../stores/playbackStore.ts';
 import { useSystemStore } from '../../../stores/systemStore.ts';
@@ -79,6 +80,7 @@ export const OrbitBarCompact = forwardRef<HTMLButtonElement, OrbitBarCompactProp
 
     const tasks = useTasksStore((s) => s.tasks);
     const events = useCalendarStore((s) => s.events);
+    const unreadCount = useNotificationsStore((s) => s.unreadCount);
     const taskSummary = useMemo(() => computeTaskSummary(tasks), [tasks]);
 
     const nextEvent = useMemo(() => {
@@ -107,9 +109,9 @@ export const OrbitBarCompact = forwardRef<HTMLButtonElement, OrbitBarCompactProp
           focusTimerState,
           isMusicActive: isPlaying || isStreamLoading,
           hasTrack: Boolean(currentTitle) || isStreamLoading,
-          hasUnreadNotifications: false,
+          hasUnreadNotifications: unreadCount > 0,
         }),
-      [config, focusTimerState, isPlaying, isStreamLoading, currentTitle],
+      [config, focusTimerState, isPlaying, isStreamLoading, currentTitle, unreadCount],
     );
 
     const shouldAnimate =
@@ -298,7 +300,7 @@ export const OrbitBarCompact = forwardRef<HTMLButtonElement, OrbitBarCompactProp
                 ) : null}
                 <Bell size={13} strokeWidth={1.85} className="shrink-0 text-accent" aria-hidden="true" />
                 {!isCompactItem ? (
-                  <span className="text-text-secondary tabular-nums">0</span>
+                  <span className="text-text-secondary tabular-nums">{unreadCount}</span>
                 ) : null}
               </span>
             );

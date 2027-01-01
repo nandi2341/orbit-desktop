@@ -49,4 +49,16 @@ export {
 } from './tasksStore.ts';
 export { BUILT_IN_THEMES, useThemeStore } from './themeStore.ts';
 export { useOrbitBarStore, type OrbitBarStoreState } from './orbitBarStore.ts';
+export {
+  useDesktopCustomizationStore,
+  type DesktopCustomizationStoreState,
+} from './desktopCustomizationStore.ts';
+export {
+  buildLiveNotifications,
+  useNotificationsStore,
+  type NotificationSyncInput,
+  type OrbitNotificationItem,
+  type OrbitNotificationSource,
+  type NotificationsStoreState,
+} from './notificationsStore.ts';
 export { useYouTubeStore, type YouTubeStoreState } from './youtubeStore.ts';

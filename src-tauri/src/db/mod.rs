@@ -1,4 +1,5 @@
 pub mod calendar;
+pub mod desktop_customization;
 pub mod focus;
 pub mod habits;
 pub mod listening_stats;

@@ -11,7 +11,11 @@ import {
 } from 'lucide-react';
 import { cn } from '../../utils/cn.ts';
 import { ThemeStudioTab } from '../theme-studio/ThemeStudioTab.tsx';
+import { DesktopCustomizationTab } from '../desktop-customization/DesktopCustomizationTab.tsx';
+import { AboutOrbitTab } from './AboutOrbitTab.tsx';
 import { AppearanceTab } from './AppearanceTab.tsx';
+import { GeneralTab } from './GeneralTab.tsx';
+import { NotificationsTab } from './NotificationsTab.tsx';
 import { OrbitBarSettingsTab } from './orbit-bar/OrbitBarSettingsTab.tsx';
 
 export type SettingsTabId =
@@ -33,44 +37,20 @@ interface SettingsTabDef {
 }
 
 const SETTINGS_TABS: readonly SettingsTabDef[] = [
-  {
-    id: 'general',
-    label: 'General',
-    icon: SlidersHorizontal,
-    phaseNote: 'Planned',
-    description: 'Startup behavior, language, and local workspace defaults will appear here.',
-  },
+  { id: 'general', label: 'General', icon: SlidersHorizontal },
   { id: 'appearance', label: 'Appearance', icon: Paintbrush },
   { id: 'theme-studio', label: 'Theme Studio', icon: Palette },
   { id: 'orbit-bar', label: 'Orbit Bar', icon: PanelTop },
-  {
-    id: 'desktop-customization',
-    label: 'Desktop Customization',
-    icon: MonitorSmartphone,
-    phaseNote: 'Phase 10',
-    description: 'Cursor Studio and ORBIT Singularity preferences are planned for Phase 10.',
-  },
+  { id: 'desktop-customization', label: 'Desktop Customization', icon: MonitorSmartphone },
   {
     id: 'widget-center',
     label: 'Widget Center',
     icon: LayoutGrid,
-    phaseNote: 'Planned (TBD)',
-    description: 'Floating desktop widgets remain deferred until memory targets are validated.',
+    phaseNote: 'Phase 13',
+    description: 'Floating desktop widgets are scheduled for Phase 13.',
   },
-  {
-    id: 'notifications',
-    label: 'Notifications',
-    icon: Bell,
-    phaseNote: 'Planned',
-    description: 'Focus timer alerts and desktop notification preferences will be configurable here.',
-  },
-  {
-    id: 'about',
-    label: 'About ORBIT',
-    icon: Info,
-    phaseNote: 'v0.1.0',
-    description: 'ORBIT is a local-first Windows productivity desktop app built with Tauri 2, React, TypeScript, and SQLite.',
-  },
+  { id: 'notifications', label: 'Notifications', icon: Bell },
+  { id: 'about', label: 'About ORBIT', icon: Info },
 ];
 
 export interface SettingsViewProps {
@@ -133,7 +113,12 @@ export function SettingsView({ initialTab = 'appearance' }: SettingsViewProps) {
 
       {/* Active tab panel */}
       <div role="tabpanel" className="w-full min-w-0">
-        {activeTab === 'appearance' ? (
+        {activeTab === 'general' ? (
+          <GeneralTab
+            onOpenOrbitBarSettings={() => setActiveTab('orbit-bar')}
+            onOpenWidgetCenter={() => setActiveTab('widget-center')}
+          />
+        ) : activeTab === 'appearance' ? (
           <AppearanceTab onOpenThemeStudio={() => setActiveTab('theme-studio')} />
         ) : activeTab === 'theme-studio' ? (
           <ThemeStudioTab />
@@ -143,6 +128,12 @@ export function SettingsView({ initialTab = 'appearance' }: SettingsViewProps) {
             onOpenNotificationsSettings={() => setActiveTab('notifications')}
             onOpenWidgetCenter={() => setActiveTab('widget-center')}
           />
+        ) : activeTab === 'desktop-customization' ? (
+          <DesktopCustomizationTab />
+        ) : activeTab === 'notifications' ? (
+          <NotificationsTab />
+        ) : activeTab === 'about' ? (
+          <AboutOrbitTab />
         ) : (
           <section className="rounded-xl border border-border-subtle bg-surface px-6 py-8">
             <div className="flex flex-wrap items-center justify-between gap-2">

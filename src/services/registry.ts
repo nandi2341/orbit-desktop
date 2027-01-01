@@ -1,11 +1,16 @@
 import type { ThemeDefinition } from '../types/index.ts';
 import { createAudioEngineClient, type AudioEngineClient } from './audioClient.ts';
 import { createLyricsClient, type LyricsClient } from './lyricsClient.ts';
+import {
+  createDesktopCustomizationClient,
+  type DesktopCustomizationClient,
+} from './desktopCustomizationClient.ts';
 import { createFocusClient, type FocusClient } from './focusClient.ts';
 import { createHabitsClient, type HabitsClient } from './habitsClient.ts';
 import {
   createInMemoryAudioClient,
   createInMemoryCalendarRepository,
+  createInMemoryDesktopCustomizationClient,
   createInMemoryFocusClient,
   createInMemoryHabitsClient,
   createInMemoryListeningStatsClient,
@@ -89,6 +94,7 @@ export interface ServiceRegistry {
   readonly themes: ThemesRepository;
   readonly themeClient: ThemeClient;
   readonly orbitBar: OrbitBarClient;
+  readonly desktopCustomization: DesktopCustomizationClient;
   readonly system: SystemClient;
   readonly database?: DatabaseClient;
 }
@@ -132,6 +138,9 @@ export function createInMemoryServiceRegistry(
     themes: createInMemoryThemesRepository(initialThemes),
     themeClient: createInMemoryThemeClient({ now: adapterOptions.now }),
     orbitBar: createInMemoryOrbitBarClient({ now: adapterOptions.now }),
+    desktopCustomization: createInMemoryDesktopCustomizationClient({
+      now: adapterOptions.now,
+    }),
     system: createInMemorySystemClient({ now: adapterOptions.now }),
   };
 }
@@ -159,6 +168,7 @@ export function createSqliteServiceRegistry(
     themes: createSqliteThemesRepository(invoker),
     themeClient: createThemeClient(invoker),
     orbitBar: createOrbitBarClient(invoker),
+    desktopCustomization: createDesktopCustomizationClient(invoker),
     system: createSystemClient(invoker),
     database: createDatabaseClient(invoker),
   };

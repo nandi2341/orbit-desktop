@@ -2,6 +2,7 @@ pub mod audio;
 pub mod audio_commands;
 pub mod commands;
 pub mod db;
+pub mod desktop_customization_commands;
 pub mod error;
 pub mod focus_commands;
 pub mod habits_commands;
@@ -367,6 +368,9 @@ pub fn run() {
             orbit_bar_commands::get_orbit_bar_settings,
             orbit_bar_commands::update_orbit_bar_settings,
             orbit_bar_commands::reset_orbit_bar_settings,
+            desktop_customization_commands::get_desktop_customization_settings,
+            desktop_customization_commands::update_desktop_customization_settings,
+            desktop_customization_commands::reset_desktop_customization_settings,
             system_commands::get_system_snapshot,
             system_commands::get_hardware_info,
             system_commands::list_running_applications,

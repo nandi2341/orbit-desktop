@@ -72,9 +72,9 @@ fn v9_upgrades_to_v10_with_backup_strict_table_indexes_and_default_goal() {
         .unwrap();
     }
 
-    let upgraded = Database::open_at(&db_path).expect("upgrade v9 -> v13");
-    assert_eq!(migrations::LATEST_SCHEMA_VERSION, 13);
-    assert_eq!(upgraded.health().schema_version, Some(13));
+    let upgraded = Database::open_at(&db_path).expect("upgrade v9 -> v14");
+    assert_eq!(migrations::LATEST_SCHEMA_VERSION, 14);
+    assert_eq!(upgraded.health().schema_version, Some(14));
 
     let backups: Vec<String> = fs::read_dir(dir.path.join("backups"))
         .unwrap()
@@ -83,8 +83,8 @@ fn v9_upgrades_to_v10_with_backup_strict_table_indexes_and_default_goal() {
     assert!(
         backups
             .iter()
-            .any(|name| name.starts_with("orbit-pre-migration-v9-to-v13-")),
-        "expected v9->v13 backup, got {backups:?}"
+            .any(|name| name.starts_with("orbit-pre-migration-v9-to-v14-")),
+        "expected v9->v14 backup, got {backups:?}"
     );
 
     upgraded
@@ -116,7 +116,7 @@ fn v9_upgrades_to_v10_with_backup_strict_table_indexes_and_default_goal() {
             assert_eq!(goal, DEFAULT_FOCUS_DAILY_GOAL_MINUTES);
 
             let v = migrations::run_migrations(conn)?;
-            assert_eq!(v, 13);
+            assert_eq!(v, 14);
             Ok(())
         })
         .unwrap();

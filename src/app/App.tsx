@@ -4,12 +4,13 @@ import { AnimatePresence, MotionConfig, motion } from 'motion/react';
 import { AppShell, ModulePlaceholder, Sidebar, TopBar } from '../components/layout';
 import { CalendarView } from '../features/calendar';
 import { DashboardView } from '../features/dashboard';
+import { SingularityCompanion } from '../features/desktop-customization';
 import { FocusView } from '../features/focus';
 import { HabitsView } from '../features/habits';
 import { MusicView, PersistentPlayerBar } from '../features/music';
 import { NotesView } from '../features/notes';
 import { OrbitBarView } from '../features/orbit-bar';
-import { SettingsView } from '../features/settings';
+import { GlobalMiniWidgets, SettingsView } from '../features/settings';
 import { SystemView } from '../features/system';
 import { TasksView } from '../features/tasks';
 import { useHashRouterSync } from '../hooks/useHashRouterSync.ts';
@@ -17,6 +18,11 @@ import { useMusicEventSync } from '../hooks/useMusicEventSync.ts';
 import { usePlaybackShortcuts } from '../hooks/usePlaybackShortcuts.ts';
 import { getServices, isSqlitePersistence } from '../services/registry.ts';
 import { useAppStore } from '../stores/appStore.ts';
+import { useCalendarStore } from '../stores/calendarStore.ts';
+import { useDesktopCustomizationStore } from '../stores/desktopCustomizationStore.ts';
+import { useFocusStore } from '../stores/focusStore.ts';
+import { useHabitsStore } from '../stores/habitsStore.ts';
+import { useNotificationsStore } from '../stores/notificationsStore.ts';
 import { useOrbitBarStore } from '../stores/orbitBarStore.ts';
 import { usePlaybackStore } from '../stores/playbackStore.ts';
 import { useThemeStore } from '../stores/themeStore.ts';
@@ -39,6 +45,22 @@ export function App() {
   const hydrateTheme = useThemeStore((state) => state.hydrate);
   const orbitBarInitialized = useOrbitBarStore((state) => state.initialized);
   const hydrateOrbitBar = useOrbitBarStore((state) => state.hydrate);
+  const customizationInitialized = useDesktopCustomizationStore(
+    (state) => state.initialized,
+  );
+  const hydrateCustomization = useDesktopCustomizationStore(
+    (state) => state.hydrate,
+  );
+  const notificationPrefs = useDesktopCustomizationStore(
+    (state) => state.notifications,
+  );
+  const calendarEvents = useCalendarStore((state) => state.events);
+  const habitsOverview = useHabitsStore((state) => state.overview);
+  const loadHabitsOverview = useHabitsStore((state) => state.loadOverview);
+  const lastFocusCompletedMessage = useFocusStore(
+    (state) => state.lastCompletedMessage,
+  );
+  const syncNotifications = useNotificationsStore((state) => state.syncFromSources);
   const hasActiveTrack = usePlaybackStore(
     (state) => Boolean(state.queue?.currentTrackId || state.queue?.currentSnapshotTitle),
   );
@@ -72,6 +94,36 @@ export function App() {
       void hydrateOrbitBar();
     }
   }, [orbitBarInitialized, hydrateOrbitBar]);
+
+  // Hydrate persisted Desktop Customization, General & Notification preferences once at startup.
+  useEffect(() => {
+    if (!customizationInitialized) {
+      void hydrateCustomization();
+    }
+  }, [customizationInitialized, hydrateCustomization]);
+
+  // Hydrate habits overview when daily habits reminders are active so Notifications stay live.
+  useEffect(() => {
+    if (notificationPrefs.dailyHabits && habitsOverview === null) {
+      void loadHabitsOverview();
+    }
+  }, [notificationPrefs.dailyHabits, habitsOverview, loadHabitsOverview]);
+
+  // Recompute live local notifications whenever Calendar, Habits, Focus, or preferences change.
+  useEffect(() => {
+    syncNotifications({
+      events: calendarEvents,
+      habitsOverview,
+      lastFocusMessage: lastFocusCompletedMessage,
+      preferences: notificationPrefs,
+    });
+  }, [
+    calendarEvents,
+    habitsOverview,
+    lastFocusCompletedMessage,
+    notificationPrefs,
+    syncNotifications,
+  ]);
 
   // Hydrate shared playback state once at app startup (always restored paused).
   useEffect(() => {
@@ -205,6 +257,8 @@ export function App() {
             </motion.div>
           </AnimatePresence>
         </div>
+        <SingularityCompanion />
+        <GlobalMiniWidgets />
       </AppShell>
     </MotionConfig>
   );

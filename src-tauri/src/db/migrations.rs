@@ -5,7 +5,7 @@ use std::collections::HashSet;
 use crate::error::{AppError, AppResult};
 use crate::validation::now_utc_iso;
 
-pub const LATEST_SCHEMA_VERSION: i64 = 13;
+pub const LATEST_SCHEMA_VERSION: i64 = 14;
 
 struct Migration {
     version: i64,
@@ -993,6 +993,20 @@ ALTER TABLE app_settings_v12 RENAME TO app_settings;
 CREATE TABLE IF NOT EXISTS orbit_bar_settings (
     id INTEGER PRIMARY KEY NOT NULL CHECK (id = 1),
     config_json TEXT NOT NULL,
+    updated_at TEXT NOT NULL
+) STRICT;
+"#,
+    },
+    Migration {
+        version: 14,
+        name: "014_desktop_customization_and_preferences",
+        sql: r#"
+CREATE TABLE IF NOT EXISTS desktop_customization_settings (
+    id INTEGER PRIMARY KEY NOT NULL CHECK (id = 1),
+    cursor_config_json TEXT NOT NULL,
+    singularity_config_json TEXT NOT NULL,
+    general_config_json TEXT NOT NULL,
+    notifications_config_json TEXT NOT NULL,
     updated_at TEXT NOT NULL
 ) STRICT;
 "#,

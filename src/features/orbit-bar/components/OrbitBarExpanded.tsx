@@ -29,6 +29,7 @@ import { Button, OrbitLogoMark } from '../../../components/ui/index.ts';
 import { isSqlitePersistence } from '../../../services/registry.ts';
 import { useCalendarStore } from '../../../stores/calendarStore.ts';
 import { useNotesStore } from '../../../stores/notesStore.ts';
+import { useNotificationsStore } from '../../../stores/notificationsStore.ts';
 import { useOrbitBarStore } from '../../../stores/orbitBarStore.ts';
 import { useVolumeSlider } from '../../../hooks/useVolumeSlider.ts';
 import { usePlaybackStore } from '../../../stores/playbackStore.ts';
@@ -135,6 +136,7 @@ export function OrbitBarExpanded({
   const config = configOverride ?? storeConfig;
   const tasks = useTasksStore((state) => state.tasks);
   const events = useCalendarStore((state) => state.events);
+  const unreadCount = useNotificationsStore((state) => state.unreadCount);
   const createTask = useTasksStore((state) => state.createTask);
   const createNote = useNotesStore((state) => state.createNote);
   const setLibraryView = useNotesStore((state) => state.setLibraryView);
@@ -198,7 +200,7 @@ export function OrbitBarExpanded({
     getModuleEntry(config, 'calendar').enabled && config.integration.calendarNextEvent;
   const showNotificationsStrip =
     getModuleEntry(config, 'notifications').enabled &&
-    isModuleAllowedByIntegration(config, 'notifications', 'expanded', false);
+    isModuleAllowedByIntegration(config, 'notifications', 'expanded', unreadCount > 0);
   const showSystemStrip = getModuleEntry(config, 'system').enabled;
   const showWidgetsFooter =
     config.integration.widgetsManageActive ||
@@ -711,7 +713,11 @@ export function OrbitBarExpanded({
           {showNotificationsStrip ? (
             <span className="inline-flex items-center gap-1.5">
               <Bell size={12} strokeWidth={1.85} className="shrink-0 text-accent" aria-hidden="true" />
-              <span>No unread alerts</span>
+              <span className="tabular-nums">
+                {unreadCount > 0
+                  ? `${unreadCount} unread alert${unreadCount === 1 ? '' : 's'}`
+                  : 'No unread alerts'}
+              </span>
             </span>
           ) : null}
           {showSystemStrip ? (
