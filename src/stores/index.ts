@@ -19,6 +19,10 @@ export {
   useFocusStore,
   type FocusStoreState,
 } from './focusStore.ts';
+export {
+  useHabitsStore,
+  type HabitsStoreState,
+} from './habitsStore.ts';
 export { useAppStore } from './appStore.ts';
 export {
   useCalendarStore,

@@ -2,10 +2,12 @@ import type { ThemeDefinition } from '../types/index.ts';
 import { createAudioEngineClient, type AudioEngineClient } from './audioClient.ts';
 import { createLyricsClient, type LyricsClient } from './lyricsClient.ts';
 import { createFocusClient, type FocusClient } from './focusClient.ts';
+import { createHabitsClient, type HabitsClient } from './habitsClient.ts';
 import {
   createInMemoryAudioClient,
   createInMemoryCalendarRepository,
   createInMemoryFocusClient,
+  createInMemoryHabitsClient,
   createInMemoryListeningStatsClient,
   createInMemoryLyricsClient,
   createInMemoryMediaClient,
@@ -75,6 +77,7 @@ export interface ServiceRegistry {
   readonly youtube: YouTubeClient;
   readonly listeningStats: ListeningStatsClient;
   readonly focus: FocusClient;
+  readonly habits: HabitsClient;
   readonly musicEvents: MusicEventBus;
   readonly settings: SettingsRepository;
   readonly themes: ThemesRepository;
@@ -99,6 +102,7 @@ export function createInMemoryServiceRegistry(
   const youtube = createInMemoryYouTubeClient({ clock: adapterOptions.now });
   const listeningStats = createInMemoryListeningStatsClient({ now: adapterOptions.now });
   const focus = createInMemoryFocusClient({ now: adapterOptions.now });
+  const habits = createInMemoryHabitsClient({ now: adapterOptions.now });
   return {
     persistenceMode: 'memory',
     notes: createInMemoryNotesRepository(adapterOptions),
@@ -113,6 +117,7 @@ export function createInMemoryServiceRegistry(
     youtube,
     listeningStats,
     focus,
+    habits,
     musicEvents,
     settings: createInMemorySettingsRepository(adapterOptions),
     themes: createInMemoryThemesRepository(initialThemes),
@@ -136,6 +141,7 @@ export function createSqliteServiceRegistry(
     youtube: createYouTubeClient(invoker),
     listeningStats: createListeningStatsClient(invoker),
     focus: createFocusClient(invoker),
+    habits: createHabitsClient(invoker),
     musicEvents: createTauriMusicEventBus(),
     settings: createSqliteSettingsRepository(invoker),
     themes: createSqliteThemesRepository(invoker),

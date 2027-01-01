@@ -11,6 +11,11 @@ export {
   createInMemoryFocusClient,
   type InMemoryFocusAdapterOptions,
 } from './in-memory/focusAdapter.ts';
+export { createHabitsClient, type HabitsClient } from './habitsClient.ts';
+export {
+  createInMemoryHabitsClient,
+  type InMemoryHabitsAdapterOptions,
+} from './in-memory/habitsAdapter.ts';
 export { createLyricsClient, type LyricsClient } from './lyricsClient.ts';
 export {
   createListeningStatsClient,

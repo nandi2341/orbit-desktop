@@ -282,6 +282,10 @@ fn v8_upgrades_to_v9_with_backup_strict_schema_indexes_and_idempotency() {
                 // Simulate a v8 database before reopening.
                 conn.execute_batch(
                     r#"
+                    DROP INDEX IF EXISTS idx_habit_logs_log_date;
+                    DROP TABLE IF EXISTS habit_logs;
+                    DROP INDEX IF EXISTS idx_habits_sort;
+                    DROP TABLE IF EXISTS habits;
                     DROP INDEX IF EXISTS idx_focus_sessions_ended_at;
                     DROP INDEX IF EXISTS idx_focus_sessions_started_at;
                     DROP TABLE IF EXISTS focus_sessions;
@@ -311,9 +315,9 @@ fn v8_upgrades_to_v9_with_backup_strict_schema_indexes_and_idempotency() {
         tid
     };
 
-    let upgraded = Database::open_at(&db_path).expect("upgrade v8 -> v10");
-    assert_eq!(migrations::LATEST_SCHEMA_VERSION, 10);
-    assert_eq!(upgraded.health().schema_version, Some(10));
+    let upgraded = Database::open_at(&db_path).expect("upgrade v8 -> v11");
+    assert_eq!(migrations::LATEST_SCHEMA_VERSION, 11);
+    assert_eq!(upgraded.health().schema_version, Some(11));
 
     let backups: Vec<String> = fs::read_dir(dir.path.join("backups"))
         .unwrap()
@@ -322,8 +326,8 @@ fn v8_upgrades_to_v9_with_backup_strict_schema_indexes_and_idempotency() {
     assert!(
         backups
             .iter()
-            .any(|name| name.starts_with("orbit-pre-migration-v8-to-v10-")),
-        "expected v8->v10 backup, got {backups:?}"
+            .any(|name| name.starts_with("orbit-pre-migration-v8-to-v11-")),
+        "expected v8->v11 backup, got {backups:?}"
     );
 
     upgraded
@@ -404,7 +408,7 @@ fn v8_upgrades_to_v9_with_backup_strict_schema_indexes_and_idempotency() {
 
             // Idempotent re-run of migrations.
             let v = migrations::run_migrations(conn)?;
-            assert_eq!(v, 10);
+            assert_eq!(v, 11);
             Ok(())
         })
         .unwrap();

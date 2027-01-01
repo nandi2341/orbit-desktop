@@ -257,6 +257,10 @@ fn v7_upgrades_to_v8_with_backup_fk_integrity_and_idempotency() {
                 conn.execute_batch(
                     r#"
                     PRAGMA foreign_keys = OFF;
+                    DROP INDEX IF EXISTS idx_habit_logs_log_date;
+                    DROP TABLE IF EXISTS habit_logs;
+                    DROP INDEX IF EXISTS idx_habits_sort;
+                    DROP TABLE IF EXISTS habits;
                     DROP INDEX IF EXISTS idx_focus_sessions_ended_at;
                     DROP INDEX IF EXISTS idx_focus_sessions_started_at;
                     DROP TABLE IF EXISTS focus_sessions;
@@ -291,7 +295,7 @@ fn v7_upgrades_to_v8_with_backup_fk_integrity_and_idempotency() {
     };
 
     // Reopen -> must create automatic pre-migration v7->v8 backup and upgrade cleanly.
-    let upgraded = Database::open_at(&db_path).expect("upgrade v7 -> v10");
+    let upgraded = Database::open_at(&db_path).expect("upgrade v7 -> v11");
     assert_eq!(upgraded.health().schema_version, Some(migrations::LATEST_SCHEMA_VERSION));
 
     let backups: Vec<String> = fs::read_dir(dir.path.join("backups"))
@@ -301,8 +305,8 @@ fn v7_upgrades_to_v8_with_backup_fk_integrity_and_idempotency() {
     assert!(
         backups
             .iter()
-            .any(|name| name.starts_with("orbit-pre-migration-v7-to-v10-")),
-        "expected v7->v10 backup, got {backups:?}"
+            .any(|name| name.starts_with("orbit-pre-migration-v7-to-v11-")),
+        "expected v7->v11 backup, got {backups:?}"
     );
 
     upgraded

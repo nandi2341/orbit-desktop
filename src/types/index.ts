@@ -51,6 +51,24 @@ export {
   type RecordFocusSessionInput,
 } from './focus.ts';
 
+export {
+  ALL_WEEKDAYS,
+  HABIT_COLOR_TOKENS,
+  HABIT_ICON_KEYS,
+  type CreateHabitInput,
+  type HabitColorToken,
+  type HabitIconKey,
+  type HabitRecord,
+  type HabitsFilterTab,
+  type HabitsOverview,
+  type HabitsSummary,
+  type HabitWeekDayProgress,
+  type HabitWeekDayStatus,
+  type HabitWithStatus,
+  type ToggleHabitLogResult,
+  type UpdateHabitInput,
+} from './habits.ts';
+
 export type {
   ListeningHeatmapCell,
   ListeningStatsQuery,

@@ -4,6 +4,10 @@ export {
   type InMemoryFocusAdapterOptions,
 } from './focusAdapter.ts';
 export {
+  createInMemoryHabitsClient,
+  type InMemoryHabitsAdapterOptions,
+} from './habitsAdapter.ts';
+export {
   createSequentialIdGenerator,
   defaultClock,
   type Clock,

@@ -4,6 +4,7 @@ pub mod commands;
 pub mod db;
 pub mod error;
 pub mod focus_commands;
+pub mod habits_commands;
 pub mod listening_stats_commands;
 pub mod lyrics;
 pub mod lyrics_commands;
@@ -347,6 +348,11 @@ pub fn run() {
             focus_commands::get_focus_stats,
             focus_commands::get_focus_daily_goal,
             focus_commands::set_focus_daily_goal,
+            habits_commands::get_habits_overview,
+            habits_commands::create_habit,
+            habits_commands::update_habit,
+            habits_commands::delete_habit,
+            habits_commands::toggle_habit_log,
         ])
         .build(tauri::generate_context!())
         .expect("error while building ORBIT desktop application");

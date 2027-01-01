@@ -68,10 +68,10 @@ fn schema_migrations_are_versioned_idempotent_and_enforce_wal_and_fks() {
             .unwrap();
         assert_eq!(migration_count, migrations::LATEST_SCHEMA_VERSION);
 
-        // Ensure no premature deferred module tables (e.g. Habits / Floating Widgets) exist yet.
+        // Ensure no premature deferred module tables (e.g. Floating Widgets) exist yet.
         let premature_count: i64 = conn
             .query_row(
-                "SELECT COUNT(*) FROM sqlite_master WHERE type = 'table' AND name IN ('habits', 'habit_logs', 'widget_settings');",
+                "SELECT COUNT(*) FROM sqlite_master WHERE type = 'table' AND name IN ('widget_settings');",
                 [],
                 |r| r.get(0),
             )

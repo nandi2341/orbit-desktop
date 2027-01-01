@@ -5,7 +5,7 @@ use std::collections::HashSet;
 use crate::error::{AppError, AppResult};
 use crate::validation::now_utc_iso;
 
-pub const LATEST_SCHEMA_VERSION: i64 = 10;
+pub const LATEST_SCHEMA_VERSION: i64 = 11;
 
 struct Migration {
     version: i64,
@@ -907,6 +907,37 @@ CREATE INDEX IF NOT EXISTS idx_focus_sessions_ended_at
 ALTER TABLE app_settings
     ADD COLUMN focus_daily_goal_minutes INTEGER NOT NULL DEFAULT 240
     CHECK (focus_daily_goal_minutes BETWEEN 15 AND 720);
+"#,
+    },
+    Migration {
+        version: 11,
+        name: "011_habits_and_logs",
+        sql: r#"
+CREATE TABLE IF NOT EXISTS habits (
+    id TEXT PRIMARY KEY NOT NULL CHECK (length(trim(id)) > 0),
+    name TEXT NOT NULL CHECK (length(trim(name)) > 0),
+    description TEXT NOT NULL DEFAULT '',
+    icon TEXT NOT NULL DEFAULT 'book-open' CHECK (length(trim(icon)) > 0),
+    color_token TEXT NOT NULL DEFAULT 'blue'
+        CHECK (color_token IN ('blue', 'purple', 'green', 'amber', 'rose', 'cyan')),
+    schedule_days TEXT NOT NULL DEFAULT '1,2,3,4,5,6,7' CHECK (length(trim(schedule_days)) > 0),
+    sort_order INTEGER NOT NULL DEFAULT 0,
+    created_at TEXT NOT NULL,
+    updated_at TEXT NOT NULL
+) STRICT;
+
+CREATE INDEX IF NOT EXISTS idx_habits_sort
+    ON habits (sort_order ASC, created_at ASC, id ASC);
+
+CREATE TABLE IF NOT EXISTS habit_logs (
+    habit_id TEXT NOT NULL REFERENCES habits(id) ON DELETE CASCADE,
+    log_date TEXT NOT NULL CHECK (length(log_date) = 10),
+    completed_at TEXT NOT NULL,
+    PRIMARY KEY (habit_id, log_date)
+) STRICT;
+
+CREATE INDEX IF NOT EXISTS idx_habit_logs_log_date
+    ON habit_logs (log_date);
 "#,
     },
 ];

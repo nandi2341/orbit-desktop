@@ -5,6 +5,7 @@ import { AppShell, ModulePlaceholder, Sidebar, TopBar } from '../components/layo
 import { CalendarView } from '../features/calendar';
 import { DashboardView } from '../features/dashboard';
 import { FocusView } from '../features/focus';
+import { HabitsView } from '../features/habits';
 import { MusicView, PersistentPlayerBar } from '../features/music';
 import { NotesView } from '../features/notes';
 import { OrbitBarView } from '../features/orbit-bar';
@@ -45,6 +46,7 @@ export function App() {
   const isCalendar = currentModule.id === 'calendar';
   const isMusic = currentModule.id === 'music';
   const isFocus = currentModule.id === 'focus';
+  const isHabits = currentModule.id === 'habits';
   const showPlayerBar = isMusic || hasActiveTrack;
 
   // Hydrate shared playback state once at app startup (always restored paused).
@@ -112,7 +114,9 @@ export function App() {
                           ? `Local-first · Single window · Music (${storageLabel})`
                           : isFocus
                             ? `Local-first · Single window · Focus (${storageLabel})`
-                            : 'Local-first · Single window · Placeholder module'}
+                            : isHabits
+                              ? `Local-first · Single window · Habits (${storageLabel})`
+                              : 'Local-first · Single window · Placeholder module'}
             </span>
           </>
         }
@@ -161,6 +165,8 @@ export function App() {
                 <MusicView />
               ) : isFocus ? (
                 <FocusView />
+              ) : isHabits ? (
+                <HabitsView />
               ) : (
                 <ModulePlaceholder module={currentModule} />
               )}

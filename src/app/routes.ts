@@ -97,10 +97,11 @@ export const ORBIT_ROUTES: readonly OrbitModuleMeta[] = [
     id: 'habits',
     name: 'Habit Tracker',
     path: '#/habits',
-    status: 'planned',
-    group: 'planned',
+    status: 'prototype',
+    group: 'core',
     phase: 'Phase 8',
     description: 'Habit definitions, logs, and progress tracking persisted locally in SQLite.',
+    referenceNote: 'design/reference/07-focus-habits/habits.jpg',
   },
   {
     id: 'widgets',

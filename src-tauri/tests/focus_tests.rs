@@ -42,6 +42,10 @@ fn v9_upgrades_to_v10_with_backup_strict_table_indexes_and_default_goal() {
             // Simulate a v9 database without focus_sessions or focus_daily_goal_minutes.
             conn.execute_batch(
                 r#"
+                DROP INDEX IF EXISTS idx_habit_logs_log_date;
+                DROP TABLE IF EXISTS habit_logs;
+                DROP INDEX IF EXISTS idx_habits_sort;
+                DROP TABLE IF EXISTS habits;
                 DROP INDEX IF EXISTS idx_focus_sessions_ended_at;
                 DROP INDEX IF EXISTS idx_focus_sessions_started_at;
                 DROP TABLE IF EXISTS focus_sessions;
@@ -66,9 +70,9 @@ fn v9_upgrades_to_v10_with_backup_strict_table_indexes_and_default_goal() {
         .unwrap();
     }
 
-    let upgraded = Database::open_at(&db_path).expect("upgrade v9 -> v10");
-    assert_eq!(migrations::LATEST_SCHEMA_VERSION, 10);
-    assert_eq!(upgraded.health().schema_version, Some(10));
+    let upgraded = Database::open_at(&db_path).expect("upgrade v9 -> v11");
+    assert_eq!(migrations::LATEST_SCHEMA_VERSION, 11);
+    assert_eq!(upgraded.health().schema_version, Some(11));
 
     let backups: Vec<String> = fs::read_dir(dir.path.join("backups"))
         .unwrap()
@@ -77,8 +81,8 @@ fn v9_upgrades_to_v10_with_backup_strict_table_indexes_and_default_goal() {
     assert!(
         backups
             .iter()
-            .any(|name| name.starts_with("orbit-pre-migration-v9-to-v10-")),
-        "expected v9->v10 backup, got {backups:?}"
+            .any(|name| name.starts_with("orbit-pre-migration-v9-to-v11-")),
+        "expected v9->v11 backup, got {backups:?}"
     );
 
     upgraded
@@ -110,7 +114,7 @@ fn v9_upgrades_to_v10_with_backup_strict_table_indexes_and_default_goal() {
             assert_eq!(goal, DEFAULT_FOCUS_DAILY_GOAL_MINUTES);
 
             let v = migrations::run_migrations(conn)?;
-            assert_eq!(v, 10);
+            assert_eq!(v, 11);
             Ok(())
         })
         .unwrap();
