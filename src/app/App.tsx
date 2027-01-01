@@ -16,6 +16,7 @@ import { useMusicEventSync } from '../hooks/useMusicEventSync.ts';
 import { usePlaybackShortcuts } from '../hooks/usePlaybackShortcuts.ts';
 import { getServices, isSqlitePersistence } from '../services/registry.ts';
 import { useAppStore } from '../stores/appStore.ts';
+import { useOrbitBarStore } from '../stores/orbitBarStore.ts';
 import { usePlaybackStore } from '../stores/playbackStore.ts';
 import { useThemeStore } from '../stores/themeStore.ts';
 import { getRouteMeta } from './routes.ts';
@@ -35,6 +36,8 @@ export function App() {
   const reduceMotion = useThemeStore((state) => state.reduceMotion);
   const themeInitialized = useThemeStore((state) => state.initialized);
   const hydrateTheme = useThemeStore((state) => state.hydrate);
+  const orbitBarInitialized = useOrbitBarStore((state) => state.initialized);
+  const hydrateOrbitBar = useOrbitBarStore((state) => state.hydrate);
   const hasActiveTrack = usePlaybackStore(
     (state) => Boolean(state.queue?.currentTrackId || state.queue?.currentSnapshotTitle),
   );
@@ -60,6 +63,13 @@ export function App() {
       void hydrateTheme();
     }
   }, [themeInitialized, hydrateTheme]);
+
+  // Hydrate persisted Orbit Bar configuration once at app startup.
+  useEffect(() => {
+    if (!orbitBarInitialized) {
+      void hydrateOrbitBar();
+    }
+  }, [orbitBarInitialized, hydrateOrbitBar]);
 
   // Hydrate shared playback state once at app startup (always restored paused).
   useEffect(() => {

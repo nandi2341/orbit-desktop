@@ -7,6 +7,7 @@ pub mod media;
 pub mod migrations;
 pub mod music;
 pub mod notes;
+pub mod orbit_bar;
 pub mod playback;
 pub mod scanner;
 pub mod settings;

@@ -48,4 +48,5 @@ export {
   type TasksViewMode,
 } from './tasksStore.ts';
 export { BUILT_IN_THEMES, useThemeStore } from './themeStore.ts';
+export { useOrbitBarStore, type OrbitBarStoreState } from './orbitBarStore.ts';
 export { useYouTubeStore, type YouTubeStoreState } from './youtubeStore.ts';

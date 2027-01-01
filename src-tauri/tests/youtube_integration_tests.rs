@@ -297,8 +297,8 @@ fn v7_upgrades_to_v8_with_backup_fk_integrity_and_idempotency() {
     };
 
     // Reopen -> must create automatic pre-migration v7->v8 backup and upgrade cleanly.
-    let upgraded = Database::open_at(&db_path).expect("upgrade v7 -> v12");
-    assert_eq!(upgraded.health().schema_version, Some(migrations::LATEST_SCHEMA_VERSION));
+    let upgraded = Database::open_at(&db_path).expect("upgrade v7 -> v13");
+    assert_eq!(upgraded.health().schema_version, Some(13));
 
     let backups: Vec<String> = fs::read_dir(dir.path.join("backups"))
         .unwrap()
@@ -307,8 +307,8 @@ fn v7_upgrades_to_v8_with_backup_fk_integrity_and_idempotency() {
     assert!(
         backups
             .iter()
-            .any(|name| name.starts_with("orbit-pre-migration-v7-to-v12-")),
-        "expected v7->v12 backup, got {backups:?}"
+            .any(|name| name.starts_with("orbit-pre-migration-v7-to-v13-")),
+        "expected v7->v13 backup, got {backups:?}"
     );
 
     upgraded

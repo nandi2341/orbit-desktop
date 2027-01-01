@@ -204,6 +204,26 @@ export type {
 } from './scanner.ts';
 
 export type {
+  OrbitBarAnimationSpeed,
+  OrbitBarAppearanceConfig,
+  OrbitBarAutoCollapse,
+  OrbitBarBehaviorConfig,
+  OrbitBarConfig,
+  OrbitBarExpandOn,
+  OrbitBarIntegrationConfig,
+  OrbitBarModuleEntry,
+  OrbitBarModuleId,
+  OrbitBarModuleMode,
+  OrbitBarNotificationVisibility,
+  OrbitBarPositionAnchor,
+  OrbitBarPositionConfig,
+  OrbitBarPresetId,
+  OrbitBarSettingsRecord,
+  OrbitBarSettingsSubTabId,
+  OrbitBarSize,
+} from './orbitBar.ts';
+
+export type {
   CreateNoteFolderInput,
   CreateNoteInput,
   CreateNoteTagInput,

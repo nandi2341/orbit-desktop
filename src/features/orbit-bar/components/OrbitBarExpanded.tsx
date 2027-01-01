@@ -1,13 +1,18 @@
 import { useMemo, useState, type FormEvent } from 'react';
 import {
+  Activity,
   AlertCircle,
   ArrowRight,
+  Bell,
   Calendar,
   Check,
   CheckSquare,
   ChevronUp,
+  Eye,
   FileText,
+  Layers,
   LayoutDashboard,
+  LayoutGrid,
   Loader2,
   Music,
   Pause,
@@ -22,17 +27,26 @@ import {
 } from 'lucide-react';
 import { Button, OrbitLogoMark } from '../../../components/ui/index.ts';
 import { isSqlitePersistence } from '../../../services/registry.ts';
+import { useCalendarStore } from '../../../stores/calendarStore.ts';
 import { useNotesStore } from '../../../stores/notesStore.ts';
+import { useOrbitBarStore } from '../../../stores/orbitBarStore.ts';
 import { useVolumeSlider } from '../../../hooks/useVolumeSlider.ts';
 import { usePlaybackStore } from '../../../stores/playbackStore.ts';
 import { useTasksStore } from '../../../stores/tasksStore.ts';
+import { useThemeStore } from '../../../stores/themeStore.ts';
 import { useYouTubeStore } from '../../../stores/youtubeStore.ts';
 import type { OrbitRouteId } from '../../../types/app.ts';
+import type { OrbitBarConfig } from '../../../types/orbitBar.ts';
 import { isYouTubeTrackId, type FocusTimerState, type TaskPriority } from '../../../types/index.ts';
 import { cn } from '../../../utils/cn.ts';
 import { formatClockSeconds, getFocusStatusMeta } from '../../focus/focusHelpers.ts';
 import { formatPlaybackStateLabel, MusicArtwork } from '../../music/index.ts';
 import { computeTaskSummary } from '../../tasks/tasksHelpers.ts';
+import {
+  buildOrbitBarSurfaceStyle,
+  getModuleEntry,
+  isModuleAllowedByIntegration,
+} from '../orbitBarConfig.ts';
 import {
   clampVolumePercent,
   formatOrbitBarDate,
@@ -54,6 +68,8 @@ export interface OrbitBarExpandedProps {
   onNavigate: (route: OrbitRouteId) => void;
   onCollapse: () => void;
   className?: string;
+  configOverride?: OrbitBarConfig;
+  overrideThemeTokens?: Record<string, string>;
 }
 
 interface QuickActionDef {
@@ -110,8 +126,14 @@ export function OrbitBarExpanded({
   onNavigate,
   onCollapse,
   className,
+  configOverride,
+  overrideThemeTokens,
 }: OrbitBarExpandedProps) {
+  const storeConfig = useOrbitBarStore((state) => state.config);
+  const appReduceTransparency = useThemeStore((state) => state.reduceTransparency);
+  const config = configOverride ?? storeConfig;
   const tasks = useTasksStore((state) => state.tasks);
+  const events = useCalendarStore((state) => state.events);
   const createTask = useTasksStore((state) => state.createTask);
   const createNote = useNotesStore((state) => state.createNote);
   const setLibraryView = useNotesStore((state) => state.setLibraryView);
@@ -142,6 +164,48 @@ export function OrbitBarExpanded({
   const [feedback, setFeedback] = useState<CaptureFeedback | null>(null);
 
   const taskSummary = useMemo(() => computeTaskSummary(tasks), [tasks]);
+  const nextEvent = useMemo(() => {
+    const nowMs = now.getTime();
+    return (
+      events
+        .filter((evt) => new Date(evt.endAt).getTime() >= nowMs)
+        .sort((a, b) => new Date(a.startAt).getTime() - new Date(b.startAt).getTime())[0] ??
+      null
+    );
+  }, [events, now]);
+  const surfaceStyle = useMemo(
+    () =>
+      buildOrbitBarSurfaceStyle(config, {
+        appReduceTransparency,
+        overrideThemeTokens,
+        isExpanded: true,
+      }),
+    [config, appReduceTransparency, overrideThemeTokens],
+  );
+  const showLogo = getModuleEntry(config, 'logo').enabled;
+  const showDateTime = getModuleEntry(config, 'datetime').enabled;
+  const showTasks =
+    getModuleEntry(config, 'tasks').enabled &&
+    isModuleAllowedByIntegration(config, 'tasks', 'expanded');
+  const showFocusCard =
+    getModuleEntry(config, 'focus').enabled &&
+    isModuleAllowedByIntegration(config, 'focus', 'expanded');
+  const showMusicCard =
+    getModuleEntry(config, 'music').enabled &&
+    isModuleAllowedByIntegration(config, 'music', 'expanded');
+  const showCalendarStrip =
+    getModuleEntry(config, 'calendar').enabled && config.integration.calendarNextEvent;
+  const showNotificationsStrip =
+    getModuleEntry(config, 'notifications').enabled &&
+    isModuleAllowedByIntegration(config, 'notifications', 'expanded', false);
+  const showSystemStrip = getModuleEntry(config, 'system').enabled;
+  const showWidgetsFooter =
+    config.integration.widgetsManageActive ||
+    config.integration.widgetsShowHideAll ||
+    config.integration.widgetsArrangeDesktop;
+  const compactVisual = config.behavior.compactVisualMode;
+  const shouldAnimate =
+    !config.behavior.pauseAllAnimations && !config.behavior.reducedMotion;
   const timeLabel = formatOrbitBarTime(now);
   const dateLabel = formatOrbitBarDate(now);
   const focusStatusMeta = getFocusStatusMeta(focusTimerState);
@@ -216,43 +280,76 @@ export function OrbitBarExpanded({
       id={panelId}
       role="dialog"
       aria-label="Orbit Bar expanded panel"
+      style={surfaceStyle}
       className={cn(
-        'flex w-full max-w-[440px] flex-col gap-3 rounded-xl border border-border-strong bg-surface p-4 text-text-primary shadow-elevated',
+        'flex w-full max-w-[468px] flex-col gap-3 border-border-strong p-4 text-text-primary',
         className,
       )}
     >
       {/* Header: ORBIT mark, clock/date, tasks preview meter, collapse button */}
       <div className="flex items-center justify-between gap-3">
         <div className="flex min-w-0 items-center gap-2.5">
-          <span className="inline-flex h-8 w-8 shrink-0 items-center justify-center rounded-md border border-accent-secondary-border bg-accent-secondary-soft text-text-primary">
-            <OrbitLogoMark size={22} />
-          </span>
-          <div className="min-w-0 leading-tight">
-            <div className="text-lg font-bold tracking-[-0.02em] text-text-primary tabular-nums">
-              {timeLabel}
+          {showLogo ? (
+            <span className="inline-flex h-8 w-8 shrink-0 items-center justify-center rounded-md border border-accent-secondary-border bg-accent-secondary-soft text-text-primary">
+              <OrbitLogoMark size={22} />
+            </span>
+          ) : null}
+          {showDateTime ? (
+            <div className="min-w-0 leading-tight">
+              <div className="text-lg font-bold tracking-[-0.02em] text-text-primary tabular-nums">
+                {timeLabel}
+              </div>
+              <div className="truncate text-[11px] text-text-muted">{dateLabel}</div>
             </div>
-            <div className="truncate text-[11px] text-text-muted">{dateLabel}</div>
-          </div>
+          ) : null}
         </div>
 
-        <div className="hidden min-w-0 flex-1 flex-col gap-1 px-2 sm:flex">
-          <div className="flex items-center justify-between gap-2 text-[11px]">
-            <span className="truncate text-text-secondary">Tasks done today</span>
-            <span className="shrink-0 font-semibold text-accent tabular-nums">
-              {taskSummary.todayCompleted} / {taskSummary.todayTotal}
-            </span>
-          </div>
-          <div
-            className="h-1.5 w-full overflow-hidden rounded-pill bg-surface-elevated"
-            role="progressbar"
-            aria-label="Tasks done today"
-            aria-valuenow={tasksPercent}
-            aria-valuemin={0}
-            aria-valuemax={100}
-          >
-            <div className="h-full rounded-pill bg-accent" style={{ width: `${tasksPercent}%` }} />
-          </div>
-        </div>
+        {showTasks ? (
+          config.integration.tasksOpenFromSummary ? (
+            <button
+              type="button"
+              onClick={() => onNavigate('tasks')}
+              className="hidden min-w-0 flex-1 flex-col gap-1 rounded-md px-2 py-1 text-left transition-colors hover:bg-surface-hover focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-focus-ring sm:flex"
+              title="Open Tasks workspace"
+            >
+              <div className="flex items-center justify-between gap-2 text-[11px]">
+                <span className="truncate text-text-secondary">Tasks done today</span>
+                <span className="shrink-0 font-semibold text-accent tabular-nums">
+                  {taskSummary.todayCompleted} / {taskSummary.todayTotal}
+                </span>
+              </div>
+              <div
+                className="h-1.5 w-full overflow-hidden rounded-pill bg-surface-elevated"
+                role="progressbar"
+                aria-label="Tasks done today"
+                aria-valuenow={tasksPercent}
+                aria-valuemin={0}
+                aria-valuemax={100}
+              >
+                <div className="h-full rounded-pill bg-accent" style={{ width: `${tasksPercent}%` }} />
+              </div>
+            </button>
+          ) : (
+            <div className="hidden min-w-0 flex-1 flex-col gap-1 px-2 sm:flex">
+              <div className="flex items-center justify-between gap-2 text-[11px]">
+                <span className="truncate text-text-secondary">Tasks done today</span>
+                <span className="shrink-0 font-semibold text-accent tabular-nums">
+                  {taskSummary.todayCompleted} / {taskSummary.todayTotal}
+                </span>
+              </div>
+              <div
+                className="h-1.5 w-full overflow-hidden rounded-pill bg-surface-elevated"
+                role="progressbar"
+                aria-label="Tasks done today"
+                aria-valuenow={tasksPercent}
+                aria-valuemin={0}
+                aria-valuemax={100}
+              >
+                <div className="h-full rounded-pill bg-accent" style={{ width: `${tasksPercent}%` }} />
+              </div>
+            </div>
+          )
+        ) : null}
 
         <Button
           variant="secondary"
@@ -268,283 +365,364 @@ export function OrbitBarExpanded({
       </div>
 
       {/* Middle 2-column panels: Focus & Music */}
-      <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
-        {/* Focus timer card synchronized with global focusStore */}
-        <div className="flex min-w-0 flex-col gap-3 rounded-lg border border-border-subtle bg-bg/60 p-3">
-          <div className="flex items-center justify-between gap-2">
-            <button
-              type="button"
-              onClick={() => onNavigate('focus')}
-              className="flex min-w-0 items-center gap-1.5 rounded-sm text-left focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-focus-ring"
-              title="Open Focus workspace"
-            >
-              <Timer
-                size={14}
-                strokeWidth={1.85}
-                className={cn(
-                  'shrink-0',
-                  focusTimerState === 'paused' ? 'text-warning' : 'text-accent-secondary',
+      {showFocusCard || showMusicCard ? (
+        <div
+          className={cn(
+            'grid grid-cols-1 gap-3',
+            showFocusCard && showMusicCard && !compactVisual && 'sm:grid-cols-2',
+          )}
+        >
+          {/* Focus timer card synchronized with global focusStore */}
+          {showFocusCard ? (
+            <div className="flex min-w-0 flex-col gap-3 rounded-lg border border-border-subtle bg-bg/60 p-3">
+              <div className="flex items-center justify-between gap-2">
+                {config.integration.focusQuickAccess ? (
+                  <button
+                    type="button"
+                    onClick={() => onNavigate('focus')}
+                    className="flex min-w-0 items-center gap-1.5 rounded-sm text-left focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-focus-ring"
+                    title="Open Focus workspace"
+                  >
+                    <Timer
+                      size={14}
+                      strokeWidth={1.85}
+                      className={cn(
+                        'shrink-0',
+                        focusTimerState === 'paused' ? 'text-warning' : 'text-accent-secondary',
+                      )}
+                      aria-hidden="true"
+                    />
+                    <span className="truncate text-xs font-semibold text-text-primary">Focus</span>
+                  </button>
+                ) : (
+                  <span className="flex min-w-0 items-center gap-1.5">
+                    <Timer
+                      size={14}
+                      strokeWidth={1.85}
+                      className={cn(
+                        'shrink-0',
+                        focusTimerState === 'paused' ? 'text-warning' : 'text-accent-secondary',
+                      )}
+                      aria-hidden="true"
+                    />
+                    <span className="truncate text-xs font-semibold text-text-primary">Focus</span>
+                  </span>
                 )}
-                aria-hidden="true"
-              />
-              <span className="truncate text-xs font-semibold text-text-primary">Focus</span>
-            </button>
-            <span className="flex shrink-0 items-center gap-1 text-[11px] text-text-muted">
-              <span
-                aria-hidden="true"
-                className={cn(
-                  'h-1.5 w-1.5 rounded-pill',
-                  focusStatusMeta.dotClass,
-                )}
-              />
-              <span className={focusTimerState === 'paused' ? 'text-warning' : undefined}>
-                {focusStatusMeta.label}
-              </span>
-            </span>
-          </div>
+                {config.integration.focusSessionStatus ? (
+                  <span className="flex shrink-0 items-center gap-1 text-[11px] text-text-muted">
+                    <span
+                      aria-hidden="true"
+                      className={cn(
+                        'h-1.5 w-1.5 rounded-pill',
+                        focusStatusMeta.dotClass,
+                      )}
+                    />
+                    <span className={focusTimerState === 'paused' ? 'text-warning' : undefined}>
+                      {focusStatusMeta.label}
+                    </span>
+                  </span>
+                ) : null}
+              </div>
 
-          <div
-            className={cn(
-              'py-0.5 text-center text-[32px] leading-none font-bold tracking-[-0.03em] tabular-nums',
-              focusTimerState === 'paused' ? 'text-warning' : 'text-text-primary',
-            )}
-          >
-            {durationLabel}
-          </div>
-
-          <div
-            role="group"
-            aria-label="Focus preset duration"
-            className="grid grid-cols-3 gap-1 rounded-md border border-border-subtle bg-surface p-0.5"
-          >
-            {ORBIT_BAR_FOCUS_PRESETS.map((preset) => {
-              const isSelected = !focusIsCustom && preset === focusPreset;
-              return (
-                <button
-                  key={preset}
-                  type="button"
-                  onClick={() => onSelectPreset(preset)}
-                  aria-pressed={isSelected}
+              {config.integration.focusRemainingTime ? (
+                <div
                   className={cn(
-                    'rounded-sm py-1 text-[11px] font-medium tabular-nums transition-colors duration-[var(--duration-fast)] focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-focus-ring',
-                    isSelected
-                      ? 'bg-surface-elevated text-accent-secondary'
-                      : 'text-text-secondary hover:text-text-primary',
+                    'py-0.5 text-center text-[32px] leading-none font-bold tracking-[-0.03em] tabular-nums',
+                    focusTimerState === 'paused' ? 'text-warning' : 'text-text-primary',
                   )}
                 >
-                  {preset}m
-                </button>
-              );
-            })}
-          </div>
+                  {durationLabel}
+                </div>
+              ) : null}
 
-          <div className="flex items-center gap-2">
-            <Button
-              variant="primary"
-              size="sm"
-              onClick={onToggleFocus}
-              aria-pressed={focusTimerState === 'running'}
-              className="h-8 flex-1"
-            >
-              {focusTimerState === 'running' ? (
-                <>
-                  <Pause size={13} strokeWidth={2.2} aria-hidden="true" />
-                  <span>Pause</span>
-                </>
-              ) : focusTimerState === 'paused' ? (
-                <>
-                  <Play size={13} strokeWidth={2.2} aria-hidden="true" />
-                  <span>Resume</span>
-                </>
-              ) : (
-                <>
-                  <Play size={13} strokeWidth={2.2} aria-hidden="true" />
-                  <span>Start</span>
-                </>
-              )}
-            </Button>
+              {!compactVisual ? (
+                <div
+                  role="group"
+                  aria-label="Focus preset duration"
+                  className="grid grid-cols-3 gap-1 rounded-md border border-border-subtle bg-surface p-0.5"
+                >
+                  {ORBIT_BAR_FOCUS_PRESETS.map((preset) => {
+                    const isSelected = !focusIsCustom && preset === focusPreset;
+                    return (
+                      <button
+                        key={preset}
+                        type="button"
+                        onClick={() => onSelectPreset(preset)}
+                        aria-pressed={isSelected}
+                        className={cn(
+                          'rounded-sm py-1 text-[11px] font-medium tabular-nums transition-colors duration-[var(--duration-fast)] focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-focus-ring',
+                          isSelected
+                            ? 'bg-surface-elevated text-accent-secondary'
+                            : 'text-text-secondary hover:text-text-primary',
+                        )}
+                      >
+                        {preset}m
+                      </button>
+                    );
+                  })}
+                </div>
+              ) : null}
 
-            <Button
-              variant="secondary"
-              size="sm"
-              iconOnly
-              onClick={onResetFocus}
-              aria-label="Reset focus timer"
-              title="Reset focus timer"
-              className="h-8 w-8"
-            >
-              <RotateCcw size={13} strokeWidth={2} aria-hidden="true" />
-            </Button>
-          </div>
-        </div>
+              <div className="flex items-center gap-2">
+                <Button
+                  variant="primary"
+                  size="sm"
+                  onClick={onToggleFocus}
+                  aria-pressed={focusTimerState === 'running'}
+                  className="h-8 flex-1"
+                >
+                  {focusTimerState === 'running' ? (
+                    <>
+                      <Pause size={13} strokeWidth={2.2} aria-hidden="true" />
+                      <span>Pause</span>
+                    </>
+                  ) : focusTimerState === 'paused' ? (
+                    <>
+                      <Play size={13} strokeWidth={2.2} aria-hidden="true" />
+                      <span>Resume</span>
+                    </>
+                  ) : (
+                    <>
+                      <Play size={13} strokeWidth={2.2} aria-hidden="true" />
+                      <span>Start</span>
+                    </>
+                  )}
+                </Button>
 
-        {/* Music card connected to shared playback store */}
-        <div className="flex min-w-0 flex-col gap-3 rounded-lg border border-border-subtle bg-bg/60 p-3">
-          <div className="flex items-center justify-between gap-2">
-            <button
-              type="button"
-              onClick={() => onNavigate('music')}
-              className="flex min-w-0 items-center gap-1.5 rounded-sm text-left focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-focus-ring"
-              title="Open Music workspace"
-            >
-              <Music
-                size={14}
-                strokeWidth={1.85}
-                className="shrink-0 text-accent"
-                aria-hidden="true"
-              />
-              <span className="truncate text-xs font-semibold text-text-primary">Music</span>
-            </button>
-            <span
-              className={cn(
-                'shrink-0 truncate text-[11px]',
-                deviceDisconnected ? 'text-warning' : 'text-text-muted',
-              )}
-            >
-              {playbackStatusLabel}
-            </span>
-          </div>
-
-          {playbackError ? (
-            <div
-              role="alert"
-              className="flex items-center justify-between gap-1.5 rounded-sm border border-danger-border bg-danger-soft px-2 py-1 text-[10px] text-danger"
-            >
-              <span className="flex min-w-0 items-center gap-1 truncate">
-                <AlertCircle size={11} strokeWidth={2} className="shrink-0" aria-hidden="true" />
-                <span className="truncate">{playbackError}</span>
-              </span>
-              <button
-                type="button"
-                onClick={clearPlaybackError}
-                aria-label="Dismiss playback error"
-                className="shrink-0 rounded-sm p-0.5 hover:bg-surface-hover focus-visible:outline-2 focus-visible:outline-focus-ring"
-              >
-                <X size={10} strokeWidth={2} aria-hidden="true" />
-              </button>
+                <Button
+                  variant="secondary"
+                  size="sm"
+                  iconOnly
+                  onClick={onResetFocus}
+                  aria-label="Reset focus timer"
+                  title="Reset focus timer"
+                  className="h-8 w-8"
+                >
+                  <RotateCcw size={13} strokeWidth={2} aria-hidden="true" />
+                </Button>
+              </div>
             </div>
           ) : null}
 
-          <div className="flex items-center gap-2.5">
-            <MusicArtwork
-              src={artwork?.isPlaceholder ? null : artwork?.protocolUrl}
-              alt={currentTitle ? `${currentTitle} artwork` : ''}
-              size="md"
-            />
-            <div className="min-w-0 flex-1">
-              <div className="truncate text-xs font-semibold text-text-primary">
-                {currentTitle ?? (isStreamLoading ? 'Loading track...' : 'No track selected')}
+          {/* Music card connected to shared playback store */}
+          {showMusicCard ? (
+            <div className="flex min-w-0 flex-col gap-3 rounded-lg border border-border-subtle bg-bg/60 p-3">
+              <div className="flex items-center justify-between gap-2">
+                <button
+                  type="button"
+                  onClick={() => onNavigate('music')}
+                  className="flex min-w-0 items-center gap-1.5 rounded-sm text-left focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-focus-ring"
+                  title="Open Music workspace"
+                >
+                  <Music
+                    size={14}
+                    strokeWidth={1.85}
+                    className="shrink-0 text-accent"
+                    aria-hidden="true"
+                  />
+                  <span className="truncate text-xs font-semibold text-text-primary">Music</span>
+                </button>
+                {config.integration.musicPlaybackState ? (
+                  <span
+                    className={cn(
+                      'shrink-0 truncate text-[11px]',
+                      deviceDisconnected ? 'text-warning' : 'text-text-muted',
+                    )}
+                  >
+                    {playbackStatusLabel}
+                  </span>
+                ) : null}
               </div>
-              <div className="truncate text-[11px] text-text-secondary">
-                {hasTrack
-                  ? `${currentArtist || 'Unknown artist'}${currentIsYouTube ? ' · YouTube Music' : ''}`
-                  : isStreamLoading
-                    ? 'Resolving audio stream...'
-                    : 'Open Music to pick a track'}
-              </div>
+
+              {playbackError ? (
+                <div
+                  role="alert"
+                  className="flex items-center justify-between gap-1.5 rounded-sm border border-danger-border bg-danger-soft px-2 py-1 text-[10px] text-danger"
+                >
+                  <span className="flex min-w-0 items-center gap-1 truncate">
+                    <AlertCircle size={11} strokeWidth={2} className="shrink-0" aria-hidden="true" />
+                    <span className="truncate">{playbackError}</span>
+                  </span>
+                  <button
+                    type="button"
+                    onClick={clearPlaybackError}
+                    aria-label="Dismiss playback error"
+                    className="shrink-0 rounded-sm p-0.5 hover:bg-surface-hover focus-visible:outline-2 focus-visible:outline-focus-ring"
+                  >
+                    <X size={10} strokeWidth={2} aria-hidden="true" />
+                  </button>
+                </div>
+              ) : null}
+
+              {config.integration.musicCurrentTrack ? (
+                <div className="flex items-center gap-2.5">
+                  <MusicArtwork
+                    src={artwork?.isPlaceholder ? null : artwork?.protocolUrl}
+                    alt={currentTitle ? `${currentTitle} artwork` : ''}
+                    size="md"
+                  />
+                  <div className="min-w-0 flex-1">
+                    <div className="truncate text-xs font-semibold text-text-primary">
+                      {currentTitle ?? (isStreamLoading ? 'Loading track...' : 'No track selected')}
+                    </div>
+                    <div className="truncate text-[11px] text-text-secondary">
+                      {hasTrack
+                        ? `${currentArtist || 'Unknown artist'}${currentIsYouTube ? ' · YouTube Music' : ''}`
+                        : isStreamLoading
+                          ? 'Resolving audio stream...'
+                          : 'Open Music to pick a track'}
+                    </div>
+                  </div>
+                </div>
+              ) : null}
+
+              {config.integration.musicQuickControls ? (
+                <>
+                  <div className="flex items-center justify-center gap-3 py-0.5">
+                    <Button
+                      variant="ghost"
+                      size="sm"
+                      iconOnly
+                      disabled={!hasTrack}
+                      onClick={() => {
+                        void previous();
+                      }}
+                      aria-label="Previous track"
+                      className="h-7 w-7"
+                    >
+                      <SkipBack size={15} strokeWidth={1.9} aria-hidden="true" />
+                    </Button>
+
+                    <Button
+                      variant="primary"
+                      size="md"
+                      iconOnly
+                      disabled={!hasTrack || isStreamLoading}
+                      onClick={() => {
+                        void togglePlayPause();
+                      }}
+                      aria-pressed={isPlaying}
+                      aria-label={isStreamLoading ? 'Loading stream' : isPlaying ? 'Pause playback' : 'Play playback'}
+                      className="h-9 w-9 rounded-pill"
+                    >
+                      {isStreamLoading ? (
+                        <Loader2
+                          size={16}
+                          strokeWidth={2.2}
+                          className={cn(shouldAnimate && 'animate-spin')}
+                          aria-hidden="true"
+                        />
+                      ) : isPlaying ? (
+                        <Pause size={16} strokeWidth={2.2} aria-hidden="true" />
+                      ) : (
+                        <Play size={16} strokeWidth={2.2} className="translate-x-[1px]" aria-hidden="true" />
+                      )}
+                    </Button>
+
+                    <Button
+                      variant="ghost"
+                      size="sm"
+                      iconOnly
+                      disabled={!hasTrack && queueCount === 0}
+                      onClick={() => {
+                        void next();
+                      }}
+                      aria-label="Next track"
+                      className="h-7 w-7"
+                    >
+                      <SkipForward size={15} strokeWidth={1.9} aria-hidden="true" />
+                    </Button>
+                  </div>
+
+                  <div className="flex items-center gap-2">
+                    <Button
+                      variant="ghost"
+                      size="sm"
+                      iconOnly
+                      onClick={() => {
+                        void toggleMute();
+                      }}
+                      aria-pressed={audioMuted}
+                      aria-label={audioMuted ? 'Unmute volume' : 'Mute volume'}
+                      className="h-6 w-6 shrink-0"
+                    >
+                      {audioMuted || effectiveVolume === 0 ? (
+                        <VolumeX size={13} strokeWidth={1.85} aria-hidden="true" />
+                      ) : (
+                        <Volume2 size={13} strokeWidth={1.85} aria-hidden="true" />
+                      )}
+                    </Button>
+
+                    <input
+                      type="range"
+                      min={0}
+                      max={100}
+                      step={1}
+                      value={effectiveVolume}
+                      onPointerDown={volumeSlider.handlePointerDown}
+                      onChange={(event) => {
+                        volumeSlider.handleChange(clampVolumePercent(Number(event.target.value)));
+                      }}
+                      onPointerUp={volumeSlider.handlePointerUp}
+                      onPointerCancel={volumeSlider.handlePointerCancel}
+                      onKeyUp={volumeSlider.handleKeyUp}
+                      onBlur={volumeSlider.handleBlur}
+                      aria-label="Playback volume"
+                      style={{
+                        background: `linear-gradient(to right, var(--color-accent-secondary) ${effectiveVolume}%, var(--color-surface-elevated) ${effectiveVolume}%)`,
+                      }}
+                      className={cn(
+                        'orbit-volume-slider orbit-volume-slider-secondary h-1.5 w-full min-w-0 cursor-pointer rounded-pill',
+                        volumeSlider.isDragging && 'transition-none',
+                      )}
+                    />
+
+                    <span className="w-8 shrink-0 text-right text-[11px] font-medium text-text-secondary tabular-nums">
+                      {effectiveVolume}%
+                    </span>
+                  </div>
+                </>
+              ) : null}
             </div>
-          </div>
-
-          <div className="flex items-center justify-center gap-3 py-0.5">
-            <Button
-              variant="ghost"
-              size="sm"
-              iconOnly
-              disabled={!hasTrack}
-              onClick={() => {
-                void previous();
-              }}
-              aria-label="Previous track"
-              className="h-7 w-7"
-            >
-              <SkipBack size={15} strokeWidth={1.9} aria-hidden="true" />
-            </Button>
-
-            <Button
-              variant="primary"
-              size="md"
-              iconOnly
-              disabled={!hasTrack || isStreamLoading}
-              onClick={() => {
-                void togglePlayPause();
-              }}
-              aria-pressed={isPlaying}
-              aria-label={isStreamLoading ? 'Loading stream' : isPlaying ? 'Pause playback' : 'Play playback'}
-              className="h-9 w-9 rounded-pill"
-            >
-              {isStreamLoading ? (
-                <Loader2 size={16} strokeWidth={2.2} className="animate-spin" aria-hidden="true" />
-              ) : isPlaying ? (
-                <Pause size={16} strokeWidth={2.2} aria-hidden="true" />
-              ) : (
-                <Play size={16} strokeWidth={2.2} className="translate-x-[1px]" aria-hidden="true" />
-              )}
-            </Button>
-
-            <Button
-              variant="ghost"
-              size="sm"
-              iconOnly
-              disabled={!hasTrack && queueCount === 0}
-              onClick={() => {
-                void next();
-              }}
-              aria-label="Next track"
-              className="h-7 w-7"
-            >
-              <SkipForward size={15} strokeWidth={1.9} aria-hidden="true" />
-            </Button>
-          </div>
-
-          <div className="flex items-center gap-2">
-            <Button
-              variant="ghost"
-              size="sm"
-              iconOnly
-              onClick={() => {
-                void toggleMute();
-              }}
-              aria-pressed={audioMuted}
-              aria-label={audioMuted ? 'Unmute volume' : 'Mute volume'}
-              className="h-6 w-6 shrink-0"
-            >
-              {audioMuted || effectiveVolume === 0 ? (
-                <VolumeX size={13} strokeWidth={1.85} aria-hidden="true" />
-              ) : (
-                <Volume2 size={13} strokeWidth={1.85} aria-hidden="true" />
-              )}
-            </Button>
-
-            <input
-              type="range"
-              min={0}
-              max={100}
-              step={1}
-              value={effectiveVolume}
-              onPointerDown={volumeSlider.handlePointerDown}
-              onChange={(event) => {
-                volumeSlider.handleChange(clampVolumePercent(Number(event.target.value)));
-              }}
-              onPointerUp={volumeSlider.handlePointerUp}
-              onPointerCancel={volumeSlider.handlePointerCancel}
-              onKeyUp={volumeSlider.handleKeyUp}
-              onBlur={volumeSlider.handleBlur}
-              aria-label="Playback volume"
-              style={{
-                background: `linear-gradient(to right, var(--color-accent-secondary) ${effectiveVolume}%, var(--color-surface-elevated) ${effectiveVolume}%)`,
-              }}
-              className={cn(
-                'orbit-volume-slider orbit-volume-slider-secondary h-1.5 w-full min-w-0 cursor-pointer rounded-pill',
-                volumeSlider.isDragging && 'transition-none',
-              )}
-            />
-
-            <span className="w-8 shrink-0 text-right text-[11px] font-medium text-text-secondary tabular-nums">
-              {effectiveVolume}%
-            </span>
-          </div>
+          ) : null}
         </div>
-      </div>
+      ) : null}
+
+      {/* Optional Calendar, Notifications & System Status strips */}
+      {showCalendarStrip || showNotificationsStrip || showSystemStrip ? (
+        <div className="flex flex-wrap items-center gap-2 rounded-lg border border-border-subtle bg-bg/60 px-3 py-2 text-[11px] text-text-secondary">
+          {showCalendarStrip ? (
+            <button
+              type="button"
+              onClick={() => onNavigate('calendar')}
+              className="inline-flex min-w-0 items-center gap-1.5 rounded-sm hover:text-text-primary focus-visible:outline-2 focus-visible:outline-focus-ring"
+            >
+              <Calendar size={12} strokeWidth={1.85} className="shrink-0 text-accent-secondary" aria-hidden="true" />
+              <span className="truncate">
+                {nextEvent
+                  ? `${nextEvent.title} · ${formatOrbitBarTime(new Date(nextEvent.startAt))}`
+                  : 'No upcoming events'}
+              </span>
+            </button>
+          ) : null}
+          {showNotificationsStrip ? (
+            <span className="inline-flex items-center gap-1.5">
+              <Bell size={12} strokeWidth={1.85} className="shrink-0 text-accent" aria-hidden="true" />
+              <span>No unread alerts</span>
+            </span>
+          ) : null}
+          {showSystemStrip ? (
+            <button
+              type="button"
+              onClick={() => onNavigate('system')}
+              className="inline-flex items-center gap-1.5 rounded-sm hover:text-text-primary focus-visible:outline-2 focus-visible:outline-focus-ring"
+            >
+              <Activity size={12} strokeWidth={1.85} className="shrink-0 text-ready" aria-hidden="true" />
+              <span>System status (sample)</span>
+            </button>
+          ) : null}
+        </div>
+      ) : null}
 
       {/* Lightweight inline quick capture */}
       {captureMode ? (
@@ -641,7 +819,10 @@ export function OrbitBarExpanded({
 
       {/* Quick actions footer */}
       <div className="grid grid-cols-2 gap-1 border-t border-border-subtle pt-2.5 sm:grid-cols-4">
-        {QUICK_ACTIONS.map((action) => {
+        {QUICK_ACTIONS.filter(
+          (action) =>
+            action.id !== 'calendar' || config.integration.calendarShortcutAccess,
+        ).map((action) => {
           const ActionIcon = action.icon;
           const isCaptureAction = action.id === 'note' || action.id === 'task';
           const isActive =
@@ -674,6 +855,47 @@ export function OrbitBarExpanded({
           );
         })}
       </div>
+
+      {showWidgetsFooter ? (
+        <div className="flex items-center justify-between gap-2 border-t border-border-subtle pt-2 text-[11px]">
+          {config.integration.widgetsManageActive ? (
+            <button
+              type="button"
+              onClick={() => onNavigate('widgets')}
+              className="inline-flex items-center gap-1.5 rounded-sm font-medium text-accent hover:underline focus-visible:outline-2 focus-visible:outline-focus-ring"
+            >
+              <LayoutGrid size={13} strokeWidth={1.85} aria-hidden="true" />
+              <span>Manage Widgets</span>
+            </button>
+          ) : (
+            <span />
+          )}
+          <div className="flex items-center gap-1.5 text-text-muted">
+            {config.integration.widgetsShowHideAll ? (
+              <button
+                type="button"
+                onClick={() => onNavigate('widgets')}
+                aria-label="Show or hide widgets"
+                title="Widget Center"
+                className="inline-flex h-6 w-6 items-center justify-center rounded-sm hover:bg-surface-hover hover:text-text-primary focus-visible:outline-2 focus-visible:outline-focus-ring"
+              >
+                <Eye size={13} strokeWidth={1.85} aria-hidden="true" />
+              </button>
+            ) : null}
+            {config.integration.widgetsArrangeDesktop ? (
+              <button
+                type="button"
+                onClick={() => onNavigate('widgets')}
+                aria-label="Arrange desktop widgets"
+                title="Arrange widgets"
+                className="inline-flex h-6 w-6 items-center justify-center rounded-sm hover:bg-surface-hover hover:text-text-primary focus-visible:outline-2 focus-visible:outline-focus-ring"
+              >
+                <Layers size={13} strokeWidth={1.85} aria-hidden="true" />
+              </button>
+            ) : null}
+          </div>
+        </div>
+      ) : null}
 
       <div className="flex items-center justify-between gap-2 text-[10px] text-text-muted">
         <span>

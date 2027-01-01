@@ -5,7 +5,7 @@ use std::collections::HashSet;
 use crate::error::{AppError, AppResult};
 use crate::validation::now_utc_iso;
 
-pub const LATEST_SCHEMA_VERSION: i64 = 12;
+pub const LATEST_SCHEMA_VERSION: i64 = 13;
 
 struct Migration {
     version: i64,
@@ -984,6 +984,17 @@ FROM app_settings;
 
 DROP TABLE app_settings;
 ALTER TABLE app_settings_v12 RENAME TO app_settings;
+"#,
+    },
+    Migration {
+        version: 13,
+        name: "013_orbit_bar_settings",
+        sql: r#"
+CREATE TABLE IF NOT EXISTS orbit_bar_settings (
+    id INTEGER PRIMARY KEY NOT NULL CHECK (id = 1),
+    config_json TEXT NOT NULL,
+    updated_at TEXT NOT NULL
+) STRICT;
 "#,
     },
 ];

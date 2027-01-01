@@ -12,6 +12,7 @@ import {
 import { cn } from '../../utils/cn.ts';
 import { ThemeStudioTab } from '../theme-studio/ThemeStudioTab.tsx';
 import { AppearanceTab } from './AppearanceTab.tsx';
+import { OrbitBarSettingsTab } from './orbit-bar/OrbitBarSettingsTab.tsx';
 
 export type SettingsTabId =
   | 'general'
@@ -41,13 +42,7 @@ const SETTINGS_TABS: readonly SettingsTabDef[] = [
   },
   { id: 'appearance', label: 'Appearance', icon: Paintbrush },
   { id: 'theme-studio', label: 'Theme Studio', icon: Palette },
-  {
-    id: 'orbit-bar',
-    label: 'Orbit Bar',
-    icon: PanelTop,
-    phaseNote: 'Planned',
-    description: 'Quick-bar placement, visibility, and command defaults are scheduled for a later update.',
-  },
+  { id: 'orbit-bar', label: 'Orbit Bar', icon: PanelTop },
   {
     id: 'desktop-customization',
     label: 'Desktop Customization',
@@ -142,6 +137,12 @@ export function SettingsView({ initialTab = 'appearance' }: SettingsViewProps) {
           <AppearanceTab onOpenThemeStudio={() => setActiveTab('theme-studio')} />
         ) : activeTab === 'theme-studio' ? (
           <ThemeStudioTab />
+        ) : activeTab === 'orbit-bar' ? (
+          <OrbitBarSettingsTab
+            onOpenThemeStudio={() => setActiveTab('theme-studio')}
+            onOpenNotificationsSettings={() => setActiveTab('notifications')}
+            onOpenWidgetCenter={() => setActiveTab('widget-center')}
+          />
         ) : (
           <section className="rounded-xl border border-border-subtle bg-surface px-6 py-8">
             <div className="flex flex-wrap items-center justify-between gap-2">

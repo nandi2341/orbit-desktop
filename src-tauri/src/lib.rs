@@ -13,6 +13,7 @@ pub mod media_commands;
 pub mod models;
 pub mod music_commands;
 pub mod music_models;
+pub mod orbit_bar_commands;
 pub mod playback_commands;
 pub mod playback_coordinator;
 pub mod playback_models;
@@ -359,6 +360,9 @@ pub fn run() {
             themes_commands::list_custom_themes,
             themes_commands::save_custom_theme,
             themes_commands::delete_custom_theme,
+            orbit_bar_commands::get_orbit_bar_settings,
+            orbit_bar_commands::update_orbit_bar_settings,
+            orbit_bar_commands::reset_orbit_bar_settings,
         ])
         .build(tauri::generate_context!())
         .expect("error while building ORBIT desktop application");

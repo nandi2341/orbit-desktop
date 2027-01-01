@@ -29,6 +29,10 @@ export {
 } from './musicRuntimeAdapters.ts';
 export { createInMemoryNotesRepository } from './notesRepository.ts';
 export {
+  createInMemoryOrbitBarClient,
+  type InMemoryOrbitBarAdapterOptions,
+} from './orbitBarAdapter.ts';
+export {
   createDefaultAppSettings,
   createInMemorySettingsRepository,
 } from './settingsRepository.ts';

@@ -13,6 +13,7 @@ import {
   createInMemoryMediaClient,
   createInMemoryMusicRepository,
   createInMemoryNotesRepository,
+  createInMemoryOrbitBarClient,
   createInMemoryPlaybackClient,
   createInMemoryScannerClient,
   createInMemorySettingsRepository,
@@ -43,6 +44,7 @@ import type {
   ThemesRepository,
 } from './repositories.ts';
 import { createScannerClient, type ScannerClient } from './scannerClient.ts';
+import { createOrbitBarClient, type OrbitBarClient } from './orbitBarClient.ts';
 import { createThemeClient, type ThemeClient } from './themeClient.ts';
 import {
   createDatabaseClient,
@@ -84,6 +86,7 @@ export interface ServiceRegistry {
   readonly settings: SettingsRepository;
   readonly themes: ThemesRepository;
   readonly themeClient: ThemeClient;
+  readonly orbitBar: OrbitBarClient;
   readonly database?: DatabaseClient;
 }
 
@@ -125,6 +128,7 @@ export function createInMemoryServiceRegistry(
     settings: createInMemorySettingsRepository(adapterOptions),
     themes: createInMemoryThemesRepository(initialThemes),
     themeClient: createInMemoryThemeClient({ now: adapterOptions.now }),
+    orbitBar: createInMemoryOrbitBarClient({ now: adapterOptions.now }),
   };
 }
 
@@ -150,6 +154,7 @@ export function createSqliteServiceRegistry(
     settings: createSqliteSettingsRepository(invoker),
     themes: createSqliteThemesRepository(invoker),
     themeClient: createThemeClient(invoker),
+    orbitBar: createOrbitBarClient(invoker),
     database: createDatabaseClient(invoker),
   };
 }

@@ -1,30 +1,39 @@
-import { useEffect, useId, useRef, useState } from 'react';
+import { useCallback, useEffect, useId, useMemo, useRef, useState } from 'react';
 import { AnimatePresence, motion } from 'motion/react';
 import { useAppStore } from '../../stores/appStore.ts';
 import { useCalendarStore } from '../../stores/calendarStore.ts';
 import { useFocusStore } from '../../stores/focusStore.ts';
 import { useNotesStore } from '../../stores/notesStore.ts';
+import { useOrbitBarStore } from '../../stores/orbitBarStore.ts';
 import { useTasksStore } from '../../stores/tasksStore.ts';
+import {
+  resolveEffectiveMode,
+  resolvePresetForSelection,
+  useThemeStore,
+} from '../../stores/themeStore.ts';
 import type { OrbitRouteId } from '../../types/app.ts';
+import { resolveThemeTokens } from '../theme-studio/themePresets.ts';
 import { CALENDAR_PREVIEW_SEED } from '../calendar/calendarPreviewData.ts';
 import { NOTES_PREVIEW_SEED } from '../notes/notesPreviewData.ts';
 import { TASKS_PREVIEW_SEED } from '../tasks/tasksPreviewData.ts';
 import { OrbitBarCompact } from './components/OrbitBarCompact.tsx';
 import { OrbitBarExpanded } from './components/OrbitBarExpanded.tsx';
 import {
+  clampOffsetToViewport,
+  getAutoCollapseMs,
+  getOrbitBarExpandedWidthPx,
+  getOrbitBarTransitionDurationSec,
+} from './orbitBarConfig.ts';
+import {
   isEditableEventTarget,
   isOrbitBarToggleShortcut,
 } from './orbitBarHelpers.ts';
 
-const POPOVER_TRANSITION = {
-  duration: 0.15,
-  ease: [0.2, 0, 0, 1] as const,
-};
-
 /**
  * In-app Orbit Bar integrated inside the single main window TopBar.
- * Supports Compact and Expanded states, internal Ctrl+K / Esc shortcuts,
- * click-outside dismissal, and clean event listener teardown.
+ * Connected to `useOrbitBarStore` so applied Appearance, Position & Layout,
+ * Content & Modules, Behavior & Interaction, and Integration settings directly
+ * govern the live pill and expanded panel.
  */
 export function OrbitBar() {
   const expanded = useAppStore((state) => state.orbitBarExpanded);
@@ -44,11 +53,85 @@ export function OrbitBar() {
   const resumeFocus = useFocusStore((state) => state.resume);
   const resetFocus = useFocusStore((state) => state.reset);
 
+  const config = useOrbitBarStore((state) => state.config);
+  const customThemes = useThemeStore((state) => state.customThemes);
+  const appThemeMode = useThemeStore((state) => state.themeMode);
+  const appReduceTransparency = useThemeStore((state) => state.reduceTransparency);
+
   const [openedAt, setOpenedAt] = useState<Date>(() => new Date());
+  const [interactionTick, setInteractionTick] = useState(0);
+  const [viewportWidth, setViewportWidth] = useState<number>(() =>
+    typeof window !== 'undefined' ? window.innerWidth : 1280,
+  );
 
   const containerRef = useRef<HTMLDivElement>(null);
   const triggerRef = useRef<HTMLButtonElement>(null);
+  const hoverCloseTimerRef = useRef<number | null>(null);
   const panelId = useId();
+
+  const { behavior, position, appearance } = config;
+  const transitionDuration = getOrbitBarTransitionDurationSec(behavior);
+  const autoCollapseMs = getAutoCollapseMs(behavior.autoCollapseAfter);
+  const clampedOffsets = useMemo(
+    () =>
+      clampOffsetToViewport(
+        position.horizontalOffset,
+        position.verticalOffset,
+        viewportWidth,
+      ),
+    [position.horizontalOffset, position.verticalOffset, viewportWidth],
+  );
+
+  const overrideThemeTokens = useMemo(() => {
+    if (appearance.themeOverride === 'follow-app') {
+      return undefined;
+    }
+    const preset = resolvePresetForSelection(
+      appThemeMode,
+      appearance.themeOverride,
+      customThemes,
+    );
+    const custom = customThemes.find((t) => t.id === appearance.themeOverride);
+    const effectiveMode = resolveEffectiveMode(
+      appThemeMode,
+      appearance.themeOverride,
+      customThemes,
+    );
+    return resolveThemeTokens(
+      { ...preset, baseMode: custom ? custom.baseMode : effectiveMode },
+      custom?.accentColor ?? null,
+      custom?.tokenOverrides ?? {},
+      { reduceTransparency: behavior.reducedTransparency || appReduceTransparency },
+    );
+  }, [
+    appearance.themeOverride,
+    behavior.reducedTransparency,
+    appThemeMode,
+    appReduceTransparency,
+    customThemes,
+  ]);
+
+  const registerInteraction = useCallback(() => {
+    if (behavior.keepOpenWhileUsingControls) {
+      setInteractionTick((tick) => tick + 1);
+    }
+  }, [behavior.keepOpenWhileUsingControls]);
+
+  const clearHoverCloseTimer = useCallback(() => {
+    if (hoverCloseTimerRef.current !== null) {
+      window.clearTimeout(hoverCloseTimerRef.current);
+      hoverCloseTimerRef.current = null;
+    }
+  }, []);
+
+  // Track viewport width for safe horizontal offset clamping.
+  useEffect(() => {
+    function handleResize() {
+      setViewportWidth(window.innerWidth);
+    }
+    window.addEventListener('resize', handleResize);
+    return () => window.removeEventListener('resize', handleResize);
+  }, []);
 
   // Ensure shared in-memory preview stores are hydrated once across all routes.
   useEffect(() => {
@@ -58,14 +141,28 @@ export function OrbitBar() {
     void loadCalendar(CALENDAR_PREVIEW_SEED, nowMs);
   }, [loadTasks, loadNotes, loadCalendar]);
 
-  // Refresh clock snapshot only when expanding — avoids idle setInterval overhead.
+  // Refresh clock snapshot only when expanding (no idle setInterval overhead).
   useEffect(() => {
     if (expanded) {
       setOpenedAt(new Date());
     }
   }, [expanded]);
 
-  // Internal in-app keyboard shortcuts (Ctrl+K toggle, Esc collapse).
+  // Clear pending hover timer on unmount.
+  useEffect(() => {
+    return () => clearHoverCloseTimer();
+  }, [clearHoverCloseTimer]);
+
+  // Auto-collapse timer when configured.
+  useEffect(() => {
+    if (!expanded || autoCollapseMs === null) return;
+    const timerId = window.setTimeout(() => {
+      setOrbitBarExpanded(false);
+    }, autoCollapseMs);
+    return () => window.clearTimeout(timerId);
+  }, [expanded, autoCollapseMs, interactionTick, setOrbitBarExpanded]);
+
+  // Internal in-app keyboard shortcuts (Ctrl+K toggle, optional Esc collapse).
   useEffect(() => {
     function handleKeyDown(event: KeyboardEvent) {
       if (isOrbitBarToggleShortcut(event)) {
@@ -75,7 +172,11 @@ export function OrbitBar() {
         return;
       }
 
-      if (event.key === 'Escape' && useAppStore.getState().orbitBarExpanded) {
+      if (
+        event.key === 'Escape' &&
+        behavior.collapseOnEscape &&
+        useAppStore.getState().orbitBarExpanded
+      ) {
         event.preventDefault();
         setOrbitBarExpanded(false);
         triggerRef.current?.focus();
@@ -86,19 +187,17 @@ export function OrbitBar() {
     return () => {
       window.removeEventListener('keydown', handleKeyDown);
     };
-  }, [setOrbitBarExpanded, toggleOrbitBar]);
+  }, [behavior.collapseOnEscape, setOrbitBarExpanded, toggleOrbitBar]);
 
   // Click-outside dismissal while Expanded panel is open.
   useEffect(() => {
-    if (!expanded) return;
+    if (!expanded || !behavior.collapseOnOutsideClick) return;
 
     function handlePointerDown(event: PointerEvent) {
       const container = containerRef.current;
       if (!container) return;
       if (!(event.target instanceof Node)) return;
       if (container.contains(event.target)) return;
-      // Ignore inline OrbitBarCompact triggers (e.g. on `#/orbit-bar`) so click-outside
-      // does not race with the button's own toggle click handler.
       if (
         event.target instanceof Element &&
         event.target.closest('[data-orbit-bar-trigger="true"]')
@@ -112,11 +211,15 @@ export function OrbitBar() {
     return () => {
       document.removeEventListener('pointerdown', handlePointerDown);
     };
-  }, [expanded, setOrbitBarExpanded]);
+  }, [expanded, behavior.collapseOnOutsideClick, setOrbitBarExpanded]);
 
   function handleNavigate(route: OrbitRouteId) {
     navigate(route);
-    setOrbitBarExpanded(false);
+    if (behavior.closeAfterQuickAction) {
+      setOrbitBarExpanded(false);
+    } else {
+      registerInteraction();
+    }
   }
 
   function handleToggleFocus() {
@@ -127,10 +230,49 @@ export function OrbitBar() {
     } else {
       startFocus();
     }
+    registerInteraction();
   }
 
+  function handleMouseEnter() {
+    if (behavior.expandOn !== 'hover') return;
+    clearHoverCloseTimer();
+    setOrbitBarExpanded(true);
+  }
+
+  function handleMouseLeave() {
+    if (behavior.expandOn !== 'hover') return;
+    clearHoverCloseTimer();
+    hoverCloseTimerRef.current = window.setTimeout(() => {
+      setOrbitBarExpanded(false);
+    }, 180);
+  }
+
+  const expandedWidth = getOrbitBarExpandedWidthPx(appearance.barSize);
+  const popoverAnchorClass =
+    position.anchor === 'top-left'
+      ? 'left-0'
+      : position.anchor === 'top-right'
+        ? 'right-0'
+        : 'left-1/2 -translate-x-1/2';
+
+  const pillShiftX = Math.round(clampedOffsets.x * 0.35);
+  const popoverTopPx = Math.max(4, 10 + Math.round(clampedOffsets.y * 0.6));
+  const transitionConfig =
+    transitionDuration === 0
+      ? { duration: 0 }
+      : { duration: transitionDuration, ease: [0.2, 0, 0, 1] as const };
+
   return (
-    <div ref={containerRef} className="relative flex shrink-0 items-center justify-center">
+    <div
+      ref={containerRef}
+      onMouseEnter={handleMouseEnter}
+      onMouseLeave={handleMouseLeave}
+      onPointerDownCapture={registerInteraction}
+      style={{
+        transform: pillShiftX === 0 ? undefined : `translateX(${pillShiftX}px)`,
+      }}
+      className="relative flex shrink-0 items-center justify-center"
+    >
       <OrbitBarCompact
         ref={triggerRef}
         expanded={expanded}
@@ -138,17 +280,35 @@ export function OrbitBar() {
         focusRemainingSecs={remainingSecs}
         onToggle={toggleOrbitBar}
         panelId={panelId}
+        overrideThemeTokens={overrideThemeTokens}
       />
 
       <AnimatePresence initial={false}>
         {expanded ? (
           <motion.div
             key="orbit-bar-popover"
-            initial={{ opacity: 0, y: -6, scale: 0.98 }}
+            initial={
+              transitionDuration === 0
+                ? { opacity: 1, y: 0, scale: 1 }
+                : { opacity: 0, y: -6, scale: 0.98 }
+            }
             animate={{ opacity: 1, y: 0, scale: 1 }}
-            exit={{ opacity: 0, y: -4, scale: 0.98 }}
-            transition={POPOVER_TRANSITION}
-            className="absolute top-[calc(100%+10px)] left-1/2 z-[var(--z-overlay)] flex max-h-[calc(100vh-var(--shell-header-height)-24px)] w-[min(432px,calc(100vw-2rem))] -translate-x-1/2 justify-center overflow-y-auto rounded-xl"
+            exit={
+              transitionDuration === 0
+                ? { opacity: 0, y: 0, scale: 1 }
+                : { opacity: 0, y: -4, scale: 0.98 }
+            }
+            transition={transitionConfig}
+            style={{
+              top: `calc(100% + ${popoverTopPx}px)`,
+              width: `min(${expandedWidth}px, calc(100vw - 2rem))`,
+              maxHeight: position.adaptivePositioning
+                ? 'calc(100vh - var(--shell-header-height) - 28px)'
+                : undefined,
+            }}
+            className={`absolute z-[var(--z-overlay)] flex justify-center rounded-xl ${popoverAnchorClass} ${
+              position.adaptivePositioning ? 'overflow-y-auto' : 'max-h-[calc(100vh-var(--shell-header-height)-24px)] overflow-y-auto'
+            }`}
           >
             <OrbitBarExpanded
               panelId={panelId}
@@ -157,14 +317,21 @@ export function OrbitBar() {
               focusIsCustom={isCustomDuration}
               focusTimerState={timerState}
               focusRemainingSecs={remainingSecs}
-              onSelectPreset={selectPreset}
+              onSelectPreset={(preset) => {
+                selectPreset(preset);
+                registerInteraction();
+              }}
               onToggleFocus={handleToggleFocus}
-              onResetFocus={resetFocus}
+              onResetFocus={() => {
+                resetFocus();
+                registerInteraction();
+              }}
               onNavigate={handleNavigate}
               onCollapse={() => {
                 setOrbitBarExpanded(false);
                 triggerRef.current?.focus();
               }}
+              overrideThemeTokens={overrideThemeTokens}
             />
           </motion.div>
         ) : null}
